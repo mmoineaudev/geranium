@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GERANIUM — Voxel Siege — SPEC v1.0</title>
+<style>
+:root{
+  --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
+  --pink:#ff4fa3; --leaf:#7ddf64; --amber:#ffb347; --sky:#5cc8ff; --line:#2a3442;
+  --bad:#ff6b6b; --ok:#7ddf64;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex}
+nav{width:270px;flex:0 0 270px;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--bg2);border-right:1px solid var(--line);padding:18px 14px}
+nav .brand{font-weight:800;letter-spacing:.06em;color:var(--pink);font-size:17px;margin-bottom:4px}
+nav .sub{color:var(--mut);font-size:12px;margin-bottom:14px}
+nav h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--amber);margin:16px 0 6px}
+nav a{display:block;color:var(--mut);text-decoration:none;font-size:13px;padding:2px 6px;border-radius:5px;border-left:2px solid transparent}
+nav a:hover{color:var(--ink);background:var(--panel)}
+nav a.active{color:var(--ink);border-left-color:var(--pink);background:var(--panel)}
+main{flex:1;min-width:0;padding:28px 40px 120px;max-width:1080px}
+h1{font-size:30px;margin:.2em 0 .3em;letter-spacing:.02em}
+h1 .accent{color:var(--pink)}
+h2{font-size:22px;margin:1.6em 0 .5em;padding-bottom:.25em;border-bottom:1px solid var(--line);color:var(--sky)}
+h3{font-size:17px;margin:1.3em 0 .4em;color:var(--leaf)}
+p{margin:.55em 0}
+a{color:var(--sky)}
+code{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:.92em}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:13px;line-height:1.45}
+table{border-collapse:collapse;width:100%;margin:.7em 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg2);color:var(--amber);font-weight:700;white-space:nowrap}
+tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+.badges{margin:10px 0 18px}
+.badge{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.03em;padding:3px 9px;border-radius:999px;margin:0 6px 6px 0;border:1px solid}
+.b-new{color:var(--pink);border-color:var(--pink);background:rgba(255,79,163,.08)}
+.b-lock{color:var(--leaf);border-color:var(--leaf);background:rgba(125,223,100,.08)}
+.b-prop{color:var(--amber);border-color:var(--amber);background:rgba(255,179,71,.08)}
+.box{border:1px solid var(--line);border-left:4px solid var(--sky);background:var(--bg2);border-radius:6px;padding:10px 14px;margin:.8em 0}
+.box.exit{border-left-color:var(--ok)}
+.box.warn{border-left-color:var(--amber)}
+.box.owner{border-left-color:var(--pink)}
+.tag{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border-radius:4px;margin-right:6px}
+.t-lock{background:rgba(125,223,100,.15);color:var(--ok)}
+.t-prop{background:rgba(255,179,71,.15);color:var(--amber)}
+.t-new{background:rgba(255,79,163,.15);color:var(--pink)}
+ul,ol{margin:.5em 0;padding-left:1.5em}
+li{margin:.25em 0}
+.small{font-size:12.5px;color:var(--mut)}
+.verify{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;color:var(--leaf)}
+.commit{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;color:var(--mut)}
+hr{border:none;border-top:1px solid var(--line);margin:2em 0}
+.tier1{color:#b8c4d4}.tier2{color:#5cc8ff}.tier3{color:#c77dff}.tier4{color:#ffb347}.tier5{color:#ff4fa3}
+@media print{
+  body{background:#fff;color:#111;display:block}
+  nav{display:none}
+  main{max-width:none;padding:0}
+  .box,pre,table th{background:#f4f4f4}
+  a{color:#111}
+}
+</style>
+</head>
+<body>
+<nav id="nav">
+  <div class="brand">GERANIUM</div>
+  <div class="sub">Voxel Siege — SPEC v1.0 · owner-approved<br>2026-12-10 · owner rulings D1–D21 recorded</div>
+  <h2>Part I — User guide</h2>
+  <a href="#run">1.1 Running the game</a>
+  <a href="#controls">1.2 Controls</a>
+  <a href="#loop">1.3 Core loop</a>
+  <a href="#island">1.4 The island</a>
+  <a href="#building">1.5 Building</a>
+  <a href="#towers">1.6 The seven towers</a>
+  <a href="#weapons">1.7 The five weapons</a>
+  <a href="#enemies">1.8 The ten enemies</a>
+  <a href="#bosses">1.9 The five bosses</a>
+  <a href="#views">1.10 Views &amp; time stop</a>
+  <a href="#economy">1.11 Economy</a>
+  <a href="#meta">1.12 Meta upgrades</a>
+  <a href="#hud">1.13 HUD</a>
+  <a href="#tactics">1.14 Advanced play</a>
+  <h2>Part II — Implementation</h2>
+  <a href="#repo">2.1 Repo layout</a>
+  <a href="#delegation">2.2 Delegation contract</a>
+  <a href="#pipeline">2.3 Pipeline P0–P8</a>
+  <a href="#commits">2.4 Commit discipline</a>
+  <h2>Part III — Testing</h2>
+  <a href="#gates">3.1 Gate registry</a>
+  <a href="#matrix">3.2 Phase × gate matrix</a>
+  <a href="#perf">3.3 Perf measurement</a>
+  <a href="#manual">3.4 Manual playtest list</a>
+  <h2>Part IV — Reference</h2>
+  <a href="#constants">4.1 Constants contract</a>
+  <a href="#wavestable">4.2 Wave table</a>
+  <a href="#towertable">4.3 Tower catalog</a>
+  <a href="#weapontable">4.4 Weapon catalog</a>
+  <a href="#enemytable">4.5 Enemy catalog</a>
+  <a href="#bosstable">4.6 Boss catalog</a>
+  <a href="#buffs">4.7 Buffs &amp; pickups</a>
+  <a href="#islandlaw">4.8 Island generation law</a>
+  <a href="#visuals">4.9 Readability &amp; visual laws</a>
+  <a href="#manifest">4.10 Asset manifest contract</a>
+  <a href="#storage">4.11 localStorage schema</a>
+  <h2>Part V — Decisions &amp; risk</h2>
+  <a href="#decisions">5.1 Decision log</a>
+  <a href="#risks">5.2 Risk register</a>
+  <a href="#glossary">5.3 Glossary</a>
+  <a href="#open">5.4 Open points for owner</a>
+</nav>
+<main>
+<h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
+<div class="badges">
+  <span class="badge b-new">SPEC v1.0 — owner-approved 2026-12-10 (D21)</span>
+  <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
+  <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
+</div>
+<p>A voxel tower-defense FPS on one fixed island. By day you forage it on foot; by night the wave
+comes down the single drawn road and you fight it two ways at once — top-down to command the
+defence, first-person to pull the trigger yourself. Place seven tower families Minecraft-style,
+upgrade five weapons at the cottage, and hold against endlessly escalating sieges. Runs never
+end except when the cottage falls; your score is the wave you died on, and Seeds earned between
+runs buy permanent homestead upgrades.</p>
+<p><strong>Source of truth.</strong> This file is the contract. Any change to behaviour, constants,
+the map, gates, the launcher or the README is applied to this document in the same commit.
+Rulings are numbered <code>D&lt;n&gt;</code> in §5.1 and never silently reinterpreted; numbers tagged
+<span class="tag t-prop">proposed</span> are the spec author's derivations; the owner adopted them as the working
+baseline per D21 (§5.4). The amber marks stay as provenance and remain revisable by future ruling.</p>
+<p><strong>Division of labour (D16).</strong> 3D models, landmarks and renders are authored by the
+<code>blender</code> Hermes profile under the manifest contract in §4.10. All code, integration,
+gates and testing are done by the <code>gamedev</code> Hermes profile. Specification, planning and
+review stay with the owner-facing <code>boss</code> profile.</p>
+
+<h2 id="run">1.1 Running the game</h2>
+<p>From the repo root:</p>
+<pre>./launch.sh              # dev server (no-store headers) + print the play URL
+./launch.sh --release    # production build -> dist/
+./launch.sh gates        # every verification gate, headless (Part III)
+./launch.sh perf         # frame-time p99 + draw-call run, prints CSV path
+./launch.sh clean        # remove dist/, logs/, build artefacts
+./launch.sh help</pre>
+<p>The game is a static ES-module site: <code>index.html</code> + <code>src/</code> + vendored
+Three.js, served by the launcher's dev server. No backend, no accounts. Saves live in the
+browser (localStorage, §4.11). The island is a committed data file — <code>--seed</code> does not
+re-roll the map (D7); it only re-seeds cosmetic RNG (bird flocks, pollen, stash jitter within the
+authored spawn zones).</p>
+<p>Until P0 lands, <code>./launch.sh</code> prints that the scaffold is missing, names P0 as the
+phase that creates it, and exits non-zero — never a raw toolchain error.</p>
+
+<h2 id="controls">1.2 Controls</h2>
+<p>All bindings are physical key codes (<code>event.code</code>), AZERTY-safe (D17). Mouse-look is
+pointer-locked in FPS view.</p>
+<table>
+<tr><th>Input</th><th>Action</th></tr>
+<tr><td><code>W A S D</code></td><td>move (FPS) / pan camera (TD view)</td></tr>
+<tr><td>Mouse</td><td>look (FPS) / drag-pan + aim cursor (TD)</td></tr>
+<tr><td><code>Shift</code></td><td>sprint (FPS)</td></tr>
+<tr><td><code>Space</code></td><td>jump (FPS)</td></tr>
+<tr><td><code>Tab</code></td><td>switch FPS ↔ TD view (0.4 s interpolated transition, §1.10)</td></tr>
+<tr><td><code>P</code></td><td>time stop — freezes the simulation, camera/UI/build stay live (§1.10)</td></tr>
+<tr><td><code>Enter</code></td><td>ring the wave from anywhere (starts the 60 s dusk, D12)</td></tr>
+<tr><td><code>1</code>–<code>7</code></td><td>arm tower ghost for palette slots 1–7 (§1.5)</td></tr>
+<tr><td><code>H</code></td><td>hammer mode — aim at a placed tower to upgrade or repair-foundation it</td></tr>
+<tr><td><code>R</code></td><td>reload</td></tr>
+<tr><td><code>Q</code> / wheel</td><td>cycle owned weapons</td></tr>
+<tr><td><code>F</code></td><td>interact — cottage shop, bell, mineable rock, pickup collect is automatic on touch</td></tr>
+<tr><td>Left click</td><td>place tower / confirm upgrade / fire weapon (FPS)</td></tr>
+<tr><td>Right click</td><td>cancel ghost / cancel hammer</td></tr>
+<tr><td><code>Esc</code></td><td>pause menu (resume, homestead/meta screen, quit run)</td></tr>
+</table>
+
+<h2 id="loop">1.3 Core loop — day, dusk, night, dawn</h2>
+<p>One run is a sequence of day/night cycles on the same fixed island (D3, D7). The run ends when
+cottage HP reaches 0; there is no win screen — the score is the wave survived (D4).</p>
+<div class="box">
+<strong>DAY (~4 min, or until you ring the bell).</strong> Free FPS roam, no enemies. Forage coin
+stashes (5–40 each) and buff pickups, mine rocks (one-time 15–40 payout per rock per day), build
+and upgrade freely. Warm palette, long soft shadows, birds and wind. You decide when the day ends:
+ring the <strong>bell at the cottage</strong> (F) or press <strong>Enter</strong> anywhere (D12).<br>
+<strong>DUSK (60 s).</strong> Fog rolls in, the sky deepens, uncollected buffs fade, the next-wave
+composition preview appears on the HUD. Your last chance to build (D11: building also works at
+night and during time stop).<br>
+<strong>NIGHT — the wave.</strong> Enemies pour from the single fixed gate down the drawn road
+toward the cottage. Beacons and tower lights carve visibility; Phantoms are invisible in FPS view
+unless lit (§1.8). The palette narrows to moonlit blues and amber. The wave ends when every enemy
+is dead or has reached the cottage.<br>
+<strong>DAWN.</strong> Bounties and Beacon income are counted, the cottage door opens, pickups and
+rocks repopulate, the next day begins.
+</div>
+<p><strong>Economy.</strong> Coins come from foraging (day) and kill bounties (night). Two main
+sinks: towers (placed on the map) and weapon upgrades + paid ammo resupply (cottage only, D15).
+Seeds — a separate meta currency (§1.11) — are earned when the run ends.</p>
+
+<h2 id="island">1.4 The island</h2>
+<p>One <strong>fixed 384×384-voxel island</strong> (1 voxel = 1 m, ≈147 000 m², D3), generated once
+by tooling and committed as data — every run plays the identical map, identical gate, identical
+road (D7). Vertex-colour palette, no textures; chunked greedy meshing, one draw call per chunk
+(§4.8, §4.9).</p>
+<ul>
+<li><strong>One gate</strong> (D9): a cave mouth with a broken stone arch on the west cliff edge.</li>
+<li><strong>One road</strong>: the single authored enemy corridor, gate → cottage, ≈320 m of
+winding terrain through the sunken valley and around the central hill. It is drawn on the map as
+a dirt road and is the only ground route enemies take (D8).</li>
+<li><strong>The cottage</strong> on a south-east plateau: lit window, door that opens on approach.
+Inside: the weapon shop (buy, upgrade, resupply — §1.11). Its HP (100) is the run's health.</li>
+<li><strong>Elevation matters:</strong> 2–4 terraces, one central hill (≈22 m, the natural sniper
+nest), one sunken valley (≈−4 m, the natural mortar kill-box where the road dips), cliffs that
+frame the gate. Line of sight is a real resource for both you and the towers.</li>
+<li><strong>Entities:</strong> trees (3 silhouettes, wind sway), ambient bird flocks (boids — they
+scatter when you get close), flowers, grass tufts, minable rocks, a pond. Pure atmosphere plus
+one income source; zero threat.</li>
+<li><strong>Blender landmarks</strong> (D16): the cottage, the gate arch, and ≈12 authored landmark
+props are .glb files placed at authored coordinates on the committed map data.</li>
+</ul>
+
+<h2 id="building">1.5 Building</h2>
+<ul>
+<li>Press <code>1</code>–<code>7</code> to arm a tower ghost. A translucent voxel ghost follows the
+cursor (in FPS view it sits in front of you), snapped to the 1 m grid: <strong>green = valid,
+red = blocked</strong>.</li>
+<li><strong>Left click</strong> places, <strong>right click</strong> cancels. Building works in
+both views and <strong>while time is stopped</strong> (D11).</li>
+<li><strong>Where you may build (D8):</strong> the road accepts exactly two buildables — the
+<strong>Barricade</strong> and the <strong>Ember Vent</strong>. The other five towers sit only on
+buildable ground beside the road: not on the road, not on water, not on props, slope ≤ 30°.</li>
+<li><strong>Hammer (<code>H</code>):</strong> aim at a placed tower, left click to upgrade
+(L1→L2→L3, cost shown on the ghost tooltip). Every level changes the silhouette — the map reads
+your defence at a glance from the TD view. Destroyed towers leave nothing; rebuild costs 50 % of
+the base cost <span class="tag t-prop">proposed</span> (§4.3).</li>
+<li><strong>No tower cap (D13):</strong> the economy is the only limit. The HUD shows a tower count,
+never a count/cap.</li>
+<li><strong>Towers are obstacles and targets (D8, D14):</strong> ground enemies walk the fixed road
+and never path around towers; tower-targeting enemies (Moth, Sapper, Brood Mother, Warden) attack
+and can <strong>destroy</strong> towers, which then cost coins to rebuild.</li>
+</ul>
+
+<h2 id="towers">1.6 The seven towers</h2>
+<p>Full numbers, per-level stats and costs in §4.3. The kit, in play order:</p>
+<table>
+<tr><th>#</th><th>Tower</th><th>Role</th><th>One-liner</th></tr>
+<tr><td>1</td><td class="tier2">Frost Spire</td><td>control</td><td>AoE chill −40 % speed (stack cap −70 %); L3 adds a 0.8 s freeze on the 5th hit. Cheap, short range, low damage.</td></tr>
+<tr><td>2</td><td class="tier3">Bolt Turret</td><td>single-target DPS</td><td>Long range, slow traverse, the anti-boss and anti-armour backbone. Visible tracer every shot.</td></tr>
+<tr><td>3</td><td class="tier4">Mortar</td><td>splash</td><td>Slow arcing shell, huge splash, minimum range 5 m, <strong>cannot hit flyers</strong>. The valley's best friend.</td></tr>
+<tr><td>4</td><td class="tier3">Arc Coil</td><td>swarm</td><td>Chain lightning across 4–6 targets, short range, weak per hit. The swarm answer.</td></tr>
+<tr><td>5</td><td class="tier1">Barricade</td><td>road blocker</td><td>No damage, cheap, 200–550 HP, <strong>placeable on the road</strong> (the only damage-dealer exception besides Ember Vents). Ground enemies stop and chew through it; it self-repairs between waves. Skitters climb it.</td></tr>
+<tr><td>6</td><td class="tier4">Amber Beacon</td><td>economy + light</td><td>+15 % tower damage aura (r 6 m), +8 coins at every dawn, and the only light that reveals Phantoms at night (r 8 m).</td></tr>
+<tr><td>7</td><td class="tier5">Ember Vent</td><td>road trap</td><td>Placeable on the road: ignites the cell, 8 dps burn for 3 s, refreshes while enemies stand in it. Useless versus flyers, brutal versus columns.</td></tr>
+</table>
+<p>Every tower fires <strong>visible</strong> projectiles or beams (§4.9): tracers, arcing shells with
+smoke trails, chain-lightning segments, ground fire. Every tower animates: idle → windup → fire →
+recover, and a stamp/swell on placement and level-up.</p>
+
+<h2 id="weapons">1.7 The five weapons</h2>
+<p>All bought and upgraded at the cottage (§1.11). Full numbers in §4.4.</p>
+<table>
+<tr><th>Weapon</th><th>Feel</th><th>Signature</th></tr>
+<tr><td class="tier1"><strong>Pip</strong></td><td>starter pistol</td><td>Infinite reserve, accurate, mid damage. Always in the pocket.</td></tr>
+<tr><td class="tier2"><strong>Chatter</strong></td><td>SMG</td><td>High RPM, wide spread, close range — best DPS-per-coin early (77 DPS for 150).</td></tr>
+<tr><td class="tier3"><strong>Thumper</strong></td><td>shotgun</td><td>8-pellet burst, 4 m knockback — can shove enemies off ledges. Slow reload.</td></tr>
+<tr><td class="tier4"><strong>Longlook</strong></td><td>marksman rifle</td><td>4× scope, pierces 2 bodies, ×2 headshot (120). Rewards the hill.</td></tr>
+<tr><td class="tier5"><strong>Geranium</strong></td><td>rocket launcher</td><td>120 direct + r 3 m splash. Inside 3 m your own blast <strong>knocks you back</strong> — no health concept, it is a shove, not a suicide (D10). The boss deleter.</td></tr>
+</table>
+<p><strong>Ammo (D15):</strong> deep reserves, reload is the real cost, and resupply at the cottage
+costs coins — a third sink after towers and upgrades. Pip's reserve is infinite; every other
+weapon buys rounds (§4.4 prices).</p>
+<p><strong>You have no health (D10).</strong> Enemies only ever damage the cottage, barricades and
+towers. Your threat model is positional: stand in the right place, keep the leaks closed. Explosions
+and knocks move you; nothing drains you.</p>
+
+<h2 id="enemies">1.8 The ten enemies</h2>
+<p>Base stats at wave 1 in §4.5; HP scales ×M(n) and siege damage ×Dg(n) per the wave law (§4.1).
+One at a time joins the ladder every 2 waves (Creepling at wave 1, Skitter at 3, … Phantom at 19).</p>
+<table>
+<tr><th>Enemy</th><th>Behaviour</th><th>Counters</th></tr>
+<tr><td class="tier1"><strong>Creepling</strong></td><td>Basic walker, cheap, arrives in numbers.</td><td>Everything.</td></tr>
+<tr><td class="tier1"><strong>Skitter</strong></td><td>Fast, low HP, <strong>climbs barricades</strong> instead of breaking them.</td><td>Frost, Arc Coil.</td></tr>
+<tr><td class="tier2"><strong>Boulder</strong></td><td>High HP, slow, smashes barricades, ignores slows beyond 30 %.</td><td>Bolt, Longlook headshots.</td></tr>
+<tr><td class="tier2"><strong>Moth</strong></td><td>Flyer — ignores the road and walls, dives at <strong>towers</strong> and can destroy them (D14).</td><td>Bolt, Arc; never Mortar/Ember.</td></tr>
+<tr><td class="tier3"><strong>Mole</strong></td><td>Burrows (untargetable 6 s) and resurfaces past your first line.</td><td>Frost on the resurface point; Beacon light.</td></tr>
+<tr><td class="tier3"><strong>Carapace</strong></td><td>Frontal armour −70 % within a 120° front arc; must be flanked or hit from above.</td><td>Mortar (splash ignores facing), Longlook from the hill.</td></tr>
+<tr><td class="tier4"><strong>Spore</strong></td><td>Healer — 5 HP/s to everything within 4 m. Priority target, always.</td><td>Longlook, Geranium, Arc Coil.</td></tr>
+<tr><td class="tier4"><strong>Blob</strong></td><td>Splits into two 28 HP halves on death.</td><td>Splash: Mortar, Ember, Geranium.</td></tr>
+<tr><td class="tier5"><strong>Sapper</strong></td><td>Suicide bomber — sprints at the nearest <strong>tower</strong>, explodes for 80 tower damage; onlysieges the cottage if no tower is near.</td><td>Kill it at range; keep a Bolt behind the line.</td></tr>
+<tr><td class="tier5"><strong>Phantom</strong></td><td><strong>Invisible in FPS view at night</strong> unless inside a Beacon radius or a tower's light; always visible in TD view.</td><td>Amber Beacon, TD view, area denial.</td></tr>
+</table>
+
+<h2 id="bosses">1.9 The five bosses</h2>
+<p>One boss every 3rd wave, cycling the five; each full cycle of five raises boss stats ×1.35
+<span class="tag t-prop">proposed</span> (D4, D18). After the Geranium first appears at wave 15 the cycle simply continues — the Geranium
+returns every 15th wave with rising stats (D4). Full numbers in §4.6.</p>
+<table>
+<tr><th>Boss</th><th>Mechanic that breaks a habit</th></tr>
+<tr><td class="tier2"><strong>The Warden</strong> (wave 3)</td><td>Armoured colossus; flattens barricades in one smash (200 dmg), spawns Boulders every 10 s.</td></tr>
+<tr><td class="tier2"><strong>The Brood Mother</strong> (wave 6)</td><td>Hovers out of melee range, releases Moth flights (3 per 12 s), dive-bombs towers for 60.</td></tr>
+<tr><td class="tier3"><strong>The Tunnel King</strong> (wave 9)</td><td>Burrows and resurfaces <em>inside</em> your defence; ground-slam AoE (100 tower dmg, r 5).</td></tr>
+<tr><td class="tier3"><strong>The Frost Revenant</strong> (wave 12)</td><td>Immune to slows; radiates a chill that cuts tower fire rate −30 % within 8 m. Punishes Frost spam.</td></tr>
+<tr><td class="tier5"><strong>The Geranium</strong> (wave 15, then every 15)</td><td>The final boss: a giant voxel flower that blooms. Root-grab disables one tower 6 s; spore clouds; summons Creplings. <strong>Petals are weak points that only take real damage from FPS fire</strong> (towers chip at 15 %) — the TD half of the game goes quiet and you have to go in yourself.</td></tr>
+</table>
+
+<h2 id="views">1.10 Views &amp; time stop</h2>
+<ul>
+<li><strong>TD view</strong> (default the moment a wave starts): high top-down camera, pan with
+WASD or drag, wheel zoom 30–120 m. Shows enemy HP bars, the road with direction arrows, tower
+ranges (hovered/selected, or all while holding Alt), and the next-wave composition preview.</li>
+<li><strong>FPS view:</strong> eye-level, mouse-look, sprint, jump. Weapon in hand, hit markers,
+damage numbers, visible tracers and projectiles.</li>
+<li><strong>Tab</strong> switches with a 0.4 s interpolated camera flight from the top-down rig into
+the player's shoulders — cheap, and it sells the whole conceit.</li>
+<li><strong>Building and shooting work in both views</strong>; only the TD view gives full range
+overlays.</li>
+<li><strong>Time stop (<code>P</code>):</strong> freezes the simulation — enemies, projectiles, tower
+cooldowns, the day/night clock — while camera, UI and the build palette stay live. Pan freely,
+inspect enemy composition, read tooltips, place or upgrade towers. Unpause and the wave resumes
+mid-swing.</li>
+</ul>
+
+<h2 id="economy">1.11 Economy — coins, ammo, Seeds</h2>
+<ul>
+<li><strong>Coins</strong> (run currency): start 50 <span class="tag t-prop">proposed</span>. Income:
+coin stashes (8–12/day, 5–40 each, respawn daily), mineable rocks (15–40, one payout per rock per
+day), kill bounties (§4.5, scaled ×Mb(n)), Beacon income (+8/dawn). Sinks: towers and upgrades,
+weapon purchases and upgrades, <strong>paid ammo resupply</strong> (D15).</li>
+<li><strong>Cottage shop</strong> (F inside): buy weapons, upgrade weapons (3 levels, +25 % damage
+each), resupply ammo (per-round prices, §4.4). No tower sales — towers are built in the field.</li>
+<li><strong>Seeds</strong> (meta currency, §1.12): earned at run end =
+<code>waves_survived × 10 + coins_earned // 100</code> <span class="tag t-prop">proposed</span>.
+Persisted in localStorage.</li>
+<li><strong>Cottage HP 100</strong>, no repair between waves <span class="tag t-prop">proposed</span>
+(a meta upgrade may add dawn regeneration, §1.12). A leak deals the enemy's siege × Dg(n), capped
+at 40 per enemy (D18 rule; cap value <span class="tag t-prop">proposed</span>) — so one Geranium leak at wave 60 costs 40 % of the cottage, not the run.</li>
+</ul>
+
+<h2 id="meta">1.12 Meta upgrades — the homestead <span class="tag t-prop">proposed catalog</span></h2>
+<p>Light permanent upgrades bought with Seeds between runs (Esc → Homestead). Capabilities and
+conveniences, not stat sticks; linear costs; hard level caps (D6). The catalog below is proposed —
+the owner rules on it in §5.4 before P7 ships.</p>
+<table>
+<tr><th>Upgrade</th><th>Effect per level</th><th>Cap</th><th>Cost/level (Seeds, linear)</th></tr>
+<tr><td>Homestead Purse</td><td>+100 starting coins</td><td>3</td><td>150 / 300 / 450</td></tr>
+<tr><td>Deep Roots</td><td>cottage self-repairs +5 HP at every dawn</td><td>2</td><td>250 / 500</td></tr>
+<tr><td>Quick Hands</td><td>build &amp; upgrade placement 25 % / 50 % faster (shorter stamp animation, instant ghost confirm)</td><td>2</td><td>250 / 500</td></tr>
+<tr><td>Green Thumb</td><td>towers cost 5 % / 10 % less</td><td>2</td><td>300 / 600</td></tr>
+<tr><td>Bell Ringer</td><td>dusk window 60 s → 75 s / 90 s</td><td>2</td><td>200 / 400</td></tr>
+<tr><td>Scout's Eyes</td><td>Phantoms shimmer faintly on the TD map even unlit</td><td>1</td><td>400</td></tr>
+</table>
+<p>Seed income at a typical first-run death (wave 6, ≈900 coins earned): 6×10 + 9 = 69 Seeds —
+roughly one cheap upgrade per early run, three to four by wave 15. Linear, capped, no snowball.</p>
+
+<h2 id="hud">1.13 HUD</h2>
+<ul>
+<li>Coins · cottage HP bar · wave counter · tower count (no cap, D13) · current weapon + mag/reserve
++ resupply price.</li>
+<li>Next-wave composition preview (icons × counts) from dusk onward.</li>
+<li>Build palette: 7 slots with costs; armed slot highlighted; ghost tooltip shows cost, validity
+and upgrade price.</li>
+<li>Active buffs with expiry timers (they fade at dusk).</li>
+<li>FPS view: crosshair, hit markers, damage numbers. TD view: enemy HP bars, road arrows, range
+overlays.</li>
+<li>Time-stop indicator: a pulsing border + "TIME STOPPED — building live" chip.</li>
+</ul>
+
+<h2 id="tactics">1.14 Advanced play</h2>
+<ul>
+<li><strong>The valley is the kill-box.</strong> The road dips through the sunken valley; Mortars
+splash over the lips, Frost chills the column, Ember Vents burn it. Place your Mortar pair where
+the valley floor is widest.</li>
+<li><strong>The hill is yours.</strong> Longlook ×2 headshots and full-island sight lines; but the
+climb is slow and Moths come for towers beside it.</li>
+<li><strong>Beacons are streetlights.</strong> One Amber Beacon per Phantom approach lane pays for
+itself: +15 % aura, +8/dawn, and Phantoms become shootable in FPS view.</li>
+<li><strong>Barricade timing.</strong> A Barricade dropped at a corner stacks the column inside
+Ember Vent burn range and frost aura — but Skitters climb it and the Warden flattens it. Re-place
+between waves (it self-repairs, but a destroyed one is gone).</li>
+<li><strong>Sapper doctrine.</strong> When Sappers appear (wave 17+), keep one Bolt Turret or the
+Longlook behind the front line to delete them before detonation; a destroyed tower costs 50 % to
+rebuild.</li>
+<li><strong>Geranium bloom.</strong> At the boss, towers chip petals at 15 % — Tab into FPS, shoot
+petals with the Geranium/Longlook, and root-grabs mean one tower goes dark for 6 s: have a
+rebuild reserve.</li>
+<li><strong>Time-stop building.</strong> P freezes the wave mid-swing; the palette stays live. The
+intended calm-under-pressure loop: stop, read the TD composition, re-place, resume.</li>
+<li><strong>Buff economy.</strong> Gold Teeth (+25 % coins next day) is worth a detour across the
+whole island; collect buffs before dusk or they fade.</li>
+</ul>
+<h2 id="repo">2.1 Repo layout</h2>
+<pre>geranium/
+  SPEC.html            <- this document; the source of truth
+  README.md            <- points here, repeats run commands
+  launch.sh            <- documented in §1.1; honest before P0
+  .gitignore           <- dist/, logs/, saves/, node_modules/
+  index.html           <- game page
+  src/
+    constants.js       <- THE data contract: every law &amp; constant of §4.1,
+                          importable in plain Node, zero three.js import
+    main.js            <- boot, view manager (FPS/TD), time stop
+    world/             <- island data loader, chunk mesher, voxel collision
+    player/            <- FPS controller, weapons, viewmodel hooks
+    build/             <- ghost, placement legality (D8), hammer/upgrades
+    enemies/           <- corridor follower, 10 types, 5 bosses, wave director
+    towers/            <- 7 tower behaviours, targeting, projectiles, tower HP
+    economy/           <- coins, Seeds, shop, paid ammo, buffs, pickups, rocks
+    render/            <- palette, lights, day/night, boids, FX, instancing
+    ui/                <- HUD, TD overlay, pause menu, homestead screen
+  tools/
+    gen-island.mjs     <- runs ONCE; commits data/island.json (D3)
+    gates/             <- G1..G12 gate scripts (§3.1)
+  data/
+    island.json        <- committed voxel map + path graph + build mask (§4.8)
+  assets/
+    MANIFEST.json      <- asset contract (§4.10); blender-profile owned
+    models/*.glb       <- authored by the blender profile (D16)
+    renders/*.png      <- 2 per entity, owner taste review (D19)
+  vendor/three/        <- vendored Three.js; the game runs fully offline
+  logs/  saves/        <- runtime dirs, gitignored</pre>
+<p>Assets are committed like code: the "no external assets" rule means <em>nothing is fetched at
+runtime</em> — every mesh, texture-less material and sound is generated at boot or shipped in the
+repo. The island is committed data (D3), not regenerated per run.</p>
+
+<h2 id="delegation">2.2 Delegation contract — blender × gamedev (D16, D19)</h2>
+<ul>
+<li><strong>blender profile owns</strong> <code>assets/</code> exclusively: models, renders and its
+own <code>MANIFEST.json</code> rows. It never touches <code>src/</code>, gates, the spec or commits
+outside <code>assets/</code>.</li>
+<li><strong>gamedev profile owns</strong> everything else: code, integration, gates, testing,
+commits. It consumes assets <strong>read-only through the manifest</strong> — never a hardcoded
+file list.</li>
+<li><strong>Machine-checkable, not prose:</strong> one manifest row per deliverable with enforceable
+caps (triangle budget, dimensions in metres, palette name, sha256 digest, render pair paths,
+owner-review flag). Rows start empty and are blessed as deliverables ship, so partial progress is
+incrementally green.</li>
+<li><strong>Author-side export validation:</strong> the blender profile's export step validates each
+GLB against its row and <em>refuses to emit</em> an artifact that breaks a cap — failures land at
+authoring time, not in gamedev CI.</li>
+<li><strong>Every entity ships 2 renders</strong> (3/4 view + front, 800×600 PNG) in
+<code>assets/renders/</code> for the owner's taste review <em>before</em> integration (D19). An
+entity is not "done" until its renders are attached to its manifest row and the owner has ruled.</li>
+<li><strong>Taste stays with the owner.</strong> Gates check structure, budgets and digests; they
+never decide whether a model looks good.</li>
+</ul>
+<p><strong>Asset track (parallel to code):</strong></p>
+<table>
+<tr><th>Batch</th><th>Deliverables</th><th>Needed by</th></tr>
+<tr><td>B0</td><td>MANIFEST.json skeleton + cottage + gate arch + 7 tower L1/L2/L3 meshes (21) + renders</td><td>P6</td></tr>
+<tr><td>B1</td><td>10 enemy meshes + 5 boss meshes + renders</td><td>P5 (placeholder boxes may stand in; real meshes swap at integration)</td></tr>
+<tr><td>B2</td><td>5 weapon viewmodels + prop kit (3 tree silhouettes, rock, flower, grass tuft) + coin stash &amp; buff pickup meshes + renders</td><td>P7 (props from P1)</td></tr>
+</table>
+<p>Per-entity triangle caps (§4.10): towers ≤ 2 500, enemies ≤ 800, bosses ≤ 4 000, cottage ≤ 8 000,
+viewmodels ≤ 1 200, props ≤ 600. Voxel style: flat-shaded, material-colour only, no texture maps.</p>
+
+<h2 id="pipeline">2.3 Pipeline P0–P8</h2>
+<p>Every step names its file(s), a <span class="verify">Verify:</span> line (the exact command and
+what to observe) and its commit message. Gates land <em>with</em> the feature they protect, never
+after. Each phase ends playable or ends at a stated exit criterion.</p>
+
+<h3>P0 — Scaffold + boot gate</h3>
+<ol>
+<li><code>index.html</code>, <code>src/main.js</code>, <code>vendor/three/</code>,
+<code>launch.sh</code> (no-store dev server, SO_REUSEADDR, honest pre-scaffold failure).<br>
+<span class="verify">Verify:</span> <code>./launch.sh</code> serves <code>index.html</code> and
+prints the play URL; page boots with zero console errors.<br>
+<span class="commit">Commit: "P0: scaffold + launch.sh + boot"</span></li>
+<li><code>src/constants.js</code> — every law and constant of §4.1 as frozen exports, no three.js
+import.<br>
+<span class="verify">Verify:</span> <code>node tools/gates/g1_boot.mjs</code> imports it in plain
+Node and asserts ≥ 40 exported keys, the four wave laws recompute §4.2's published rows exactly,
+and no <code>three</code> import exists.<br>
+<span class="commit">Commit: "P0: constants contract (G1)"</span></li>
+</ol>
+<div class="box exit"><strong>P0 exit:</strong> G1 green; <code>./launch.sh</code> serves a booting
+page; constants pass the Node import gate.</div>
+
+<h3>P1 — Island: generation, data, meshing</h3>
+<ol>
+<li><code>tools/gen-island.mjs</code>: deterministic generator per §4.8 (terraces, central hill,
+sunken valley, cliffs, pond, west gate, SE cottage plateau, 3-tile-wide road corridor ≈320 m,
+buildable mask, prop spawn zones). Emits <code>data/island.json</code> (RLE voxels + path graph +
+masks); the file is committed, the generator is run once.<br>
+<span class="verify">Verify:</span> run the generator twice → identical
+<code>sha256sum data/island.json</code> (G2 determinism).<br>
+<span class="commit">Commit: "P1: island generator + committed map data (G2)"</span></li>
+<li><code>src/world/chunk-mesher.js</code>: greedy meshing, 32×32-voxel chunks → 144 chunks,
+vertex colours from the §4.9 palette, baked AO, one draw call per chunk.<br>
+<span class="verify">Verify:</span> G2 asserts chunk count = 144 and the renderer reports ≤ 1 draw
+call per visible chunk; browser smoke: island renders, zero console errors.<br>
+<span class="commit">Commit: "P1: greedy chunk meshing (G2)"</span></li>
+<li><code>src/world/collision.js</code> + path graph BFS:<br>
+<span class="verify">Verify:</span> G3 asserts gate→cottage corridor connectivity, every path tile
+walkable, and the buildable mask excludes path tiles <em>except</em> Barricade/Ember Vent (D8).<br>
+<span class="commit">Commit: "P1: collision + path/connectivity gate (G3)"</span></li>
+</ol>
+<div class="box exit"><strong>P1 exit:</strong> G2 + G3 green; the island renders from the boot
+camera; corridor proven connected.</div>
+
+<h3>P2 — Player FPS controller</h3>
+<ol>
+<li><code>src/player/controller.js</code>: WASD move, Shift sprint, Space jump, mouse-look with
+pointer lock, physical key codes only (D17), voxel AABB collision, hard island-bounds containment.<br>
+<span class="verify">Verify:</span> G4 asserts the acceleration/coast laws from §4.1, jump apex =
+v₀²/2g within 1 tick, no tunneling at clamped speed (swept solve; the discrete-stepping negative
+half must FAIL), and the player never leaves the island.<br>
+<span class="commit">Commit: "P2: FPS controller + movement gate (G4)"</span></li>
+</ol>
+<div class="box exit"><strong>P2 exit:</strong> G4 green; the island is roamable on foot at 60 fps.</div>
+
+<h3>P3 — Dual views + time stop</h3>
+<ol>
+<li><code>src/main.js</code> view manager: TD top-down rig (pan WASD/drag, wheel zoom clamped
+30–120 m), Tab transition interpolating both cameras over 0.4 s ± 0.05 s.<br>
+<span class="verify">Verify:</span> G5 asserts transition duration and zoom clamps.<br>
+<span class="commit">Commit: "P3: TD/FPS views + Tab transition (G5)"</span></li>
+<li>Time stop (<code>P</code>): simulation clock frozen; camera, UI, build palette live.<br>
+<span class="verify">Verify:</span> G5 asserts the sim tick counter is invariant across a 5 s
+time-stop window while the render loop keeps running.<br>
+<span class="commit">Commit: "P3: time stop (G5)"</span></li>
+</ol>
+<div class="box exit"><strong>P3 exit:</strong> G5 green; both views navigable; pause freezes the
+world but not the builder.</div>
+
+<h3>P4 — Building system</h3>
+<ol>
+<li><code>src/build/ghost.js</code>: palette 1–7, 1 m grid snap, validity from the committed masks
+(D8 rules: road accepts only Barricade + Ember Vent; others need buildable ground, no water/props,
+slope ≤ 30°), green/red ghost, cost tooltip.<br>
+<span class="verify">Verify:</span> G6 runs the full legality matrix (7 towers × path / buildable /
+water / prop / slope / overlap cases) against the mask law.<br>
+<span class="commit">Commit: "P4: build ghosts + legality gate (G6)"</span></li>
+<li><code>src/build/place.js</code>: place / cancel / hammer-upgrade (L1→L2→L3, silhouette swap
+tag), coin deduction, works in both views and while time is stopped (D11). No tower cap (D13).<br>
+<span class="verify">Verify:</span> G6 asserts cost conservation on place/upgrade/cancel and that
+placement succeeds during time stop.<br>
+<span class="commit">Commit: "P4: placement + upgrades (G6)"</span></li>
+</ol>
+<div class="box exit"><strong>P4 exit:</strong> G6 green; a full 7-tower kit can be placed, upgraded
+and cancelled on the real island.</div>
+
+<h3>P5 — Enemies, waves, bosses</h3>
+<ol>
+<li><code>src/enemies/corridor.js</code> + <code>src/enemies/types.js</code>: fixed-corridor ground
+movement (D8 — no rerouting), plus the 10 behaviours: Skitter climb, Boulder smash + slow-immunity
+&gt;30 %, Moth flight/tower-dive, Mole burrow (6 s untargetable), Carapace frontal armour (−70 %
+in 120° front arc), Spore heal 5 HP/s r4, Blob split 2×28, Sapper tower-seek + 80 dmg detonation,
+Phantom light rule.<br>
+<span class="verify">Verify:</span> G7 behaviour unit gates — one assertion per type against its
+§4.5 row (headless sim, no renderer).<br>
+<span class="commit">Commit: "P5: corridor + 10 enemy types (G7)"</span></li>
+<li><code>src/enemies/waves.js</code>: wave director implementing C(n), M(n), Dg(n), Mb(n), the
+unlock ladder (one type per 2 waves), boss cycle (⌊n/3⌋−1 mod 5, ×1.35 per cycle) and the overflow
+rule (count cap 60 at wave 27; siege cap 40/leak).<br>
+<span class="verify">Verify:</span> G7 recomputes §4.2's published table for n = 1..60 from
+<code>constants.js</code> and diffs cell-by-cell; asserts the boss cycle order and both caps.<br>
+<span class="commit">Commit: "P5: wave law + boss cycle (G7)"</span></li>
+<li>Cottage siege: leaks deal siege × Dg(n) capped at 40; wave ends when the field is clear;
+dawn counting hook.<br>
+<span class="verify">Verify:</span> G7 leak-cap assertion (a wave-60 Geranium leak costs exactly 40,
+never ≥ 100).<br>
+<span class="commit">Commit: "P5: cottage siege + leak cap (G7)"</span></li>
+</ol>
+<div class="box exit"><strong>P5 exit:</strong> G7 green; waves 1–3 play headless-to-render; bosses
+3/6/9/12/15 spawn with the published stats.</div>
+
+<h3>P6 — Towers + combat</h3>
+<ol>
+<li><code>src/towers/*.js</code>: 7 tower behaviours with <strong>visible</strong> projectiles —
+Bolt tracer, Mortar arcing shell + smoke trail, Arc chain segments (4/5/6), Frost pulse ring, Ember
+ground fire cell, Beacon aura + light, Barricade chew target.<br>
+<span class="verify">Verify:</span> G8 asserts ≥ 1 visible mesh per shot event (tracer/shell/beam
+counted in the scene graph) and measured DPS within 5 % of the §4.3 catalog for each tower at L1–L3.<br>
+<span class="commit">Commit: "P6: 7 towers, visible fire (G8)"</span></li>
+<li>Tower HP + destruction (D14): Moth dive, Sapper detonation, Brood dive-bomb, Warden smash and
+Tunnel King slam destroy towers; rebuild costs 50 % of base <span class="tag t-prop">proposed</span>.<br>
+<span class="verify">Verify:</span> G8 destruction gate — each of the 5 tower-killers removes a
+tower and the rebuild charge equals the published fraction.<br>
+<span class="commit">Commit: "P6: tower HP + destruction (G8, D14)"</span></li>
+<li>Manifest-driven asset loader (B0 batch): towers load their .glb through
+<code>assets/MANIFEST.json</code> only.<br>
+<span class="verify">Verify:</span> G12 asserts every loaded model matches its manifest row
+(digest, triangle cap, dimensions) and fails on a tampered file.<br>
+<span class="commit">Commit: "P6: manifest asset integration (G12)"</span></li>
+<li>Geranium boss petal rule: towers deal 15 % to petals, FPS fire 100 %; root-grab disables one
+tower 6 s.<br>
+<span class="verify">Verify:</span> G8 asserts both damage fractions and the disable window.<br>
+<span class="commit">Commit: "P6: Geranium petals (G8)"</span></li>
+</ol>
+<div class="box exit"><strong>P6 exit:</strong> G8 + G12 green; a wave-15 Geranium fight is playable
+end-to-end with real models and visible fire on both sides.</div>
+
+<h3>P7 — Weapons, cottage, day loop</h3>
+<ol>
+<li><code>src/player/weapons.js</code>: 5 weapons with §4.4 stats — Chatter spread cone, Thumper
+8-pellet + 4 m knockback (can shove off ledges), Longlook 4× scope + pierce 2 + ×2 headshot,
+Geranium splash + <strong>self-knockback</strong> inside 3 m (D10 — a shove, never damage), Pip
+infinite reserve. Viewmodels from B2 via manifest.<br>
+<span class="verify">Verify:</span> G8 weapon-law gate: DPS, spread angle, knockback displacement
+(≥ 3 m at point-blank) and headshot multiplier measured in the headless sim.<br>
+<span class="commit">Commit: "P7: 5 weapons + viewmodels (G8)"</span></li>
+<li><code>src/economy/shop.js</code>: cottage shop — buy weapon, upgrade (3 levels, +25 % dmg),
+<strong>paid ammo resupply</strong> (D15, per-round prices §4.4, reserve caps).<br>
+<span class="verify">Verify:</span> G9 conservation: every coin ledger entry balanced; resupply
+never exceeds reserve cap; no negative balances.<br>
+<span class="commit">Commit: "P7: cottage shop + paid ammo (G9, D15)"</span></li>
+<li><code>src/economy/day.js</code>: day loop — 10 stashes (5–40), 8 rocks (15–40, one payout per
+rock per day), 3–5 buff pickups (§4.7) that fade at dusk; bell/Enter → 60 s dusk → night (D12);
+dawn counts bounties + Beacon income.<br>
+<span class="verify">Verify:</span> G9 asserts the day-income curve stays within the published
+band (90–160 coins/day typical sweep) over 20 simulated days, and buff expiry at dusk.<br>
+<span class="commit">Commit: "P7: day loop + dusk + dawn (G9)"</span></li>
+</ol>
+<div class="box exit"><strong>P7 exit:</strong> G9 green; a full day → dusk → night → dawn cycle is
+playable with the shop, ammo economy and buffs live.</div>
+
+<h3>P8 — Meta, atmosphere, perf</h3>
+<ol>
+<li><code>src/economy/meta.js</code>: Seeds (= waves×10 + coins//100 <span class="tag t-prop">proposed</span>),
+homestead screen (Esc), localStorage schema §4.11 with parse-failure fallback.<br>
+<span class="verify">Verify:</span> G9 meta gate: corrupt storage → defaults + warning, never a
+crash; caps enforced; Seeds formula matches §1.12.<br>
+<span class="commit">Commit: "P8: Seeds + homestead + storage (G9)"</span></li>
+<li><code>src/render/atmosphere.js</code>: day/night palettes, long soft day shadows, moonlit-blue +
+amber night with Beacon/tower lights as the only visibility carriers, bird boids (scatter on
+approach), grass sway, pollen drift; procedural audio (birds/wind day, drone/thuds night, one bell)
+wrapped non-fatal.<br>
+<span class="verify">Verify:</span> browser smoke: zero console errors with audio blocked; night
+frame shows ≥ 2 light sources when Beacons exist.<br>
+<span class="commit">Commit: "P8: atmosphere + procedural audio"</span></li>
+<li>Perf pass on the real island: G10 (p99, draw calls, lights, heap) and G11 (3 restart cycles,
+no growth).<br>
+<span class="verify">Verify:</span> <code>./launch.sh perf</code> prints p99 ≤ 16.7 ms at 1080p on
+this box's iGPU, ≤ 260 draw calls, ≤ 12 night lights, zero steady-state heap growth.<br>
+<span class="commit">Commit: "P8: perf gates green (G10, G11)"</span></li>
+</ol>
+<div class="box exit"><strong>P8 exit:</strong> G10 + G11 green; the §3.4 manual playtest checklist
+is walked with the owner; spec stands at v1.0 per D21; further rulings land as versioned changes.</div>
+
+<h2 id="commits">2.4 Commit discipline</h2>
+<ul>
+<li>One commit per numbered step above, message prefixed with the phase (<code>P3: …</code>).</li>
+<li>The spec is updated <strong>in the same commit</strong> as any change it describes — constants,
+gates, launcher, README included.</li>
+<li>Asset commits touch <code>assets/</code> only and are authored by the blender profile; code
+commits never edit <code>assets/</code>.</li>
+<li>Every gate ships with the feature it protects; a phase never closes with a red gate.</li>
+</ul>
+
+<h2 id="gates">3.1 Gate registry</h2>
+<table>
+<tr><th>Gate</th><th>Command</th><th>Asserts</th><th>Prevents</th><th>Live at</th></tr>
+<tr><td><strong>G1</strong> boot</td><td><code>node tools/gates/g1_boot.mjs</code></td><td>constants.js imports in plain Node, ≥ 40 keys, wave laws recompute §4.2 rows exactly, no three import; page boots with zero console errors</td><td>a contract that drifts from the spec; a page that dies on boot</td><td>P0</td></tr>
+<tr><td><strong>G2</strong> island</td><td><code>node tools/gates/g2_island.mjs</code></td><td>generator output hash-stable across runs; 144 chunks; ≤ 1 draw call per visible chunk; committed island.json matches the hash</td><td>map drift, meshing blowups, draw-call regression</td><td>P1</td></tr>
+<tr><td><strong>G3</strong> path</td><td><code>node tools/gates/g3_path.mjs</code></td><td>gate→cottage BFS connected; path tiles walkable; buildable mask excludes path except Barricade/Ember Vent (D8)</td><td>unreachable cottage; illegal mazing (D8 regression)</td><td>P1</td></tr>
+<tr><td><strong>G4</strong> movement</td><td><code>node tools/gates/g4_move.mjs</code></td><td>accel/coast laws, jump apex = v₀²/2g ±1 tick, swept containment (discrete negative half FAILS), island bounds</td><td>tunneling, float-away players, feel drift</td><td>P2</td></tr>
+<tr><td><strong>G5</strong> views</td><td><code>node tools/gates/g5_views.mjs</code></td><td>Tab transition 0.4 s ±0.05; zoom clamp 30–120 m; time stop freezes sim ticks while render lives</td><td>broken transition, pause leaking into sim</td><td>P3</td></tr>
+<tr><td><strong>G6</strong> build</td><td><code>node tools/gates/g6_build.mjs</code></td><td>full 7×6 legality matrix; cost conservation on place/upgrade/cancel; placement during time stop; no cap field exists (D13)</td><td>illegal placements, coin leaks, cap resurrection</td><td>P4</td></tr>
+<tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type</td><td>silent balance drift, boss order bugs, one-shot cottage</td><td>P5</td></tr>
+<tr><td><strong>G8</strong> combat</td><td><code>node tools/gates/g8_combat.mjs</code></td><td>visible mesh per shot; tower DPS ±5 % of catalog; 5 tower-killers destroy + rebuild fraction; weapon DPS/spread/knockback/headshot; Geranium petal 15 %/100 %; Phantom light rule</td><td>invisible fire, stat drift, invincible towers, unkillable Phantoms</td><td>P6–P7</td></tr>
+<tr><td><strong>G9</strong> economy</td><td><code>node tools/gates/g9_econ.mjs</code></td><td>coin ledger conservation; paid-ammo caps (D15); day-income band 90–160 over 20 sim days; buff dusk expiry; Seeds formula; corrupt-storage fallback; meta caps</td><td>infinite money, ammo exploits, meta save corruption</td><td>P7–P8</td></tr>
+<tr><td><strong>G10</strong> perf</td><td><code>./launch.sh perf</code></td><td>p99 ≤ 16.7 ms @1080p (this box's iGPU); ≤ 260 draw calls; ≤ 12 night lights; zero steady-state heap growth (§3.3)</td><td>frame-rate collapse on the target hardware</td><td>P8</td></tr>
+<tr><td><strong>G11</strong> leak</td><td><code>node tools/gates/g11_leak.mjs</code></td><td>3 full restart cycles: geometry/texture/material/listener counts return to baseline ±2 %</td><td>restart leaks, zombie audio nodes</td><td>P8</td></tr>
+<tr><td><strong>G12</strong> manifest</td><td><code>node tools/gates/g12_manifest.mjs</code></td><td>every asset row: file exists, sha256 matches, tris ≤ cap, dims ≤ cap, render pair exists, owner-review flag; gates read the manifest only — no hardcoded lists</td><td>tampered/stale assets, silent scope creep, partial-batch confusion</td><td>P6+</td></tr>
+</table>
+
+<h2 id="matrix">3.2 Phase × gate matrix</h2>
+<table>
+<tr><th></th><th>P0</th><th>P1</th><th>P2</th><th>P3</th><th>P4</th><th>P5</th><th>P6</th><th>P7</th><th>P8</th></tr>
+<tr><td>G1 boot</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G2 island</td><td></td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G3 path</td><td></td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G4 movement</td><td></td><td></td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G5 views</td><td></td><td></td><td></td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G6 build</td><td></td><td></td><td></td><td></td><td>●</td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G7 waves</td><td></td><td></td><td></td><td></td><td></td><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G8 combat</td><td></td><td></td><td></td><td></td><td></td><td></td><td>●</td><td>●</td><td>●</td></tr>
+<tr><td>G9 economy</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>●</td><td>●</td></tr>
+<tr><td>G10 perf</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>●</td></tr>
+<tr><td>G11 leak</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>●</td></tr>
+<tr><td>G12 manifest</td><td></td><td></td><td></td><td></td><td></td><td></td><td>●</td><td>●</td><td>●</td></tr>
+</table>
+<p class="small">● = gate must be green at the end of that phase and every phase after it. G12 turns
+on when the first asset batch integrates (P6) and stays green as batches B1/B2 land.</p>
+
+<h2 id="perf">3.3 Perf measurement method</h2>
+<ul>
+<li><strong>Target hardware:</strong> this box's integrated GPU (Strix Halo, gfx1151) at 1080p —
+the perf contract is measured here, never assumed from a discrete card.</li>
+<li><strong>Sampling:</strong> 600 frames after 120 discarded warm-up frames; report <strong>p99</strong>
+frame time, never the mean. Wave-15 scene (boss + 30 regulars + full tower kit) is the stress
+scene; the day scene (boids + props) is the ambient scene. Both must pass.</li>
+<li><strong>Draw calls:</strong> read from <code>renderer.info.render.calls</code> every frame;
+budget ≤ 260 (144 chunks worst case + props + entities + UI passes).</li>
+<li><strong>Lights:</strong> ≤ 12 dynamic lights at night (Beacon/tower glows carry visibility —
+§4.9); day uses one directional + hemisphere.</li>
+<li><strong>Heap:</strong> zero per-frame allocation in steady state; G11 asserts geometry, texture,
+material and audio-node counts return to baseline ±2 % after 3 restart cycles.</li>
+<li><strong>DPR cap 1.5, delta cap 0.1 s</strong> (a stalled tab must not integrate a huge step).</li>
+</ul>
+
+<h2 id="manual">3.4 Manual playtest checklist (gates cannot feel the game)</h2>
+<ol>
+<li>Day roam: stashes findable within 60 s of spawn; birds scatter; grass sways; 60 fps feels smooth.</li>
+<li>Bell → dusk fog reads as "last chance"; uncollected buffs visibly fade.</li>
+<li>Wave 1: 8 Creplings arrive, the road is legible, Bolt tracers are unmistakable.</li>
+<li>Tab transition at wave mid-swing: 0.4 s flight, no disorientation, building works in both views.</li>
+<li>Time stop at a 40-enemy moment: everything freezes, palette stays live, resume is seamless.</li>
+<li>Barricade on the road: column stops and chews; Skitters climb; Ember Vent burns the stack.</li>
+<li>Mortar into the valley: shells arc visibly, splash ignores Carapace facing.</li>
+<li>Phantom night: invisible in FPS without a Beacon; TD sees it; Beacon reveals it mid-stride.</li>
+<li>Sapper run at a Bolt Turret: tower destroyed, rebuild charge correct, loss feels fair not random.</li>
+<li>Geranium wave 15: petals chip from towers, singe from FPS fire, root-grab darkens one tower.</li>
+<li>Rocket self-knockback at point-blank: shoved, not killed (D10 reads as a shove).</li>
+<li>Cottage falls: run-over screen shows wave survived + Seeds earned; homestead purchase persists across reload.</li>
+<li>Night palette: moonlit blues + amber, Beacons readable as streetlights, nothing murky (owner eyes — D-taste).</li>
+</ol>
+<h2 id="constants">4.1 Constants contract</h2>
+<p>Every number below is a frozen export of <code>src/constants.js</code>, importable in plain Node
+with zero three.js import (D-house rule). Gate G1 recomputes the §4.2 wave table from these
+constants and diffs it cell-by-cell — the document and the code cannot drift.</p>
+<table>
+<tr><th>Constant / law</th><th>Value</th><th>Note</th></tr>
+<tr><td>Island grid</td><td>384 × 384 voxels, 1 voxel = 1 m</td><td>D3; sea level y=0, terrain y ∈ [1, 24]</td></tr>
+<tr><td>Chunk size</td><td>32 × 32 → 144 chunks</td><td>≤ 1 draw call per visible chunk (G2)</td></tr>
+<tr><td>Wave count law</td><td><code>C(n) = min(8 + 2(n−1), 60)</code></td><td>caps at 60 on wave 27 (D18)</td></tr>
+<tr><td>HP multiplier</td><td><code>M(n) = 1 + 0.30(n−1)</code></td><td>linear, uncapped (D18)</td></tr>
+<tr><td>Siege multiplier</td><td><code>Dg(n) = 1 + 0.12(n−1)</code></td><td>leak damage = siege × Dg(n), <strong>cap 40/enemy</strong> (D18)</td></tr>
+<tr><td>Bounty multiplier</td><td><code>Mb(n) = 1 + 0.02(n−1)</code></td><td>D18</td></tr>
+<tr><td>Boss cadence</td><td>every 3rd wave; index <code>k = ⌊n/3⌋−1</code>; order mod 5</td><td>D4</td></tr>
+<tr><td>Boss cycle multiplier</td><td><code>1 + 0.35(⌊k/5⌋)</code> on HP <em>and</em> bounty</td><td>D19-cycle (within D18 law)</td></tr>
+<tr><td>Boss-wave regulars</td><td><code>⌊C(n)/2⌋</code></td><td>boss + half-strength escort (D4)</td></tr>
+<tr><td>Spawn window</td><td><code>W(n) = min(20 + 2n, 80)</code> s</td><td>interval = W(n)/C(n) <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Day length</td><td>240 s (or until bell/Enter)</td><td>D12; ~4 min per concept</td></tr>
+<tr><td>Dusk window</td><td>60 s</td><td>D12; length <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Clear time</td><td><code>CLEAR_T = 75</code> s</td><td>economy model: wave EHP must die within this</td></tr>
+<tr><td>Coverage factor</td><td><code>COVERAGE = 0.35</code></td><td>share of placed DPS effectively engaged</td></tr>
+<tr><td>DPS per coin</td><td><code>44/120 ≈ 0.367</code></td><td>baseline: Bolt Turret L1 = 44 DPS for 120</td></tr>
+<tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.0]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9)</td></tr>
+<tr><td>Corridor</td><td>≈320 m, 3 tiles wide, gate→cottage</td><td>D8; authored, committed <span class="tag t-prop">proposed length</span></td></tr>
+<tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Starting coins</td><td>50 (+≈90 one-time rock payout)</td><td><span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10</td></tr>
+</table>
+
+<h2 id="wavestable">4.2 Wave table</h2>
+<p>Generated from the §4.1 laws (node, 2026-12-10) — waves 1–18 plus checkpoints. Composition:
+regulars distributed round-robin across unlocked types (one type joins every 2 waves: Creepling w1,
+Skitter w3, Boulder w5, Moth w7, Mole w9, Carapace w11, Spore w13, Blob w15, Sapper w17, Phantom w19).
+Boss waves spawn <code>⌊C(n)/2⌋</code> regulars + the boss. EHP = Σ(regular HP × M(n)) + boss HP.
+Last column: Creepling leak damage (base 5 × Dg(n), cap 40). Codes: Cr Creepling · Sk Skitter ·
+Bo Boulder · Mo Moth · Ml Mole · Ca Carapace · Sp Spore · Bl Blob · Sa Sapper · Ph Phantom.</p>
+<table>
+<tr><th>n</th><th>Phase</th><th>Reg</th><th>Composition</th><th>Boss (cycle)</th><th>Boss HP</th><th>EHP</th><th>Leak</th></tr>
+<tr><td>1</td><td></td><td>8</td><td>Cr×8</td><td>—</td><td>—</td><td>240</td><td>5</td></tr>
+<tr><td>2</td><td></td><td>10</td><td>Cr×10</td><td>—</td><td>—</td><td>390</td><td>6</td></tr>
+<tr><td>3</td><td>BOSS</td><td>6</td><td>Cr×3 Sk×3</td><td>Warden (c1)</td><td>1 440</td><td>1 670</td><td>6</td></tr>
+<tr><td>4</td><td></td><td>14</td><td>Cr×7 Sk×7</td><td>—</td><td>—</td><td>638</td><td>7</td></tr>
+<tr><td>5</td><td></td><td>16</td><td>Cr×6 Sk×5 Bo×5</td><td>—</td><td>—</td><td>2 134</td><td>7</td></tr>
+<tr><td>6</td><td>BOSS</td><td>9</td><td>Cr×3 Sk×3 Bo×3</td><td>Brood Mother (c1)</td><td>1 750</td><td>3 160</td><td>8</td></tr>
+<tr><td>7</td><td></td><td>20</td><td>Cr×5 Sk×5 Bo×5 Mo×5</td><td>—</td><td>—</td><td>2 996</td><td>9</td></tr>
+<tr><td>8</td><td></td><td>22</td><td>Cr×6 Sk×6 Bo×5 Mo×5</td><td>—</td><td>—</td><td>3 466</td><td>9</td></tr>
+<tr><td>9</td><td>BOSS</td><td>12</td><td>Cr×3 Sk×3 Bo×2 Mo×2 Ml×2</td><td>Tunnel King (c1)</td><td>2 720</td><td>4 644</td><td>10</td></tr>
+<tr><td>10</td><td></td><td>26</td><td>Cr×6 Sk×5 Bo×5 Mo×5 Ml×5</td><td>—</td><td>—</td><td>4 903</td><td>10</td></tr>
+<tr><td>11</td><td></td><td>28</td><td>Cr×5 Sk×5 Bo×5 Mo×5 Ml×4 Ca×4</td><td>—</td><td>—</td><td>6 280</td><td>11</td></tr>
+<tr><td>12</td><td>BOSS</td><td>15</td><td>Cr×3 Sk×3 Bo×3 Mo×2 Ml×2 Ca×2</td><td>Frost Revenant (c1)</td><td>3 225</td><td>6 949</td><td>12</td></tr>
+<tr><td>13</td><td></td><td>32</td><td>Cr×5 Sk×5 Bo×5 Mo×5 Ml×4 Ca×4 Sp×4</td><td>—</td><td>—</td><td>7 958</td><td>12</td></tr>
+<tr><td>14</td><td></td><td>34</td><td>Cr×5 Sk×5 Bo×5 Mo×5 Ml×5 Ca×5 Sp×4</td><td>—</td><td>—</td><td>9 090</td><td>13</td></tr>
+<tr><td>15</td><td>BOSS</td><td>18</td><td>Cr×3 Sk×3 Bo×2 Mo×2 Ml×2 Ca×2 Sp×2 Bl×2</td><td><strong>Geranium</strong> (c1)</td><td>7 280</td><td>12 043</td><td>13</td></tr>
+<tr><td>16</td><td></td><td>38</td><td>Cr×5 Sk×5 Bo×5 Mo×5 Ml×5 Ca×5 Sp×4 Bl×4</td><td>—</td><td>—</td><td>11 413</td><td>14</td></tr>
+<tr><td>17</td><td></td><td>40</td><td>Cr×5 Sk×5 Bo×5 Mo×5 Ml×4 Ca×4 Sp×4 Bl×4 Sa×4</td><td>—</td><td>—</td><td>11 890</td><td>15</td></tr>
+<tr><td>18</td><td>BOSS</td><td>21</td><td>Cr×3 Sk×3 Bo×3 Mo×2 Ml×2 Ca×2 Sp×2 Bl×2 Sa×2</td><td>Warden (c2)</td><td>7 412</td><td>14 159</td><td>15</td></tr>
+<tr><td>21</td><td>BOSS</td><td>24</td><td>…+Ph×2</td><td>Brood Mother (c2)</td><td>6 615</td><td>15 029</td><td>17</td></tr>
+<tr><td>24</td><td>BOSS</td><td>27</td><td>all 10 types</td><td>Tunnel King (c2)</td><td>8 532</td><td>19 331</td><td>19</td></tr>
+<tr><td>27</td><td>BOSS</td><td>30</td><td>all 10 types</td><td>Frost Revenant (c2)</td><td>8 910</td><td>21 952</td><td>21</td></tr>
+<tr><td>30</td><td>BOSS</td><td>30</td><td>all 10 types</td><td><strong>Geranium</strong> (c2)</td><td>18 333</td><td>32 708</td><td>22</td></tr>
+<tr><td>45</td><td>BOSS</td><td>30</td><td>all 10 types</td><td><strong>Geranium</strong> (c3)</td><td>33 796</td><td>54 840</td><td>31</td></tr>
+<tr><td>60</td><td>BOSS</td><td>30</td><td>all 10 types</td><td><strong>Geranium</strong> (c4)</td><td>53 669</td><td>81 382</td><td>40 (cap)</td></tr>
+</table>
+<p><strong>Overflow rule (D18):</strong> past wave 27 the count is frozen at 60 and escalation
+continues through M(n) alone; per-leak siege is capped at 40 so no single enemy ever takes more
+than 40 % of the cottage. If playtests end runs consistently before wave 40, the owner may raise
+the M slope in +0.05 steps — a published law change via G7, never a silent retune.</p>
+<p><strong>Economy checkpoints</strong> (coverage-folded, §4.1 assumptions):</p>
+<table>
+<tr><th>wave</th><th>1</th><th>3</th><th>5</th><th>6</th><th>9</th><th>12</th><th>15</th><th>18</th><th>21</th><th>24</th><th>27</th><th>30</th><th>45</th><th>60</th></tr>
+<tr><td>cumCoins</td><td>140</td><td>271</td><td>428</td><td>428</td><td>946</td><td>1 639</td><td>2 560</td><td>3 633</td><td>4 921</td><td>6 415</td><td>8 133</td><td>10 006</td><td>23 601</td><td>39 575</td></tr>
+<tr><td>reqDPS</td><td>3</td><td>22</td><td>28</td><td>42</td><td>62</td><td>93</td><td>161</td><td>189</td><td>200</td><td>258</td><td>293</td><td>436</td><td>731</td><td>1 085</td></tr>
+<tr><td>availDPS</td><td>18</td><td>35</td><td>55</td><td>55</td><td>121</td><td>210</td><td>329</td><td>466</td><td>632</td><td>823</td><td>1 044</td><td>1 284</td><td>3 029</td><td>5 079</td></tr>
+<tr><td>ratio</td><td>5.61</td><td>1.56</td><td>1.93</td><td><strong>1.30</strong></td><td>1.96</td><td>2.27</td><td>2.05</td><td>2.47</td><td>3.15</td><td>3.19</td><td>3.57</td><td>2.94</td><td>4.14</td><td>4.68</td></tr>
+</table>
+<p class="small">Ratio stays inside [1.2, 6.0] at every checkpoint: the economy never starves the
+defence, and late-game pressure comes from mechanics (Phantoms, Sappers, boss cycles, coverage),
+not coin shortage. Wave 6 is the tightest point (1.30) — the first Brood Mother must be answered
+with the Chatter + Frost kit, not a scatter of L3 towers.</p>
+
+<h2 id="towertable">4.3 Tower catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<p>Baseline: 44 DPS for 120 coins (Bolt L1). Upgrade costs ≈ 1.7× base (L2) and ≈ 2.8× base (L3).
+All towers have HP and can be destroyed (D14); rebuild = 50 % of base cost. Every level changes
+the silhouette. Placement: Barricade + Ember Vent on the road; all others on buildable ground
+beside it (D8). No cap (D13).</p>
+<table>
+<tr><th>Tower</th><th>Lvl</th><th>Cost</th><th>Dmg</th><th>Rate</th><th>Range</th><th>HP</th><th>Special</th></tr>
+<tr><td rowspan="3">Frost Spire</td><td>1</td><td>60</td><td>6</td><td>1.0/s</td><td>7 m</td><td>150</td><td>chill −40 % speed, AoE r2</td></tr>
+<tr><td>2</td><td>100</td><td>10</td><td>1.1/s</td><td>8 m</td><td>250</td><td>chill −45 %</td></tr>
+<tr><td>3</td><td>170</td><td>16</td><td>1.2/s</td><td>9 m</td><td>400</td><td>chill −50 %; 5th hit freezes 0.8 s</td></tr>
+<tr><td rowspan="3">Bolt Turret</td><td>1</td><td>120</td><td>22</td><td>2.0/s</td><td>14 m</td><td>150</td><td>single target; traverse 90°/s; visible tracer</td></tr>
+<tr><td>2</td><td>200</td><td>34</td><td>2.2/s</td><td>16 m</td><td>250</td><td>—</td></tr>
+<tr><td>3</td><td>340</td><td>52</td><td>2.4/s</td><td>18 m</td><td>400</td><td>Carapace front arc still −70 % — flanking required</td></tr>
+<tr><td rowspan="3">Mortar</td><td>1</td><td>160</td><td>30</td><td>0.5/s</td><td>22 m</td><td>150</td><td>splash r2.5; min range 5 m; <strong>cannot hit flyers</strong>; 1.2 s shell arc</td></tr>
+<tr><td>2</td><td>260</td><td>48</td><td>0.55/s</td><td>24 m</td><td>250</td><td>—</td></tr>
+<tr><td>3</td><td>440</td><td>75</td><td>0.6/s</td><td>26 m</td><td>400</td><td>splash r3</td></tr>
+<tr><td rowspan="3">Arc Coil</td><td>1</td><td>100</td><td>12</td><td>1.5/s</td><td>8 m</td><td>110</td><td>chains 4 targets, −15 %/jump</td></tr>
+<tr><td>2</td><td>170</td><td>18</td><td>1.6/s</td><td>8 m</td><td>165</td><td>chains 5</td></tr>
+<tr><td>3</td><td>290</td><td>26</td><td>1.7/s</td><td>9 m</td><td>240</td><td>chains 6</td></tr>
+<tr><td rowspan="3">Barricade <em>(road)</em></td><td>1</td><td>25</td><td>—</td><td>—</td><td>—</td><td>200</td><td>ground enemies stop &amp; chew; self-repairs 25 % max HP each dawn; Skitters climb over</td></tr>
+<tr><td>2</td><td>40</td><td>—</td><td>—</td><td>—</td><td>350</td><td>—</td></tr>
+<tr><td>3</td><td>65</td><td>—</td><td>—</td><td>—</td><td>550</td><td>spiked crown: chewers take 4 dps</td></tr>
+<tr><td rowspan="3">Amber Beacon</td><td>1</td><td>90</td><td>—</td><td>—</td><td>aura 6 m</td><td>150</td><td>+15 % tower damage (stacks to +30 %); +8 coins/dawn; reveals Phantoms r8; light r5</td></tr>
+<tr><td>2</td><td>150</td><td>—</td><td>—</td><td>aura 7 m</td><td>250</td><td>+20 %; +12/dawn; reveal r9; light r6</td></tr>
+<tr><td>3</td><td>250</td><td>—</td><td>—</td><td>aura 8 m</td><td>400</td><td>+25 %; +16/dawn; reveal r10; light r7</td></tr>
+<tr><td rowspan="3">Ember Vent <em>(road)</em></td><td>1</td><td>70</td><td>8 dps</td><td>—</td><td>1 cell</td><td>80</td><td>burn 3 s, refreshes in cell; useless vs flyers</td></tr>
+<tr><td>2</td><td>120</td><td>12 dps</td><td>—</td><td>1 cell</td><td>120</td><td>—</td></tr>
+<tr><td>3</td><td>200</td><td>18 dps</td><td>—</td><td>1 cell</td><td>180</td><td>scorch: exiters keep burning 1.5 s</td></tr>
+</table>
+<p><strong>Chew rates</strong> (dps vs Barricade/Ember on the road): Creepling 10 · Skitter climbs
+(1 s hop, no chew) · Boulder 40 · Moth n/a (flyer) · Mole n/a (burrows under) · Carapace 12 ·
+Spore 8 · Blob 10 · Sapper n/a (seeks towers) · Phantom phases through.</p>
+
+<h2 id="weapontable">4.4 Weapon catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<p>Upgrades: +25 % damage per level (L2, L3), cottage only. Ammo: D15 — reload draws from reserve;
+resupply at the cottage costs coins per round; reserve caps bound the sinks.</p>
+<table>
+<tr><th>Weapon</th><th>Price</th><th>Dmg</th><th>Rate</th><th>DPS</th><th>Mag</th><th>Reserve cap</th><th>Reload</th><th>Ammo ¢/rnd</th><th>Upg L2/L3</th></tr>
+<tr><td><strong>Pip</strong> (starter)</td><td>0</td><td>12</td><td>3.5/s</td><td>42</td><td>12</td><td>∞</td><td>1.2 s</td><td>—</td><td>—</td></tr>
+<tr><td><strong>Chatter</strong></td><td>150</td><td>7</td><td>11/s</td><td>77</td><td>30</td><td>150</td><td>1.8 s</td><td>1</td><td>200 / 350</td></tr>
+<tr><td><strong>Thumper</strong></td><td>220</td><td>8×9 pellets</td><td>1.1/s</td><td>79*</td><td>6</td><td>48</td><td>2.4 s</td><td>4</td><td>280 / 450</td></tr>
+<tr><td><strong>Longlook</strong></td><td>300</td><td>60 (×2 HS = 120)</td><td>0.8/s</td><td>48</td><td>5</td><td>30</td><td>2.0 s</td><td>6</td><td>380 / 600</td></tr>
+<tr><td><strong>Geranium</strong></td><td>500</td><td>120 + 60 splash r3</td><td>0.5/s</td><td>60</td><td>1</td><td>12</td><td>3.0 s</td><td>25</td><td>600 / 900</td></tr>
+</table>
+<p class="small">*Thumper DPS is point-blank (all 8 pellets land); at range the spread cone
+(10°) drops it. Longlook: 4× scope, pierces 2 bodies, headshot ×2. Geranium: inside 3 m your own
+blast <strong>knocks you back</strong> (D10 — shove, never damage). Chatter spread cone 6°.</p>
+
+<h2 id="enemytable">4.5 Enemy catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<p>Base stats at wave 1; HP × M(n), bounty × Mb(n), leak siege × Dg(n) cap 40. Unlock = first wave
+the type appears (§4.2). Speeds in m/s on the road.</p>
+<table>
+<tr><th>Enemy</th><th>Unlock</th><th>HP</th><th>Bounty</th><th>Siege</th><th>Speed</th><th>Road interaction</th><th>Signature</th></tr>
+<tr><td>Creepling</td><td>1</td><td>30</td><td>4</td><td>5</td><td>2.2</td><td>walks; chews 10 dps</td><td>the baseline</td></tr>
+<tr><td>Skitter</td><td>3</td><td>18</td><td>5</td><td>3</td><td>3.4</td><td>climbs Barricades (1 s hop)</td><td>fast, low HP; ignores chew economy</td></tr>
+<tr><td>Boulder</td><td>5</td><td>140</td><td>12</td><td>20</td><td>1.4</td><td>smashes 40 dps</td><td>slow-immune beyond −30 %</td></tr>
+<tr><td>Moth</td><td>7</td><td>26</td><td>8</td><td>6</td><td>2.8</td><td>flies; ignores road &amp; walls</td><td>dives nearest tower for 40 <strong>(D14)</strong></td></tr>
+<tr><td>Mole</td><td>9</td><td>45</td><td>9</td><td>8</td><td>2.0</td><td>burrows under Barricades</td><td>burrows at 30 % road progress, untargetable 6 s, resurfaces +25 %</td></tr>
+<tr><td>Carapace</td><td>11</td><td>80</td><td>14</td><td>12</td><td>1.6</td><td>walks; chews 12 dps</td><td>frontal armour −70 % in 120° front arc</td></tr>
+<tr><td>Spore</td><td>13</td><td>40</td><td>12</td><td>7</td><td>1.8</td><td>walks; chews 8 dps</td><td>heals 5 HP/s r4 (no stack); priority target</td></tr>
+<tr><td>Blob</td><td>15</td><td>55</td><td>6</td><td>6</td><td>2.0</td><td>walks; chews 10 dps</td><td>splits into 2 × 28 HP on death</td></tr>
+<tr><td>Sapper</td><td>17</td><td>25</td><td>10</td><td>15</td><td>3.8</td><td>leaves road; seeks nearest tower</td><td>detonates r1.5 for <strong>80 tower dmg</strong>; cottage only if no tower within 10 m</td></tr>
+<tr><td>Phantom</td><td>19</td><td>35</td><td>11</td><td>8</td><td>2.4</td><td>phases through Barricades</td><td><strong>invisible in FPS at night</strong> outside light (Beacon r8 / tower light r5); always visible in TD</td></tr>
+</table>
+
+<h2 id="bosstable">4.6 Boss catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<p>Order: Warden → Brood Mother → Tunnel King → Frost Revenant → Geranium, repeating. Stats scale
+× M(n) × (1 + 0.35(cycle−1)); bounty × Mb(n) × same cycle factor (D18/D19). Published HP/bounty at
+first appearance in §4.2.</p>
+<table>
+<tr><th>Boss</th><th>HP</th><th>Bounty</th><th>Siege</th><th>Speed</th><th>Mechanics</th></tr>
+<tr><td><strong>Warden</strong></td><td>900</td><td>90</td><td>20</td><td>1.2</td><td>smash 200 dmg to towers/Barricades within 2 m every 3 s; spawns 2 Boulders every 10 s</td></tr>
+<tr><td><strong>Brood Mother</strong></td><td>700</td><td>80</td><td>12</td><td>2.0</td><td>hovers mid-road; releases 3 Moths / 12 s; dive-bombs a tower for 60 <strong>(D14)</strong></td></tr>
+<tr><td><strong>Tunnel King</strong></td><td>800</td><td>85</td><td>15</td><td>1.8</td><td>burrows; resurfaces <em>inside</em> your last tower cluster; slam 100 tower dmg r5 / 6 s</td></tr>
+<tr><td><strong>Frost Revenant</strong></td><td>750</td><td>85</td><td>12</td><td>1.6</td><td>immune to slows; chill aura −30 % tower fire rate r8</td></tr>
+<tr><td><strong>Geranium</strong></td><td>1 400</td><td>150</td><td>15</td><td>1.0</td><td>petals = weak points: towers 15 %, FPS 100 %; root-grab disables 1 tower 6 s / 8 s; summons 3 Creplings / 12 s; spore cloud 5 dps r3 / 5 s; blooms at ≤ 50 % HP (speed +50 %)</td></tr>
+</table>
+
+<h2 id="buffs">4.7 Buffs &amp; pickups <span class="tag t-prop">proposed counts</span></h2>
+<p><strong>Daily pickups (respawn at dawn):</strong> 10 coin stashes (5–40 each) · 8 mineable rocks
+(15–40, one payout per rock per day, F to mine) · 3–5 buff pickups (fade at dusk if uncollected).</p>
+<p><strong>Buffs (5 — the concept's "+1 tower" buff is removed by D13):</strong></p>
+<table>
+<tr><th>Buff</th><th>Effect</th><th>Duration</th></tr>
+<tr><td>Swift Roots</td><td>+10 % move speed</td><td>until dusk</td></tr>
+<tr><td>Fast Hands</td><td>+15 % reload speed</td><td>until dusk</td></tr>
+<tr><td>Gold Tooth</td><td>+25 % coins earned next day</td><td>next day</td></tr>
+<tr><td>Extra Magazine</td><td>instantly fills current weapon's reserve to cap</td><td>instant</td></tr>
+<tr><td>War Bloom</td><td>towers within 4 tiles +15 % damage</td><td>one night</td></tr>
+</table>
+
+<h2 id="islandlaw">4.8 Island generation law <span class="tag t-prop">authored details — owner rules</span></h2>
+<ul>
+<li><strong>Grid:</strong> 384 × 384, 1 voxel = 1 m; sea level y = 0; terrain y ∈ [1, 24].</li>
+<li><strong>Determinism:</strong> integer-hash PRNG only (no <code>Math.random</code>); the generator
+(<code>tools/gen-island.mjs</code>) runs <strong>once</strong>; its output <code>data/island.json</code>
+(RLE voxels + path graph + buildable mask + prop spawn zones + landmark placements) is committed.
+Runs load the file; they never regenerate (D3, D7). G2 asserts hash stability.</li>
+<li><strong>Relief:</strong> 4 terrace bands (6 / 10 / 14 / 18 m) from radial distance + quantized
+noise; central hill peak 22 m at (170, 150) r ≈ 40 — the sniper nest; sunken valley floor 4 m along
+the road dip — the mortar kill-box; west cliffs frame the gate.</li>
+<li><strong>Water:</strong> one pond at (90, 250) r ≈ 12, water level 1 m; not buildable.</li>
+<li><strong>Gate:</strong> west cliff edge (8, 192) — cave mouth + broken stone arch (Blender
+landmark). One gate only (D9).</li>
+<li><strong>Cottage:</strong> SE plateau (300, 300), flattened 12 × 12 at 8 m (Blender landmark);
+shop + bell inside/beside.</li>
+<li><strong>Corridor (D8):</strong> authored waypoints gate → valley → around the hill → cottage;
+3 tiles wide; ≈320 m; drawn as a dirt road; committed as a path graph (node positions); enemies
+follow node-to-node at their speeds. Creepling traverse ≈ 145 s; night ≈ spawn window + traverse.</li>
+<li><strong>Buildable mask:</strong> off-road, non-water, slope ≤ 30°, not on props/landmarks,
+inside the island; road tiles accept only Barricade + Ember Vent (G3, G6).</li>
+<li><strong>Props:</strong> 3 tree silhouettes (wind sway), rocks, flowers, grass tufts; spawn zones
+committed; InstancedMesh per type; bird flocks are boids, scatter within 8 m.</li>
+</ul>
+
+<h2 id="visuals">4.9 Readability &amp; visual laws (owner mandate, D20)</h2>
+<ul>
+<li><strong>Palette:</strong> bright and saturated; vertex colours only, no texture maps. Terrain:
+grass #7ddf64 family, road #c89b6a, rock #9aa7b8, sand #e8d8a0, water #5cc8ff. Accents: geranium
+pink #ff4fa3, amber light #ffb347.</li>
+<li><strong>Enemy readability law:</strong> dark chassis + emissive trim in warning hues
+(red/orange/violet family); never terrain-adjacent hues; unique silhouettes; bosses get emissive
+cores. An enemy must read against grass, road and rock at TD zoom.</li>
+<li><strong>Every shot is visible:</strong> Bolt = tracer line (0.15 s); Mortar = shell mesh + smoke
+trail (1.2 s arc); Arc = jagged emissive polyline; Frost = expanding pulse ring; Ember = glowing
+ground cell + particles; Beacon = soft dome + point light. Weapons: bullets = tracer + impact
+sparks; rockets = visible mesh + trail; hitscan still draws a short tracer.</li>
+<li><strong>Tower animation:</strong> idle (bob/rotate) → windup → fire → recover; placement stamp
+(scale swell + dust ring); L1/L2/L3 silhouettes distinct at a glance from TD.</li>
+<li><strong>Day:</strong> warm directional, long soft shadows, sky gradient, birds, grass sway,
+pollen drift. <strong>Night:</strong> moonlit-blue ambient + amber points; Beacons/tower glow are
+the only visibility carriers; ≤ 12 dynamic lights; emissive materials carry the rest.</li>
+<li><strong>Budgets:</strong> greedy meshing ≤ 1 draw/chunk (144 max); InstancedMesh per enemy/prop
+type; ≤ 260 draws; DPR ≤ 1.5; Δt ≤ 0.1 s (G2, G10).</li>
+</ul>
+
+<h2 id="manifest">4.10 Asset manifest contract (D16, D19)</h2>
+<pre>{ "schema": 1, "entities": [
+  { "id": "tower_bolt_l1", "file": "assets/models/tower_bolt_l1.glb",
+    "batch": "B0", "tris": 1840, "dims_m": [1.6, 2.4, 1.6],
+    "palette": "geranium-towers-v1", "sha256": "…",
+    "renders": ["tower_bolt_l1_a.png", "tower_bolt_l1_b.png"],
+    "owner_review": false } ] }</pre>
+<ul>
+<li><strong>Caps:</strong> towers ≤ 2 500 tris / ≤ 3 m · enemies ≤ 800 / ≤ 2 m · bosses ≤ 4 000 /
+≤ 8 m · cottage ≤ 8 000 / ≤ 12 m · viewmodels ≤ 1 200 / ≤ 0.6 m · props ≤ 600 / ≤ 6 m · landmarks (gate arch) ≤ 4 000 / ≤ 8 m. Voxel style:
+flat-shaded, material colours, no texture maps.</li>
+<li><strong>Renders:</strong> 2 per entity (3/4 view + front), 800 × 600 PNG,
+<code>assets/renders/&lt;id&gt;_a.png / _b.png</code>.</li>
+<li><strong>Author-side validation:</strong> the blender profile's export step checks tris/dims/digest
+and <em>refuses to emit</em> a violating artifact — failures land at authoring time.</li>
+<li><strong>Review gate:</strong> <code>owner_review</code> flips true only after the owner rules on
+the render pair; gamedev integrates an entity only when its flag is true (D19).</li>
+<li><strong>G12:</strong> gates read the manifest only — no hardcoded asset lists; every row checked
+for file existence, digest, caps, render pair, review flag; partial batches stay incrementally green.</li>
+</ul>
+
+<h2 id="storage">4.11 localStorage schema</h2>
+<pre>key: geranium.meta.v1
+{ "schema": 1,
+  "seeds": 0,
+  "upgrades": { "purse": 0, "roots": 0, "hands": 0, "thumb": 0, "bell": 0, "scout": 0 },
+  "best": { "wave": 0, "coins": 0 },
+  "runs": 0 }</pre>
+<ul>
+<li>Parse failure or schema mismatch → defaults + <code>console.warn</code>, never a crash (G9).</li>
+<li>Run state is never persisted — runs are ephemeral; only meta survives.</li>
+<li>Upgrades bounds enforced on load and on purchase (caps: purse 3, roots 2, hands 2, thumb 2,
+bell 2, scout 1 — §1.12).</li>
+</ul>
+
+<h2 id="decisions">5.1 Decision log — owner rulings, 2026-12-10</h2>
+<table>
+<tr><th>ID</th><th>Ruling</th><th>Rationale</th><th>Sections</th><th>Verification</th></tr>
+<tr><td><strong>D1</strong></td><td>The boss does not self-arbitrate open points; every open point goes to the owner as a question before the spec is final.</td><td>Owner retired the skill's "arbitrate by ease" rule as outdated.</td><td>whole process</td><td>§5.4 lists every derived number; no unmarked defaults in prose.</td></tr>
+<tr><td><strong>D2</strong></td><td>Full concept scope (7 towers, 5 weapons, 10 enemies, 5 bosses, day/night loop, meta) as a staged pipeline; task/management planning happens after this spec.</td><td>Owner chose full concept over an MVP slice.</td><td>§2.3</td><td>every concept element maps to a phase; each phase has an exit criterion.</td></tr>
+<tr><td><strong>D3</strong></td><td>Island = 384 × 384 voxels @ 1 m, generated once, static, committed as data; Blender authors landmarks.</td><td>Owner picked 384 over the recommended 256 for the "whole map" feel; terrain is generated because it <em>is</em> the TD map.</td><td>§1.4, §4.8</td><td>G2: hash-stable generator, 144 chunks, ≤ 1 draw/chunk.</td></tr>
+<tr><td><strong>D4</strong></td><td>Truly endless: no wave-15 win; score = waves survived; boss every 3rd wave cycling the five; the Geranium returns every 15th wave with rising stats.</td><td>Owner ruled "truly endless" over the concept's 15-wave win.</td><td>§1.3, §1.9, §4.2</td><td>§4.2 rows 15/30/45/60; G7 boss-cycle assertion.</td></tr>
+<tr><td><strong>D5</strong></td><td>No difficulty setting; difficulty rises through the published linear laws only.</td><td>Owner rejected difficulty options.</td><td>§4.1</td><td>G1: no difficulty field exists in constants.js.</td></tr>
+<tr><td><strong>D6</strong></td><td>Light permanent meta: localStorage, linear costs, hard caps, capabilities not stat sticks; catalog proposed in §1.12, owner rules.</td><td>Owner's meta ruling.</td><td>§1.12, §4.11</td><td>G9 meta gate: caps, formula, corrupt-storage fallback.</td></tr>
+<tr><td><strong>D7</strong></td><td>One fixed island for every run, gates fixed; <code>--seed</code> only re-seeds cosmetic RNG.</td><td>Owner ruled fixed map over per-run generation.</td><td>§1.1, §4.8</td><td>G2 + G3; launch.sh --seed documented as cosmetic.</td></tr>
+<tr><td><strong>D8</strong></td><td>Fixed authored corridors; no mazing/rerouting; towers sit beside the road; exactly two buildables on road tiles — Barricade and Ember Vent.</td><td>Owner ruling after the concept's "maze" idea was surfaced as a collision.</td><td>§1.5, §4.3, §4.8</td><td>G3 mask law + G6 legality matrix (7 × 6 cases).</td></tr>
+<tr><td><strong>D9</strong></td><td>One fixed gate (west cliff), not the concept's 2–3 random gates.</td><td>Owner ruling on gate count.</td><td>§1.4</td><td>G3: single gate node, BFS to cottage.</td></tr>
+<tr><td><strong>D10</strong></td><td>No player HP; enemies only damage the cottage, Barricades and towers; Geranium rocket self-damage becomes pure knockback.</td><td>Owner ruling resolving the concept's player-damage/suicide-rocket collision.</td><td>§1.7, §4.4</td><td>G8: knockback ≥ 3 m at point-blank, zero HP delta.</td></tr>
+<tr><td><strong>D11</strong></td><td>Building allowed anytime: day, night, and while time is stopped.</td><td>Owner ruling.</td><td>§1.5, §1.10</td><td>G6: placement succeeds during time stop.</td></tr>
+<tr><td><strong>D12</strong></td><td>The player triggers waves: bell at the cottage (F) or Enter anywhere → 60 s dusk → night.</td><td>Owner ruling; pacing lives with the player.</td><td>§1.3, §1.2</td><td>G7 wave-director state machine; §3.4 checklist.</td></tr>
+<tr><td><strong>D13</strong></td><td>No tower cap — the economy is the only limit; the concept's "+1 tower" buff and the count/cap HUD readout are removed.</td><td>Owner ruling: "the economy is the only limit".</td><td>§1.5, §1.13, §4.7</td><td>G6: no cap field exists; §4.7 lists 5 buffs.</td></tr>
+<tr><td><strong>D14</strong></td><td>Towers are destructible: they have HP; Sappers, Moths, Brood Mothers, Wardens and Tunnel Kings can destroy them; rebuilding costs coins.</td><td>Owner ruling after the collision was surfaced.</td><td>§1.5, §1.8, §4.3–4.6</td><td>G8 destruction gate: 5 killers + rebuild fraction.</td></tr>
+<tr><td><strong>D15</strong></td><td>Ammo costs coins: paid resupply at the cottage is a third sink after towers and upgrades.</td><td>Owner ruling.</td><td>§1.7, §1.11, §4.4</td><td>G9: ledger conservation; reserve caps enforced.</td></tr>
+<tr><td><strong>D16</strong></td><td>Delegation: blender profile owns <code>assets/</code> exclusively (models, renders, manifest rows); gamedev owns all code, gates and commits; integration is manifest-driven.</td><td>Owner's standing rule: models in Blender, code in gamedev, route out-of-scope work to dedicated profiles.</td><td>§2.2, §4.10</td><td>G12 manifest gate; §2.2 contract text.</td></tr>
+<tr><td><strong>D17</strong></td><td>Controls as listed in §1.2; physical key codes only (AZERTY-safe).</td><td>Owner ruling.</td><td>§1.2</td><td>G4 keybinding smoke; §3.4 checklist.</td></tr>
+<tr><td><strong>D18</strong></td><td>Endless escalation law: C(n) = min(8+2(n−1), 60) (cap at wave 27); M(n) = 1 + 0.30(n−1); Dg(n) = 1 + 0.12(n−1) with siege cap 40/leak; Mb(n) = 1 + 0.02(n−1); overflow = count-frozen, HP-only escalation; boss cycle ×1.35 on HP and bounty.</td><td>Owner ruled "linear laws written as formulas + an explicit overflow rule"; coefficients are the derived proposal he rules on (§5.4 O1).</td><td>§4.1, §4.2</td><td>G7 recomputes §4.2 for n = 1..60 and asserts both caps.</td></tr>
+<tr><td><strong>D19</strong></td><td>Asset review: every entity ships 2 renders (3/4 + front) for the owner's taste review before integration; gates check structure and budgets, never aesthetics.</td><td>Owner's standing rule: visual/taste calls are his own.</td><td>§2.2, §4.10</td><td>G12: render pair + owner_review flag per row.</td></tr>
+<tr><td><strong>D20</strong></td><td>Visual mandate: bright colors, light effects, visible projectiles, animated towers; the §4.9 readability laws are binding acceptance criteria.</td><td>Owner's verbatim mandate: "visually pleasing models, bright colors… they need lights effects, projectiles visibles, towers animated".</td><td>§1.6, §4.9</td><td>G8 visible-mesh-per-shot assertion; §3.4 checklist items 13 + taste review.</td></tr>
+<tr><td><strong>D21</strong></td><td>Owner reviewed SPEC v0.1 in full including the §5.4 proposed values and ruled: "Seems good" — proceed; all clusters O1–O11 are adopted as the working baseline; the work is split onto the dedicated kanban board <code>geranium</code> (assignees: boss / blender / gamedev); final state = game implemented and tested. Spec bumped v0.1 → v1.0. Individual clusters remain revisable by future numbered rulings.</td><td>Owner approval, 2026-12-10, verbatim: "Seems good, now i'd like you to split this in a new kanban board dedicated to this projects."</td><td>§4.1–§4.7, §5.4, version strings; §4.10 landmark cap class added (spec maintenance, no behaviour change)</td><td>G1/G7 recompute §4.2 from constants.js; §5.4 marked ruled.</td></tr>
+</table>
+
+<h2 id="risks">5.2 Risk register</h2>
+<table>
+<tr><th>#</th><th>Risk</th><th>Mitigation</th><th>Owner visibility</th></tr>
+<tr><td>R1</td><td>384² voxel island sinks frame rate on the iGPU</td><td>greedy meshing, 144 chunks, ≤ 1 draw/chunk, instancing; G2/G10 budgets; fallback: reduced view distance (published, not silent)</td><td>§3.3 perf report CSV</td></tr>
+<tr><td>R2</td><td>Fixed corridors feel rigid (no mazing)</td><td>depth comes from placement, Ember/Barricade timing, view switching; the rigidity is a ruling (D8), not an oversight</td><td>§3.4 checklist</td></tr>
+<tr><td>R3</td><td>Phantom invisibility reads as cheating</td><td>Beacon economy, always-visible TD, Scout's Eyes meta, clear light radii; G8 asserts TD visibility</td><td>§3.4 item 7</td></tr>
+<tr><td>R4</td><td>Endless balance drifts out of band</td><td>G7 recomputes the table for n ≤ 60; ratio band [1.2, 6.0] as drift alarm; law changes only via published rulings (+0.05 M steps)</td><td>§4.2 economy checkpoints</td></tr>
+<tr><td>R5</td><td>Tab transition disorients</td><td>0.4 s eased flight, G5 timing gate; manual checklist</td><td>§3.4 item 4</td></tr>
+<tr><td>R6</td><td>Blender asset pipeline stalls P6</td><td>placeholder boxes from P5, manifest-driven swap, B0 batch early, G12 partial-green rows</td><td>§2.2 batches, render reviews</td></tr>
+<tr><td>R7</td><td>localStorage corruption bricks meta</td><td>schema version + parse-failure fallback to defaults (G9)</td><td>§4.11</td></tr>
+<tr><td>R8</td><td>Scope creep (7+5+10+5 + meta + boids + audio)</td><td>staged P0–P8 with exit criteria; a phase never closes with a red gate; no phase adds un-specced features</td><td>§2.3 matrix</td></tr>
+<tr><td>R9</td><td>Sapper tower-kills feel random/unfair</td><td>TD preview shows Sappers, Beacon light reveals, checklist demands "fair not random"</td><td>§3.4 item 9</td></tr>
+<tr><td>R10</td><td>60 enemies + boss at 60 fps</td><td>InstancedMesh per type, G10 stress scene (wave-15: boss + 30 regulars + full kit)</td><td>§3.3</td></tr>
+<tr><td>R11</td><td>Day income band missed (too rich/poor)</td><td>G9: 90–160 coins/day over 20 simulated days; stash/rock counts are owner-ruled knobs (§5.4 O7)</td><td>§4.2</td></tr>
+</table>
+
+<h2 id="glossary">5.3 Glossary</h2>
+<table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>TD view</td><td>top-down command camera; pan/zoom, HP bars, road arrows, range overlays</td></tr>
+<tr><td>Time stop</td><td>P — simulation frozen; camera, UI and building stay live (D11)</td></tr>
+<tr><td>Corridor / road</td><td>the single fixed authored enemy path, gate → cottage (D8)</td></tr>
+<tr><td>EHP</td><td>effective hit points of a wave = Σ(HP × M(n)) + boss HP</td></tr>
+<tr><td>M / C / Dg / Mb</td><td>the four wave laws: HP, count, siege, bounty multipliers (§4.1)</td></tr>
+<tr><td>Cycle</td><td>one full pass of the five bosses; ×1.35 to boss HP and bounty per cycle (D18)</td></tr>
+<tr><td>Seeds</td><td>meta currency earned at run end (§1.11)</td></tr>
+<tr><td>Leak</td><td>an enemy reaching the cottage; deals siege × Dg(n), cap 40 (D18)</td></tr>
+<tr><td>Coverage</td><td>COVERAGE = 0.35 — share of placed DPS effectively engaged (economy model)</td></tr>
+<tr><td>CLEAR_T</td><td>75 s — the wave-EHP must die within this, by design</td></tr>
+<tr><td>Manifest</td><td>assets/MANIFEST.json — the machine-checked asset contract (§4.10)</td></tr>
+<tr><td>Greedy meshing</td><td>voxel surface merging so a chunk costs ≤ 1 draw call</td></tr>
+<tr><td>Boids</td><td>flocking bird algorithm; scatter within 8 m of player/towers</td></tr>
+<tr><td>Dusk window</td><td>60 s between ringing the bell and nightfall (D12)</td></tr>
+<tr><td>Weak point</td><td>Geranium petals: towers 15 %, FPS fire 100 % (§4.6)</td></tr>
+</table>
+
+<h2 id="open">5.4 Open points — ruled (D21): adopted as working baseline</h2>
+<p>Per D1 these clusters were raised before implementation. On 2026-12-10 the owner
+approved the full draft ("Seems good") and directed the split onto the dedicated kanban board
+<code>geranium</code> — ruling D21. Every cluster below is therefore adopted as the working
+baseline; any single cluster remains revisable by a future numbered ruling, and gates recompute
+from the ruled constants.</p>
+<table>
+<tr><th>#</th><th>Cluster</th><th>Proposed value</th><th>Where</th></tr>
+<tr><td>O1</td><td>Wave-law coefficients</td><td>M slope 0.30 · Dg slope 0.12 · Mb slope 0.02 · count cap 60 @ wave 27 · siege cap 40/leak · boss cycle ×1.35</td><td>§4.1, §4.2</td></tr>
+<tr><td>O2</td><td>Stat tables</td><td>towers / weapons / enemies / bosses as published, derived around the 44 DPS-per-120-coin baseline</td><td>§4.3–§4.6</td></tr>
+<tr><td>O3</td><td>Economy assumptions</td><td>start 50 · rocks +90 one-time · day income band 90–160 · CLEAR_T 75 · COVERAGE 0.35 · ratio band [1.2, 6.0]</td><td>§4.1, §4.2</td></tr>
+<tr><td>O4</td><td>Meta catalog</td><td>6 upgrades, caps 1–3, linear Seed costs, Seeds = waves×10 + coins//100</td><td>§1.12, §4.11</td></tr>
+<tr><td>O5</td><td>Cottage</td><td>HP 100, no base-game repair (Deep Roots meta adds dawn regen)</td><td>§1.11</td></tr>
+<tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction is proposed)</td><td>§1.5, §4.3</td></tr>
+<tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day</td><td>§4.7</td></tr>
+<tr><td>O8</td><td>Island authoring</td><td>corridor ≈320 m · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
+<tr><td>O9</td><td>Speeds &amp; spawn</td><td>enemy speeds §4.5 · W(n) = min(20+2n, 80) s</td><td>§4.1, §4.5</td></tr>
+<tr><td>O10</td><td>Repo location</td><td>~/gamedev/geranium (one dir per game, per the standing convention)</td><td>§2.1</td></tr>
+<tr><td>O11</td><td>Dusk length</td><td>60 s (D12 fixed the trigger; the length is proposed; Bell Ringer meta extends it)</td><td>§1.3, §4.1</td></tr>
+</table>
+<p class="small">Process: the owner rules cluster-by-cluster (or batch, his call); each ruling bumps
+the spec version, lands in the same commit as any dependent change, and re-runs the affected gates.</p>
+
+<hr>
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.0 · owner-approved 2026-12-10 · owner rulings D1–D21
+recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
+kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
+(§4.2).</p>
+</main>
+<script>
+(function(){
+  var links = document.querySelectorAll('nav a[href^="#"]');
+  var map = {};
+  links.forEach(function(a){ map[a.getAttribute('href').slice(1)] = a; });
+  var targets = Object.keys(map).map(function(id){ return document.getElementById(id); }).filter(Boolean);
+  function onScroll(){
+    var best = null, bestTop = -Infinity;
+    var y = window.scrollY + 90;
+    for(var i=0;i<targets.length;i++){
+      var t = targets[i].getBoundingClientRect().top + window.scrollY;
+      if(t <= y && t > bestTop){ bestTop = t; best = targets[i]; }
+    }
+    links.forEach(function(a){ a.classList.remove('active'); });
+    if(best && map[best.id]) map[best.id].classList.add('active');
+    else if(links.length) links[0].classList.add('active');
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+})();
+</script>
+</body>
+</html>
