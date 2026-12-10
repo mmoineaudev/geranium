@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.0 · owner-approved<br>2026-12-10 · owner rulings D1–D21 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.0 · owner-approved<br>2026-12-10 · owner rulings D1–D22 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -107,7 +107,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
   <a href="#decisions">5.1 Decision log</a>
   <a href="#risks">5.2 Risk register</a>
   <a href="#glossary">5.3 Glossary</a>
-  <a href="#open">5.4 Open points for owner</a>
+  <a href="#open">5.4 Ruling record (D21)</a>
 </nav>
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
@@ -124,9 +124,10 @@ end except when the cottage falls; your score is the wave you died on, and Seeds
 runs buy permanent homestead upgrades.</p>
 <p><strong>Source of truth.</strong> This file is the contract. Any change to behaviour, constants,
 the map, gates, the launcher or the README is applied to this document in the same commit.
-Rulings are numbered <code>D&lt;n&gt;</code> in §5.1 and never silently reinterpreted; numbers tagged
-<span class="tag t-prop">proposed</span> are the spec author's derivations; the owner adopted them as the working
-baseline per D21 (§5.4). The amber marks stay as provenance and remain revisable by future ruling.</p>
+Rulings are numbered <code>D&lt;n&gt;</code> in §5.1 and never silently reinterpreted. Amber
+<span class="tag t-prop">adopted (D21)</span> tags mark values the spec author derived rather than the owner
+ruling verbatim; the owner adopted every one of them as the working baseline per D21 (§5.4). The marks stay
+as provenance and remain revisable by a future numbered ruling.</p>
 <p><strong>Division of labour (D16).</strong> 3D models, landmarks and renders are authored by the
 <code>blender</code> Hermes profile under the manifest contract in §4.10. All code, integration,
 gates and testing are done by the <code>gamedev</code> Hermes profile. Specification, planning and
@@ -227,7 +228,7 @@ buildable ground beside the road: not on the road, not on water, not on props, s
 <li><strong>Hammer (<code>H</code>):</strong> aim at a placed tower, left click to upgrade
 (L1→L2→L3, cost shown on the ghost tooltip). Every level changes the silhouette — the map reads
 your defence at a glance from the TD view. Destroyed towers leave nothing; rebuild costs 50 % of
-the base cost <span class="tag t-prop">proposed</span> (§4.3).</li>
+the base cost <span class="tag t-prop">adopted (D21)</span> (§4.3).</li>
 <li><strong>No tower cap (D13):</strong> the economy is the only limit. The HUD shows a tower count,
 never a count/cap.</li>
 <li><strong>Towers are obstacles and targets (D8, D14):</strong> ground enemies walk the fixed road
@@ -287,7 +288,7 @@ One at a time joins the ladder every 2 waves (Creepling at wave 1, Skitter at 3,
 
 <h2 id="bosses">1.9 The five bosses</h2>
 <p>One boss every 3rd wave, cycling the five; each full cycle of five raises boss stats ×1.35
-<span class="tag t-prop">proposed</span> (D4, D18). After the Geranium first appears at wave 15 the cycle simply continues — the Geranium
+<span class="tag t-prop">adopted per D21, D4/D18</span>. After the Geranium first appears at wave 15 the cycle simply continues — the Geranium
 returns every 15th wave with rising stats (D4). Full numbers in §4.6.</p>
 <table>
 <tr><th>Boss</th><th>Mechanic that breaks a habit</th></tr>
@@ -317,24 +318,24 @@ mid-swing.</li>
 
 <h2 id="economy">1.11 Economy — coins, ammo, Seeds</h2>
 <ul>
-<li><strong>Coins</strong> (run currency): start 50 <span class="tag t-prop">proposed</span>. Income:
+<li><strong>Coins</strong> (run currency): start 50 <span class="tag t-prop">adopted (D21)</span>. Income:
 coin stashes (8–12/day, 5–40 each, respawn daily), mineable rocks (15–40, one payout per rock per
 day), kill bounties (§4.5, scaled ×Mb(n)), Beacon income (+8/dawn). Sinks: towers and upgrades,
 weapon purchases and upgrades, <strong>paid ammo resupply</strong> (D15).</li>
 <li><strong>Cottage shop</strong> (F inside): buy weapons, upgrade weapons (3 levels, +25 % damage
 each), resupply ammo (per-round prices, §4.4). No tower sales — towers are built in the field.</li>
 <li><strong>Seeds</strong> (meta currency, §1.12): earned at run end =
-<code>waves_survived × 10 + coins_earned // 100</code> <span class="tag t-prop">proposed</span>.
+<code>waves_survived × 10 + coins_earned // 100</code> <span class="tag t-prop">adopted (D21)</span>.
 Persisted in localStorage.</li>
-<li><strong>Cottage HP 100</strong>, no repair between waves <span class="tag t-prop">proposed</span>
+<li><strong>Cottage HP 100</strong>, no repair between waves <span class="tag t-prop">adopted (D21)</span>
 (a meta upgrade may add dawn regeneration, §1.12). A leak deals the enemy's siege × Dg(n), capped
-at 40 per enemy (D18 rule; cap value <span class="tag t-prop">proposed</span>) — so one Geranium leak at wave 60 costs 40 % of the cottage, not the run.</li>
+at 40 per enemy (D18 rule; cap value <span class="tag t-prop">adopted (D21)</span>) — so one Geranium leak at wave 60 costs 40 % of the cottage, not the run.</li>
 </ul>
 
-<h2 id="meta">1.12 Meta upgrades — the homestead <span class="tag t-prop">proposed catalog</span></h2>
+<h2 id="meta">1.12 Meta upgrades — the homestead <span class="tag t-prop">adopted catalog (D21)</span></h2>
 <p>Light permanent upgrades bought with Seeds between runs (Esc → Homestead). Capabilities and
-conveniences, not stat sticks; linear costs; hard level caps (D6). The catalog below is proposed —
-the owner rules on it in §5.4 before P7 ships.</p>
+conveniences, not stat sticks; linear costs; hard level caps (D6). The catalog below is the adopted
+baseline (D21, §5.4 O4); any change lands as a numbered ruling.</p>
 <table>
 <tr><th>Upgrade</th><th>Effect per level</th><th>Cap</th><th>Cost/level (Seeds, linear)</th></tr>
 <tr><td>Homestead Purse</td><td>+100 starting coins</td><td>3</td><td>150 / 300 / 450</td></tr>
@@ -568,7 +569,7 @@ ground fire cell, Beacon aura + light, Barricade chew target.<br>
 counted in the scene graph) and measured DPS within 5 % of the §4.3 catalog for each tower at L1–L3.<br>
 <span class="commit">Commit: "P6: 7 towers, visible fire (G8)"</span></li>
 <li>Tower HP + destruction (D14): Moth dive, Sapper detonation, Brood dive-bomb, Warden smash and
-Tunnel King slam destroy towers; rebuild costs 50 % of base <span class="tag t-prop">proposed</span>.<br>
+Tunnel King slam destroy towers; rebuild costs 50 % of base <span class="tag t-prop">adopted (D21)</span>.<br>
 <span class="verify">Verify:</span> G8 destruction gate — each of the 5 tower-killers removes a
 tower and the rebuild charge equals the published fraction.<br>
 <span class="commit">Commit: "P6: tower HP + destruction (G8, D14)"</span></li>
@@ -611,7 +612,7 @@ playable with the shop, ammo economy and buffs live.</div>
 
 <h3>P8 — Meta, atmosphere, perf</h3>
 <ol>
-<li><code>src/economy/meta.js</code>: Seeds (= waves×10 + coins//100 <span class="tag t-prop">proposed</span>),
+<li><code>src/economy/meta.js</code>: Seeds (= waves×10 + coins//100 <span class="tag t-prop">adopted (D21)</span>),
 homestead screen (Esc), localStorage schema §4.11 with parse-failure fallback.<br>
 <span class="verify">Verify:</span> G9 meta gate: corrupt storage → defaults + warning, never a
 crash; caps enforced; Seeds formula matches §1.12.<br>
@@ -725,19 +726,19 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Boss cadence</td><td>every 3rd wave; index <code>k = ⌊n/3⌋−1</code>; order mod 5</td><td>D4</td></tr>
 <tr><td>Boss cycle multiplier</td><td><code>1 + 0.35(⌊k/5⌋)</code> on HP <em>and</em> bounty</td><td>D19-cycle (within D18 law)</td></tr>
 <tr><td>Boss-wave regulars</td><td><code>⌊C(n)/2⌋</code></td><td>boss + half-strength escort (D4)</td></tr>
-<tr><td>Spawn window</td><td><code>W(n) = min(20 + 2n, 80)</code> s</td><td>interval = W(n)/C(n) <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Spawn window</td><td><code>W(n) = min(20 + 2n, 80)</code> s</td><td>interval = W(n)/C(n) <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Day length</td><td>240 s (or until bell/Enter)</td><td>D12; ~4 min per concept</td></tr>
-<tr><td>Dusk window</td><td>60 s</td><td>D12; length <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Dusk window</td><td>60 s</td><td>D12; length <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Clear time</td><td><code>CLEAR_T = 75</code> s</td><td>economy model: wave EHP must die within this</td></tr>
 <tr><td>Coverage factor</td><td><code>COVERAGE = 0.35</code></td><td>share of placed DPS effectively engaged</td></tr>
 <tr><td>DPS per coin</td><td><code>44/120 ≈ 0.367</code></td><td>baseline: Bolt Turret L1 = 44 DPS for 120</td></tr>
 <tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.0]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9)</td></tr>
-<tr><td>Corridor</td><td>≈320 m, 3 tiles wide, gate→cottage</td><td>D8; authored, committed <span class="tag t-prop">proposed length</span></td></tr>
-<tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">proposed</span></td></tr>
-<tr><td>Starting coins</td><td>50 (+≈90 one-time rock payout)</td><td><span class="tag t-prop">proposed</span></td></tr>
-<tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">proposed</span></td></tr>
-<tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">proposed</span></td></tr>
-<tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">proposed</span></td></tr>
+<tr><td>Corridor</td><td>≈320 m, 3 tiles wide, gate→cottage</td><td>D8; authored, committed <span class="tag t-prop">adopted length (D21)</span></td></tr>
+<tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
+<tr><td>Starting coins</td><td>50 (+≈90 one-time rock payout)</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
+<tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span></td></tr>
+<tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
+<tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10</td></tr>
 </table>
 
@@ -792,7 +793,7 @@ defence, and late-game pressure comes from mechanics (Phantoms, Sappers, boss cy
 not coin shortage. Wave 6 is the tightest point (1.30) — the first Brood Mother must be answered
 with the Chatter + Frost kit, not a scatter of L3 towers.</p>
 
-<h2 id="towertable">4.3 Tower catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<h2 id="towertable">4.3 Tower catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Baseline: 44 DPS for 120 coins (Bolt L1). Upgrade costs ≈ 1.7× base (L2) and ≈ 2.8× base (L3).
 All towers have HP and can be destroyed (D14); rebuild = 50 % of base cost. Every level changes
 the silhouette. Placement: Barricade + Ember Vent on the road; all others on buildable ground
@@ -825,7 +826,7 @@ beside it (D8). No cap (D13).</p>
 (1 s hop, no chew) · Boulder 40 · Moth n/a (flyer) · Mole n/a (burrows under) · Carapace 12 ·
 Spore 8 · Blob 10 · Sapper n/a (seeks towers) · Phantom phases through.</p>
 
-<h2 id="weapontable">4.4 Weapon catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<h2 id="weapontable">4.4 Weapon catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Upgrades: +25 % damage per level (L2, L3), cottage only. Ammo: D15 — reload draws from reserve;
 resupply at the cottage costs coins per round; reserve caps bound the sinks.</p>
 <table>
@@ -840,7 +841,7 @@ resupply at the cottage costs coins per round; reserve caps bound the sinks.</p>
 (10°) drops it. Longlook: 4× scope, pierces 2 bodies, headshot ×2. Geranium: inside 3 m your own
 blast <strong>knocks you back</strong> (D10 — shove, never damage). Chatter spread cone 6°.</p>
 
-<h2 id="enemytable">4.5 Enemy catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<h2 id="enemytable">4.5 Enemy catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Base stats at wave 1; HP × M(n), bounty × Mb(n), leak siege × Dg(n) cap 40. Unlock = first wave
 the type appears (§4.2). Speeds in m/s on the road.</p>
 <table>
@@ -857,7 +858,7 @@ the type appears (§4.2). Speeds in m/s on the road.</p>
 <tr><td>Phantom</td><td>19</td><td>35</td><td>11</td><td>8</td><td>2.4</td><td>phases through Barricades</td><td><strong>invisible in FPS at night</strong> outside light (Beacon r8 / tower light r5); always visible in TD</td></tr>
 </table>
 
-<h2 id="bosstable">4.6 Boss catalog <span class="tag t-prop">derived — owner rules</span></h2>
+<h2 id="bosstable">4.6 Boss catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Order: Warden → Brood Mother → Tunnel King → Frost Revenant → Geranium, repeating. Stats scale
 × M(n) × (1 + 0.35(cycle−1)); bounty × Mb(n) × same cycle factor (D18/D19). Published HP/bounty at
 first appearance in §4.2.</p>
@@ -870,7 +871,7 @@ first appearance in §4.2.</p>
 <tr><td><strong>Geranium</strong></td><td>1 400</td><td>150</td><td>15</td><td>1.0</td><td>petals = weak points: towers 15 %, FPS 100 %; root-grab disables 1 tower 6 s / 8 s; summons 3 Creplings / 12 s; spore cloud 5 dps r3 / 5 s; blooms at ≤ 50 % HP (speed +50 %)</td></tr>
 </table>
 
-<h2 id="buffs">4.7 Buffs &amp; pickups <span class="tag t-prop">proposed counts</span></h2>
+<h2 id="buffs">4.7 Buffs &amp; pickups <span class="tag t-prop">adopted counts (D21)</span></h2>
 <p><strong>Daily pickups (respawn at dawn):</strong> 10 coin stashes (5–40 each) · 8 mineable rocks
 (15–40, one payout per rock per day, F to mine) · 3–5 buff pickups (fade at dusk if uncollected).</p>
 <p><strong>Buffs (5 — the concept's "+1 tower" buff is removed by D13):</strong></p>
@@ -883,7 +884,7 @@ first appearance in §4.2.</p>
 <tr><td>War Bloom</td><td>towers within 4 tiles +15 % damage</td><td>one night</td></tr>
 </table>
 
-<h2 id="islandlaw">4.8 Island generation law <span class="tag t-prop">authored details — owner rules</span></h2>
+<h2 id="islandlaw">4.8 Island generation law <span class="tag t-prop">authored details — adopted (D21)</span></h2>
 <ul>
 <li><strong>Grid:</strong> 384 × 384, 1 voxel = 1 m; sea level y = 0; terrain y ∈ [1, 24].</li>
 <li><strong>Determinism:</strong> integer-hash PRNG only (no <code>Math.random</code>); the generator
@@ -971,7 +972,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D3</strong></td><td>Island = 384 × 384 voxels @ 1 m, generated once, static, committed as data; Blender authors landmarks.</td><td>Owner picked 384 over the recommended 256 for the "whole map" feel; terrain is generated because it <em>is</em> the TD map.</td><td>§1.4, §4.8</td><td>G2: hash-stable generator, 144 chunks, ≤ 1 draw/chunk.</td></tr>
 <tr><td><strong>D4</strong></td><td>Truly endless: no wave-15 win; score = waves survived; boss every 3rd wave cycling the five; the Geranium returns every 15th wave with rising stats.</td><td>Owner ruled "truly endless" over the concept's 15-wave win.</td><td>§1.3, §1.9, §4.2</td><td>§4.2 rows 15/30/45/60; G7 boss-cycle assertion.</td></tr>
 <tr><td><strong>D5</strong></td><td>No difficulty setting; difficulty rises through the published linear laws only.</td><td>Owner rejected difficulty options.</td><td>§4.1</td><td>G1: no difficulty field exists in constants.js.</td></tr>
-<tr><td><strong>D6</strong></td><td>Light permanent meta: localStorage, linear costs, hard caps, capabilities not stat sticks; catalog proposed in §1.12, owner rules.</td><td>Owner's meta ruling.</td><td>§1.12, §4.11</td><td>G9 meta gate: caps, formula, corrupt-storage fallback.</td></tr>
+<tr><td><strong>D6</strong></td><td>Light permanent meta: localStorage, linear costs, hard caps, capabilities not stat sticks; catalog proposed in §1.12 — adopted per D21.</td><td>Owner's meta ruling.</td><td>§1.12, §4.11</td><td>G9 meta gate: caps, formula, corrupt-storage fallback.</td></tr>
 <tr><td><strong>D7</strong></td><td>One fixed island for every run, gates fixed; <code>--seed</code> only re-seeds cosmetic RNG.</td><td>Owner ruled fixed map over per-run generation.</td><td>§1.1, §4.8</td><td>G2 + G3; launch.sh --seed documented as cosmetic.</td></tr>
 <tr><td><strong>D8</strong></td><td>Fixed authored corridors; no mazing/rerouting; towers sit beside the road; exactly two buildables on road tiles — Barricade and Ember Vent.</td><td>Owner ruling after the concept's "maze" idea was surfaced as a collision.</td><td>§1.5, §4.3, §4.8</td><td>G3 mask law + G6 legality matrix (7 × 6 cases).</td></tr>
 <tr><td><strong>D9</strong></td><td>One fixed gate (west cliff), not the concept's 2–3 random gates.</td><td>Owner ruling on gate count.</td><td>§1.4</td><td>G3: single gate node, BFS to cottage.</td></tr>
@@ -983,10 +984,11 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D15</strong></td><td>Ammo costs coins: paid resupply at the cottage is a third sink after towers and upgrades.</td><td>Owner ruling.</td><td>§1.7, §1.11, §4.4</td><td>G9: ledger conservation; reserve caps enforced.</td></tr>
 <tr><td><strong>D16</strong></td><td>Delegation: blender profile owns <code>assets/</code> exclusively (models, renders, manifest rows); gamedev owns all code, gates and commits; integration is manifest-driven.</td><td>Owner's standing rule: models in Blender, code in gamedev, route out-of-scope work to dedicated profiles.</td><td>§2.2, §4.10</td><td>G12 manifest gate; §2.2 contract text.</td></tr>
 <tr><td><strong>D17</strong></td><td>Controls as listed in §1.2; physical key codes only (AZERTY-safe).</td><td>Owner ruling.</td><td>§1.2</td><td>G4 keybinding smoke; §3.4 checklist.</td></tr>
-<tr><td><strong>D18</strong></td><td>Endless escalation law: C(n) = min(8+2(n−1), 60) (cap at wave 27); M(n) = 1 + 0.30(n−1); Dg(n) = 1 + 0.12(n−1) with siege cap 40/leak; Mb(n) = 1 + 0.02(n−1); overflow = count-frozen, HP-only escalation; boss cycle ×1.35 on HP and bounty.</td><td>Owner ruled "linear laws written as formulas + an explicit overflow rule"; coefficients are the derived proposal he rules on (§5.4 O1).</td><td>§4.1, §4.2</td><td>G7 recomputes §4.2 for n = 1..60 and asserts both caps.</td></tr>
+<tr><td><strong>D18</strong></td><td>Endless escalation law: C(n) = min(8+2(n−1), 60) (cap at wave 27); M(n) = 1 + 0.30(n−1); Dg(n) = 1 + 0.12(n−1) with siege cap 40/leak; Mb(n) = 1 + 0.02(n−1); overflow = count-frozen, HP-only escalation; boss cycle ×1.35 on HP and bounty.</td><td>Owner ruled "linear laws written as formulas + an explicit overflow rule"; coefficients are the derived proposal — adopted per D21 (§5.4 O1).</td><td>§4.1, §4.2</td><td>G7 recomputes §4.2 for n = 1..60 and asserts both caps.</td></tr>
 <tr><td><strong>D19</strong></td><td>Asset review: every entity ships 2 renders (3/4 + front) for the owner's taste review before integration; gates check structure and budgets, never aesthetics.</td><td>Owner's standing rule: visual/taste calls are his own.</td><td>§2.2, §4.10</td><td>G12: render pair + owner_review flag per row.</td></tr>
 <tr><td><strong>D20</strong></td><td>Visual mandate: bright colors, light effects, visible projectiles, animated towers; the §4.9 readability laws are binding acceptance criteria.</td><td>Owner's verbatim mandate: "visually pleasing models, bright colors… they need lights effects, projectiles visibles, towers animated".</td><td>§1.6, §4.9</td><td>G8 visible-mesh-per-shot assertion; §3.4 checklist items 13 + taste review.</td></tr>
 <tr><td><strong>D21</strong></td><td>Owner reviewed SPEC v0.1 in full including the §5.4 proposed values and ruled: "Seems good" — proceed; all clusters O1–O11 are adopted as the working baseline; the work is split onto the dedicated kanban board <code>geranium</code> (assignees: boss / blender / gamedev); final state = game implemented and tested. Spec bumped v0.1 → v1.0. Individual clusters remain revisable by future numbered rulings.</td><td>Owner approval, 2026-12-10, verbatim: "Seems good, now i'd like you to split this in a new kanban board dedicated to this projects."</td><td>§4.1–§4.7, §5.4, version strings; §4.10 landmark cap class added (spec maintenance, no behaviour change)</td><td>G1/G7 recompute §4.2 from constants.js; §5.4 marked ruled.</td></tr>
+<tr><td><strong>D22</strong></td><td>Owner directed, 2026-12-10: "there should be no more open points in the spec, please fix on your own." The boss closed every residual open-point phrasing on his own authority: §5.4 retitled from an open-points list to the D21 ruling record; all live "proposed / owner rules / awaiting" wording converted to adopted-per-D21; tag legend, nav and badge updated. Editorial and governance only — no behaviour, constant, gate or map change; the spec version stays v1.0.</td><td>Owner instruction, 2026-12-10, verbatim above.</td><td>intro legend, §1.12, §4.1–§4.8 tags, §5.1 (this row), §5.4, nav</td><td>No live pending wording remains; parse check 0 errors; historical decision-log quotes untouched.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1002,7 +1004,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td>R8</td><td>Scope creep (7+5+10+5 + meta + boids + audio)</td><td>staged P0–P8 with exit criteria; a phase never closes with a red gate; no phase adds un-specced features</td><td>§2.3 matrix</td></tr>
 <tr><td>R9</td><td>Sapper tower-kills feel random/unfair</td><td>TD preview shows Sappers, Beacon light reveals, checklist demands "fair not random"</td><td>§3.4 item 9</td></tr>
 <tr><td>R10</td><td>60 enemies + boss at 60 fps</td><td>InstancedMesh per type, G10 stress scene (wave-15: boss + 30 regulars + full kit)</td><td>§3.3</td></tr>
-<tr><td>R11</td><td>Day income band missed (too rich/poor)</td><td>G9: 90–160 coins/day over 20 simulated days; stash/rock counts are owner-ruled knobs (§5.4 O7)</td><td>§4.2</td></tr>
+<tr><td>R11</td><td>Day income band missed (too rich/poor)</td><td>G9: 90–160 coins/day over 20 simulated days; stash/rock counts are knobs adopted per D21 (§5.4 O7)</td><td>§4.2</td></tr>
 </table>
 
 <h2 id="glossary">5.3 Glossary</h2>
@@ -1025,31 +1027,30 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td>Weak point</td><td>Geranium petals: towers 15 %, FPS fire 100 % (§4.6)</td></tr>
 </table>
 
-<h2 id="open">5.4 Open points — ruled (D21): adopted as working baseline</h2>
+<h2 id="open">5.4 Ruling record (D21) — every cluster adopted as working baseline</h2>
 <p>Per D1 these clusters were raised before implementation. On 2026-12-10 the owner
 approved the full draft ("Seems good") and directed the split onto the dedicated kanban board
 <code>geranium</code> — ruling D21. Every cluster below is therefore adopted as the working
 baseline; any single cluster remains revisable by a future numbered ruling, and gates recompute
 from the ruled constants.</p>
 <table>
-<tr><th>#</th><th>Cluster</th><th>Proposed value</th><th>Where</th></tr>
+<tr><th>#</th><th>Cluster</th><th>Adopted value (D21)</th><th>Where</th></tr>
 <tr><td>O1</td><td>Wave-law coefficients</td><td>M slope 0.30 · Dg slope 0.12 · Mb slope 0.02 · count cap 60 @ wave 27 · siege cap 40/leak · boss cycle ×1.35</td><td>§4.1, §4.2</td></tr>
 <tr><td>O2</td><td>Stat tables</td><td>towers / weapons / enemies / bosses as published, derived around the 44 DPS-per-120-coin baseline</td><td>§4.3–§4.6</td></tr>
 <tr><td>O3</td><td>Economy assumptions</td><td>start 50 · rocks +90 one-time · day income band 90–160 · CLEAR_T 75 · COVERAGE 0.35 · ratio band [1.2, 6.0]</td><td>§4.1, §4.2</td></tr>
 <tr><td>O4</td><td>Meta catalog</td><td>6 upgrades, caps 1–3, linear Seed costs, Seeds = waves×10 + coins//100</td><td>§1.12, §4.11</td></tr>
 <tr><td>O5</td><td>Cottage</td><td>HP 100, no base-game repair (Deep Roots meta adds dawn regen)</td><td>§1.11</td></tr>
-<tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction is proposed)</td><td>§1.5, §4.3</td></tr>
+<tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction was proposed — adopted per D21)</td><td>§1.5, §4.3</td></tr>
 <tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day</td><td>§4.7</td></tr>
 <tr><td>O8</td><td>Island authoring</td><td>corridor ≈320 m · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
 <tr><td>O9</td><td>Speeds &amp; spawn</td><td>enemy speeds §4.5 · W(n) = min(20+2n, 80) s</td><td>§4.1, §4.5</td></tr>
 <tr><td>O10</td><td>Repo location</td><td>~/gamedev/geranium (one dir per game, per the standing convention)</td><td>§2.1</td></tr>
-<tr><td>O11</td><td>Dusk length</td><td>60 s (D12 fixed the trigger; the length is proposed; Bell Ringer meta extends it)</td><td>§1.3, §4.1</td></tr>
+<tr><td>O11</td><td>Dusk length</td><td>60 s (D12 fixed the trigger; the length was proposed — adopted per D21; Bell Ringer meta extends it)</td><td>§1.3, §4.1</td></tr>
 </table>
-<p class="small">Process: the owner rules cluster-by-cluster (or batch, his call); each ruling bumps
-the spec version, lands in the same commit as any dependent change, and re-runs the affected gates.</p>
+<p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.0 · owner-approved 2026-12-10 · owner rulings D1–D21
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.0 · owner-approved 2026-12-10 · owner rulings D1–D22
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>
