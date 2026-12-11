@@ -38,6 +38,22 @@ PALETTE = {
     "cave":        "#2a2e36",
     "glass":       "#bfeaff",
     "charcoal":    "#55504e",
+    # §4.9 enemy readability law: dark chassis + warning-hue emissive trims
+    # (red/orange/violet family; never terrain-adjacent hues). Added for B1.
+    "chassis_black": "#191c22",
+    "chassis_dark":  "#262a33",
+    "chassis_slate": "#3a4150",
+    "chassis_umber": "#3d3226",
+    "chassis_plum":  "#3a2440",
+    "chassis_green": "#2f4a2c",
+    "leaf_green":    "#3f6b3a",
+    "petal_light":   "#ff77bb",
+    "warn_red":      "#ff3b30",
+    "warn_orange":   "#ff8a1e",
+    "warn_violet":   "#b026ff",
+    "warn_crimson":  "#ff2d55",
+    "warn_magenta":  "#e14dff",
+    "warn_ice":      "#6fe3ff",
 }
 
 
@@ -78,11 +94,15 @@ class Builder:
         self.mats[name] = m
         return m
 
-    def box(self, x, y, z, sx, sy, sz, matkey, emissive=0.0):
-        """Voxel box: centre (x,y,z), full size (sx,sy,sz) in metres."""
+    def box(self, x, y, z, sx, sy, sz, matkey, emissive=0.0, rot=(0.0, 0.0, 0.0)):
+        """Voxel box: centre (x,y,z), full size (sx,sy,sz) in metres.
+        rot = (rx,ry,rz) degrees, applied after scale (T@R@S order) — added
+        for B1 (moth wings, geranium petals, drill arms, ...)."""
         bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, y, z))
         o = bpy.context.active_object
         o.scale = (sx, sy, sz)
+        if any(rot):
+            o.rotation_euler = tuple(math.radians(a) for a in rot)
         o.data.materials.append(self.mat(matkey, emissive))
         self.objs.append(o)
         return o

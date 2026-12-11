@@ -5,9 +5,11 @@ python3 assets/tools/validate_manifest.py [--repo /home/neo/gamedev/geranium]
 
 Checks, per SPEC §4.10 / §2.2 (machine-checkable, never aesthetics):
   * MANIFEST.json parses, schema == 1, row set == registry (55 entities)
-  * every B0 row ready; every non-B0 row pending (file/sha/renders empty)
-  * ready rows: GLB exists, sha256 matches, GLB parses — tris and bbox dims
-    equal the manifest values and stay within the class cap (max dim <= cap)
+  * every B0 row ready; rows of landed batches ready; pending rows carry no
+    deliverable fields (file/sha/renders empty)
+  * ready rows (any batch): GLB exists, sha256 matches, GLB parses — tris and
+    bbox dims equal the manifest values and stay within the class cap
+    (max dim <= cap)
   * no images/textures inside any GLB (voxel style: material colours only)
   * render pair exists per ready row, each a real 800x600 PNG
   * owner_review is false on EVERY row (D19 — only the owner's REVIEW card
@@ -156,10 +158,8 @@ def main():
             # a planned "file" path is allowed on pending rows (informs gamedev)
             ok.append("%-24s pending" % eid)
             continue
-        # ---- ready row
+        # ---- ready row (any batch; batches land incrementally, §2.2)
         n_ready += 1
-        if reg["batch"] != "B0":
-            errs.append("%s: only B0 rows may be ready in this batch" % eid)
         fpath = os.path.join(repo, row.get("file", ""))
         if not os.path.isfile(fpath):
             errs.append("%s: missing file %s" % (eid, row.get("file")))
@@ -209,8 +209,8 @@ def main():
         for e in errs:
             print("  FAIL " + e)
         return 1
-    print("\nPASS: all B0 rows structurally valid; all other rows pending; "
-          "owner_review false everywhere.")
+    print("\nPASS: all ready rows structurally valid (batch-aware); pending rows "
+          "carry no deliverable fields; owner_review false everywhere.")
     return 0
 
 

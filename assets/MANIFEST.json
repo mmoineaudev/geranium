@@ -495,11 +495,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_creepling.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        0.74,
+        0.95,
+        0.51
+      ],
+      "sha256": "6fee45f80698a84e5b17a6c821c3a9fc264560aa49e8126114258d9350b5a6c0",
+      "renders": [
+        "enemy_creepling_a.png",
+        "enemy_creepling_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -509,11 +516,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_skitter.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 216,
+      "dims_m": [
+        1.52,
+        0.445,
+        1.035
+      ],
+      "sha256": "f83f8985a9be029d593f9f0a4b6af56f64acc0fac653436a55515ee20a6f2e4d",
+      "renders": [
+        "enemy_skitter_a.png",
+        "enemy_skitter_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -523,11 +537,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_boulder.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        1.325,
+        1.1,
+        1.0
+      ],
+      "sha256": "7e142403402c51c54f2af95ab27d9f98d4054aaceffe94c2da7063ad4abd4f47",
+      "renders": [
+        "enemy_boulder_a.png",
+        "enemy_boulder_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -537,11 +558,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_moth.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 156,
+      "dims_m": [
+        1.877,
+        0.457,
+        0.906
+      ],
+      "sha256": "835135f20b36786099d079d9f03f245ad54927e8bf856e9be2fcc822a0273fcf",
+      "renders": [
+        "enemy_moth_a.png",
+        "enemy_moth_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -551,11 +579,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_mole.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 120,
+      "dims_m": [
+        0.66,
+        0.78,
+        1.49
+      ],
+      "sha256": "63ba9bbba346733360404e5f96b47b397579d51ecf8c06022f4e7437c6c246fa",
+      "renders": [
+        "enemy_mole_a.png",
+        "enemy_mole_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -565,11 +600,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_carapace.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 180,
+      "dims_m": [
+        1.2,
+        0.8,
+        1.327
+      ],
+      "sha256": "edf693cc61e026047e40b4d8dd24208b845fc8aecf66d03481cc926e640d1f35",
+      "renders": [
+        "enemy_carapace_a.png",
+        "enemy_carapace_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -579,11 +621,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_spore.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        0.85,
+        1.07,
+        0.85
+      ],
+      "sha256": "982b306ffb4f9c2c383c3b6007d481a185b2833fcf22247e69cb0799c56349ae",
+      "renders": [
+        "enemy_spore_a.png",
+        "enemy_spore_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -593,11 +642,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_blob.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 120,
+      "dims_m": [
+        1.025,
+        0.85,
+        0.92
+      ],
+      "sha256": "3f0f2bd45053ce25e79e57aca6c13e743b8752f48bd118b5c8d6db0c3f2ecb55",
+      "renders": [
+        "enemy_blob_a.png",
+        "enemy_blob_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -607,11 +663,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_sapper.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 156,
+      "dims_m": [
+        0.41,
+        1.17,
+        0.8
+      ],
+      "sha256": "91da83d2994411ac2fca9eb9c6fdde8a6ed35e6b3b084972b66ff9af71b6df6e",
+      "renders": [
+        "enemy_sapper_a.png",
+        "enemy_sapper_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -621,11 +684,18 @@
       "needed_by": "P5",
       "file": "assets/models/enemy_phantom.glb",
       "palette": "geranium-enemies-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        0.779,
+        1.6,
+        0.53
+      ],
+      "sha256": "1038f4f93ff102556cef19309842172e965213c73857bf76a5ffb8a9db1f280b",
+      "renders": [
+        "enemy_phantom_a.png",
+        "enemy_phantom_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -635,11 +705,18 @@
       "needed_by": "P5",
       "file": "assets/models/boss_warden.glb",
       "palette": "geranium-bosses-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 300,
+      "dims_m": [
+        4.5,
+        5.1,
+        2.45
+      ],
+      "sha256": "96a881d5f97351844bc1bd506ac527e8a9bfde890d43c26e69b2720b88a7a308",
+      "renders": [
+        "boss_warden_a.png",
+        "boss_warden_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -649,11 +726,18 @@
       "needed_by": "P5",
       "file": "assets/models/boss_broodmother.glb",
       "palette": "geranium-bosses-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 264,
+      "dims_m": [
+        6.373,
+        3.496,
+        3.435
+      ],
+      "sha256": "66064ad27941f6b91bda7455a3668b0c7882eb9f63641d6426093ae5b3386eca",
+      "renders": [
+        "boss_broodmother_a.png",
+        "boss_broodmother_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -663,11 +747,18 @@
       "needed_by": "P5",
       "file": "assets/models/boss_tunnelking.glb",
       "palette": "geranium-bosses-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 264,
+      "dims_m": [
+        4.5,
+        4.75,
+        4.45
+      ],
+      "sha256": "61b424a8cb28dd53de1925112fe265eeb07c11478bb199bf6435bf9db0349689",
+      "renders": [
+        "boss_tunnelking_a.png",
+        "boss_tunnelking_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -677,11 +768,18 @@
       "needed_by": "P5",
       "file": "assets/models/boss_frostrevenant.glb",
       "palette": "geranium-bosses-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 372,
+      "dims_m": [
+        2.8,
+        6.825,
+        1.4
+      ],
+      "sha256": "19b818d4a84bcb148b15acfa2bd675547997026a295154fa9b9cae438e75151c",
+      "renders": [
+        "boss_frostrevenant_a.png",
+        "boss_frostrevenant_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -691,11 +789,18 @@
       "needed_by": "P5",
       "file": "assets/models/boss_geranium.glb",
       "palette": "geranium-bosses-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 516,
+      "dims_m": [
+        4.556,
+        5.91,
+        4.556
+      ],
+      "sha256": "e3d636ec4f7cfb60aede64a8acff58d1fba96cad6f897404fefee4604567c57d",
+      "renders": [
+        "boss_geranium_a.png",
+        "boss_geranium_b.png"
+      ],
       "owner_review": false
     },
     {
