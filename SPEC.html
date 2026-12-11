@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.2</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.3</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.2 · owner-approved<br>2026-12-10 · owner rulings D1–D24 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.3 · owner-approved<br>2026-12-10 · owner rulings D1–D25 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.2 — owner-approved 2026-12-10 (D21) · D23–D24 ratified 2026-12-11</span>
+  <span class="badge b-new">SPEC v1.3 — owner-approved 2026-12-10 (D21) · D23–D25 ratified 2026-12-11</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -169,6 +169,7 @@ pointer-locked in FPS view.</p>
 <tr><td>Left click</td><td>place tower / confirm upgrade / fire weapon (FPS)</td></tr>
 <tr><td>Right click</td><td>cancel ghost / cancel hammer</td></tr>
 <tr><td><code>Esc</code></td><td>pause menu (resume, homestead/meta screen, quit run)</td></tr>
+<tr><td><code>F1</code></td><td>help overlay — toggle; lists every control binding; simulation frozen while open, F1 or Esc closes (D25)</td></tr>
 </table>
 
 <h2 id="loop">1.3 Core loop — day, dusk, night, dawn</h2>
@@ -1001,6 +1002,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D22</strong></td><td>Owner directed, 2026-12-10: "there should be no more open points in the spec, please fix on your own." The boss closed every residual open-point phrasing on his own authority: §5.4 retitled from an open-points list to the D21 ruling record; all live "proposed / owner rules / awaiting" wording converted to adopted-per-D21; tag legend, nav and badge updated. Editorial and governance only — no behaviour, constant, gate or map change; the spec version stays v1.0.</td><td>Owner instruction, 2026-12-10, verbatim above.</td><td>intro legend, §1.12, §4.1–§4.8 tags, §5.1 (this row), §5.4, nav</td><td>No live pending wording remains; parse check 0 errors; historical decision-log quotes untouched.</td></tr>
 <tr><td><strong>D23</strong></td><td>Owner ruling on the G10 headless perf methodology (flagged for owner-review at P8, presented at FINAL acceptance with three runs of evidence): the spec-literal "rAF-delta p99 ≤ 16.7 ms" is unmeetable on this box's headless harness — a blank page measures p99 16.8–17.4 ms (the BeginFrame scheduler floor sits above budget), so a literal assertion is red on an empty page. Ratified: G10 self-measures the blank-page floor every run and asserts the collapse signal instead — 0 frames &gt; 33.4 ms, p99 ≤ same-run floor + 1.5 ms, 20.9 ms absolute ceiling, spec-literal number published every run. Measured game overhead −0.1…+0.9 ms vs floor; p50 exactly 16.70 (vsync-locked); 0 dropped frames in every run, including the two post-leak-fix verification soaks (heap band 0.582 / 0.553 MB, non-monotonic tails). Spec bumped v1.0 → v1.1.</td><td>Owner ruling, 2026-12-11, verbatim: "Ratify as D23" (clarify form, option chosen; boss-relayed on this card). Evidence presented: blank-page floor p99 16.9 / 17.0–17.4 ms across three runs, always above the 16.7 budget; game stress p99 17.3–17.6 with zero dropped frames.</td><td>§2.3 P8 verify line, §3.1 G10 row, §3.3 (headless-floor bullet), §4.1 perf row, §5.1 heading, version strings; README status</td><td>g10_perf.mjs header documents the methodology; no tolerance moved (git diff e97cc6f..fdebfeb -- tools/gates/g10_perf.mjs SPEC.html = empty); two consecutive GREEN 600 s perf runs on fdebfeb, flat-tail acceptance of CR t_eb4d96b3 verified by boss from the raw logs.</td></tr>
 <tr><td><strong>D24</strong></td><td>Owner playtest feedback (2026-12-11, mid-acceptance, verbatim): "Minor thing to fix : player should jump higher, currently climbing is hard." Ruled: JUMP_VELOCITY_MPS 5.0 → 7.0 m/s. Apex = v₀²/2g = 2.5 m (was 1.276 m). The 1 m auto-step's all-or-nothing forward probe fails at corners/sprint; when it fails, the old apex left only 0.28 m of margin over a 1 m voxel step — the reported difficulty. New apex: 1.5 m margin over 1 m steps, 0.5 m over 2 m structures; air time 1.02 s → 1.43 s. Boss ruling (same day, consequence of the owner's height): G4's containment invariant refined from centre-tile to foot support — grounded → a land column (surfaceY &gt; 0) under the foot AABB; the body centre may overhang void (cliff-lip perch: a legal landing the movement core's dry-land rescue exclusion, movement.js:196, already recognises). Grounded over zero land support (water-walking) remains a hard FAIL; §3.1 "the player never leaves the island" is unchanged — the foot-support test is strictly more precise about it. Evidence: v₀=5.0 baseline GREEN vs v₀=7.0 RED deterministically on seeds 1337/424242, isolated to the constant alone; the taller 2.5 m apex reaches cliff-lip perches the centre-tile proxy misjudges. G4's 5 m no-tunnel wall premise holds (2.5 &lt; 5); G4 recomputes the apex from constants.js. Spec bumped v1.1 → v1.2.</td><td>Owner feedback, 2026-12-11, verbatim above; boss containment ruling on the worker's baseline-vs-amended gate evidence (both seeds, frame-exact).</td><td>§4.1 movement row, constants.js (same commit, §2.4), §3.1 P2 verify + §3.3 G4 row, §5.1 (this row), version strings; README status</td><td>G4 green — apex recomputed 2.5 m ±5 %/±1 tick; §4.1 row == constants.js; containment [7] passes the foot-support invariant on both seeds (0 violations, published); full suite 11/11 green at the commit; G4's published apex measurement is the evidence.</td></tr>
+<tr><td><strong>D25</strong></td><td>Owner playtest feedback (2026-12-11, verbatim): "it also lacks a help menu using H." Ruling via clarify, verbatim: "Help on F1, H stays hammer — classic help key; §1.2 gains a row; nothing else changes." New binding F1 (physical code, D17 map preserved; H remains hammer): toggles a help overlay listing every §1.2 control. Boss implementation ruling under the owner's direction: the simulation freezes while the overlay is open, through the existing menu-freeze path; F1 or Esc closes it; Esc precedence: help open → close help, else pause menu; F1 default browser action suppressed. Spec bumped v1.2 → v1.3.</td><td>Owner feedback + ruling, 2026-12-11, verbatim above (clarify form).</td><td>§1.2 (new row), keys.js KEY_BINDINGS + state, main.js overlay + wiring, gate extension (this row's verify), version strings; README status</td><td>G5 extended: F1 → toggleHelp in the physical-code map; headless toggle drives help on → sim frozen → off → ticks resume; zero console errors with the overlay open; full suite 11/11 green at the commit.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1062,7 +1064,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.2 · owner-approved 2026-12-10 · owner rulings D1–D24
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.3 · owner-approved 2026-12-10 · owner rulings D1–D25
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>

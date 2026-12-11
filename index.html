@@ -162,6 +162,16 @@
   #homemsg { min-height: 16px; margin-top: 8px; color: #ffb347; font-size: 12px; }
   #runover { width: 320px; text-align: center; }
   #runoverscore { color: #ffe08a; margin: 8px 0 2px; }
+  /* §1.2 (D25) help overlay — F1. Same panel language as the pause menu;
+     lists every control binding (authored from the §1.2 table). */
+  #help { width: 480px; max-height: 76vh; overflow-y: auto; }
+  #help .helprow {
+    display: grid; grid-template-columns: 110px 1fr; gap: 2px 12px;
+    border-top: 1px solid rgba(232, 242, 232, .12); padding: 5px 2px;
+    align-items: baseline;
+  }
+  #help .helpkey { color: #ffd27a; font-weight: 700; white-space: nowrap; }
+  #help .helpact { color: #cfe0d4; }
 </style>
 <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -213,6 +223,28 @@
     <button id="runoverhome">Homestead</button>
     <button id="runovernew">New run</button>
   </div>
+</div>
+<!-- D25 (§1.2): help overlay — F1. Every control binding, authored from the
+     §1.2 table; the sim freezes behind it through the pause-menu path. -->
+<div id="help" class="overlay" hidden>
+  <h1>Controls</h1>
+  <div class="sub">every binding — F1 or Esc closes (the world is frozen while this is open)</div>
+  <div class="helprow"><span class="helpkey">W A S D</span><span class="helpact">move (FPS) / pan camera (TD view)</span></div>
+  <div class="helprow"><span class="helpkey">Mouse</span><span class="helpact">look (FPS) / drag-pan + aim cursor (TD)</span></div>
+  <div class="helprow"><span class="helpkey">Shift</span><span class="helpact">sprint (FPS)</span></div>
+  <div class="helprow"><span class="helpkey">Space</span><span class="helpact">jump (FPS)</span></div>
+  <div class="helprow"><span class="helpkey">Tab</span><span class="helpact">switch FPS ↔ TD view (0.4 s interpolated transition, §1.10)</span></div>
+  <div class="helprow"><span class="helpkey">P</span><span class="helpact">time stop — freezes the simulation, camera/UI/build stay live (§1.10)</span></div>
+  <div class="helprow"><span class="helpkey">Enter</span><span class="helpact">ring the wave from anywhere (starts the 60 s dusk, D12)</span></div>
+  <div class="helprow"><span class="helpkey">1 – 7</span><span class="helpact">arm tower ghost for palette slots 1–7 (§1.5)</span></div>
+  <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>
+  <div class="helprow"><span class="helpkey">R</span><span class="helpact">reload</span></div>
+  <div class="helprow"><span class="helpkey">Q / wheel</span><span class="helpact">cycle owned weapons</span></div>
+  <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage shop, bell, mineable rock, pickup collect is automatic on touch</span></div>
+  <div class="helprow"><span class="helpkey">Left click</span><span class="helpact">place tower / confirm upgrade / fire weapon (FPS)</span></div>
+  <div class="helprow"><span class="helpkey">Right click</span><span class="helpact">cancel ghost / cancel hammer</span></div>
+  <div class="helprow"><span class="helpkey">Esc</span><span class="helpact">pause menu (resume, homestead/meta screen, quit run)</span></div>
+  <div class="helprow"><span class="helpkey">F1</span><span class="helpact">help overlay — toggle; lists every control binding; simulation frozen while open, F1 or Esc closes (D25)</span></div>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

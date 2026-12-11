@@ -20,6 +20,12 @@
 //       stop window while the frame loop keeps running — pan + a full Tab
 //       flight complete inside the window (the camera stays live); step()
 //       returns 0 all window; ticks resume on unpause
+//   [7] D25 help overlay (§1.2 F1 row): F1 → toggleHelp on the one
+//       physical-code map (D17; H stays hammer per the D25 ruling) + the
+//       menu-freeze path it rides holds — help open → the loop's rule gives
+//       the sim 0 dt (ticks invariant, render + camera live) in BOTH views;
+//       F1 or Esc closes → ticks resume. The wiring is pinned to main.js /
+//       index.html by source-text drift alarms, G5 [1] style.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G4: numbered checks,
 // loud failure, no silent passes.
@@ -491,11 +497,170 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [7] D25 help overlay (§1.2 F1 row): the physical-code map carries
+//     F1 → toggleHelp (D17 — one map, never a second; H stays hammer per
+//     the D25 ruling), and the menu-freeze path it rides holds: help open →
+//     the loop's rule (main.js: simDt = uiMode === 'game' ? clock.step(dt)
+//     : 0) gives the sim 0 dt — ticks invariant — while the view core keeps
+//     rendering; F1 or Esc closes → ticks resume. Both views (TD + FPS).
+//     The window drives the REAL keys.js map + the REAL sim clock + the REAL
+//     view manager; the wiring drift alarms (7b) pin the mirror below to
+//     main.js/index.html, G5 [1] style — if the real code drifts from the
+//     rule the window proves, the alarm fires first.
+// ---------------------------------------------------------------------------
+{
+  // 7a. Physical-code map (D17): F1 → toggleHelp; the D25 ruling leaves H
+  //     alone — hammer stays hammer (drift alarm on the untouched row).
+  if (KEY_BINDINGS.F1 !== 'toggleHelp') {
+    fail(`KEY_BINDINGS.F1 = ${KEY_BINDINGS.F1} ≠ 'toggleHelp' (§1.2 D25)`);
+  } else if (KEY_BINDINGS.KeyH !== 'hammer') {
+    fail(`KEY_BINDINGS.KeyH = ${KEY_BINDINGS.KeyH} ≠ 'hammer' — D25 ruling: H stays hammer`);
+  } else {
+    ok('§1.2 (D25): F1 → toggleHelp in the one physical-code map (D17); KeyH still → hammer (H stays hammer)');
+  }
+  const st7 = createKeyState();
+  if (st7.toggleHelp !== false) {
+    fail('createKeyState().toggleHelp is not false');
+  } else if (applyKeyCode(st7, 'F1', true) !== true || st7.toggleHelp !== true) {
+    fail('applyKeyCode(F1) did not set toggleHelp');
+  } else if (applyKeyCode(st7, 'F1', false) !== true || st7.toggleHelp !== false) {
+    fail('applyKeyCode(F1, up) did not clear toggleHelp');
+  } else {
+    ok('key state machine carries toggleHelp (held-state; the edge fires in main.js)');
+  }
+
+  // 7b. Wiring drift alarms — source text, no browser (G5 [1] style).
+  const mainSrc = readFileSync(join(ROOT, 'src/main.js'), 'utf8');
+  const htmlSrc = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  const freezeRule = "const simDt = uiMode === 'game' ? simClock.step(dt) : 0;";
+  if (!mainSrc.includes(freezeRule)) {
+    fail('main.js loop lost the menu-freeze rule (simDt = uiMode === \'game\' ? simClock.step(dt) : 0) — the help overlay rides it');
+  } else if (!/if \(action === 'toggleHelp'\)[\s\S]{0,400}?e\.preventDefault\(\);/.test(mainSrc)) {
+    fail('main.js keydown lost the toggleHelp branch with preventDefault — the browser\'s own F1 help must stay suppressed');
+  } else if (!/if \(action === 'pause'\)[\s\S]{0,700}?if \(uiMode === 'help'\) toggleHelp\(false\);\s*\n\s*else if \(uiMode === 'homestead'\)/.test(mainSrc)) {
+    fail('main.js Esc precedence broken: help open must close help BEFORE the homestead/pause branches');
+  } else if (!/if \(uiMode === 'help'\) toggleHelp\(false\);\s*\n\s*else if \(uiMode === 'game'\) toggleHelp\(true\);/.test(mainSrc)) {
+    fail('main.js F1 branch lost its toggle (help open → close, game → open)');
+  } else if (!htmlSrc.includes('id="help"')) {
+    fail('index.html has no #help overlay element (the pause menu\'s home)');
+  } else {
+    ok('D25 wiring pinned in source: menu-freeze rule + F1 branch (preventDefault) + Esc precedence (help first) + #help overlay');
+  }
+
+  // 7c. Behaviour window, BOTH views: the real map drives the edges, the
+  //     real clock counts ticks, the real view manager keeps the camera
+  //     live. The mirror below copies main.js verbatim — 7b ties it there.
+  const clock = createSimClock();
+  const m = newManager(); // boots in TD, zoom 75
+  // The browser drives the FPS pose from the player every frame (main.js:
+  // setFpsPose(eye)); headless the fixture pose is the honest equivalent —
+  // without it a TD→FPS flight holds at t=0.999 and never lands (manager's
+  // phantom-pose guard), exactly the bug checks [4]/[5] fixture around.
+  m.setFpsPose(FIXTURE_FPS_POS, FIXTURE_FPS_QUAT);
+  let uiMode = 'game'; // main.js overlay state machine ('game' | 'pause' | 'help' | …)
+  const keydown = (code) => {
+    const action = KEY_BINDINGS[code]; // the real map owns the edge
+    if (action === 'pause') {
+      if (uiMode === 'help') uiMode = 'game'; // Esc precedence (D25): help first
+      else if (uiMode === 'game') uiMode = 'pause';
+    } else if (action === 'toggleHelp') {
+      if (uiMode === 'help') uiMode = 'game'; // F1 toggles off
+      else if (uiMode === 'game') uiMode = 'help'; // F1 toggles on
+    }
+  };
+  const frame = () => (uiMode === 'game' ? clock.step(DT) : 0); // loop rule, verbatim
+
+  // One freeze window: help is open (uiMode 'help'), so frame() must return
+  // 0 every frame — ticks invariant — while the render loop keeps running
+  // and the camera stays live (pan + a full Tab flight inside the window,
+  // exactly the teeth [6] plays for time stop).
+  const freezeWindow = (label, frames, reverse, panDir) => {
+    const ticksAt = clock.tick;
+    let renderFrames = 0;
+    let stepLeaks = 0;
+    let poseMoved = 0;
+    let flightLanded = false;
+    let prev = m.getPose();
+    m.toggleView(); // a flight INSIDE the freeze window — render must not stop
+    for (let i = 0; i < frames; i++) {
+      renderFrames++;
+      if (frame() !== 0) stepLeaks++;
+      if (reverse && i === 30) m.toggleView(); // reversed home → pan resumes
+      if (m.mode === 'td') m.pan(panDir, 0, DT); // pan freely while the sim is frozen
+      m.update(DT); // real time — the camera does not care about the freeze
+      const pose = m.getPose();
+      if (dist3(pose.pos, prev.pos) > 1e-9) poseMoved++;
+      prev = pose;
+      if (m.mode !== 'transition') flightLanded = true;
+    }
+    if (clock.tick !== ticksAt) {
+      fail(`${label}: time leak — tick moved ${ticksAt} → ${clock.tick} across the freeze window`);
+    } else if (stepLeaks > 0) {
+      fail(`${label}: frame() returned a nonzero dt on ${stepLeaks} frozen frames`);
+    } else if (renderFrames !== frames) {
+      fail(`${label}: render loop ran ${renderFrames}/${frames} frames — it must not stop with the sim`);
+    } else if (!flightLanded) {
+      fail(`${label}: the Tab flight never completed while help was open — render froze with the sim`);
+    } else if (poseMoved < frames - 30) {
+      fail(`${label}: the camera barely moved (${poseMoved}/${frames} frames) — render is not live`);
+    } else {
+      ok(`${label}: ${frames} frames — tick invariant at ${ticksAt}, step() returned 0 every frame, render + camera live (flight landed inside the window)`);
+    }
+  };
+
+  // Baseline: the clock runs — 1 s = 60 ticks.
+  for (let i = 0; i < 60; i++) frame();
+  if (clock.tick !== 60) {
+    fail(`baseline: tick=${clock.tick} ≠ 60 after 60 running frames — window semantics broken`);
+  }
+
+  // Window 1 (TD view): F1 opens → 300 frozen frames (flight + pan inside)
+  // → F1 closes (toggle-off path) → ticks resume.
+  keydown('F1');
+  if (uiMode !== 'help') fail('F1 keydown did not open help (uiMode ≠ help)');
+  freezeWindow('help open — TD view', 300, true, 1);
+  keydown('F1');
+  if (uiMode !== 'game') fail('F1 keydown did not close help (toggle-off path)');
+  for (let i = 0; i < 60; i++) frame();
+  if (clock.tick !== 120) {
+    fail(`ticks did not resume after F1 close: ${clock.tick} (want 120)`);
+  } else {
+    ok('F1 toggle-off: ticks resume from the frozen value (the wave resumes mid-swing)');
+  }
+
+  // Window 2 (FPS view): window 1's reversed flight landed the rig back in
+  // TD, so fly it to FPS first — a real flight on real dt (the browser's
+  // player drives this pose every frame; the fixture is the headless
+  // equivalent). Then: F1 opens → 300 frozen frames (internal flight
+  // FPS→TD + pan) → Esc closes (precedence path: help closes, the pause
+  // menu must NOT take the screen) → ticks resume. Window 1 panned the rig
+  // toward the −Z bounds, so window 2 pans the other way — headroom to the
+  // far bounds, the camera never sits on a clamp.
+  m.toggleView();
+  let guard = 0;
+  while (m.mode === 'transition' && guard++ < 120) m.update(DT);
+  if (m.mode !== 'fps') fail(`window 2 must open in FPS view (mode=${m.mode})`);
+  keydown('F1');
+  if (uiMode !== 'help') fail('F1 keydown did not open help in FPS view');
+  freezeWindow('help open — FPS view', 300, false, -1);
+  keydown('Escape');
+  if (uiMode !== 'game') {
+    fail(`Esc did not close help back to the game (uiMode=${uiMode}) — precedence broken?`);
+  }
+  for (let i = 0; i < 60; i++) frame();
+  if (clock.tick !== 180) {
+    fail(`ticks did not resume after Esc close: ${clock.tick} (want 180)`);
+  } else {
+    ok('Esc close (precedence: help first, pause menu untouched): ticks resume — both views proven');
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, §1.10 constants match the doc.',
 );
 process.exit(0);

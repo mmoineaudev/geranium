@@ -159,8 +159,9 @@ let shopOpen = false;
 // The meta state is the ONLY persisted thing (§4.11: run state is ephemeral).
 // It loads once at boot — corrupt storage falls back to defaults + warn, the
 // game never crashes on it (G9 [9g]). uiMode is the overlay state machine:
-// 'game' | 'pause' | 'homestead' | 'runover' — anything but 'game' freezes
-// the sim clock and swallows game input (the pause menu, §1.2 Esc row).
+// 'game' | 'pause' | 'help' | 'homestead' | 'runover' — anything but 'game'
+// freezes the sim clock and swallows game input (the pause menu, §1.2 Esc
+// row; the D25 help overlay rides the same freeze path).
 let metaState = null;
 try {
   metaState = loadMeta(typeof localStorage !== 'undefined' ? localStorage : null);
@@ -1208,6 +1209,7 @@ const runoverTitleEl = document.getElementById('runovertitle');
 const runoverScoreEl = document.getElementById('runoverscore');
 const runoverHomeEl = document.getElementById('runoverhome');
 const runoverNewEl = document.getElementById('runovernew');
+const helpEl = document.getElementById('help'); // §1.2 (D25): F1 help overlay
 
 /**
  * Esc (§1.2): the pause menu — resume, homestead, quit run. Opening it takes
@@ -1220,6 +1222,31 @@ function togglePause(force) {
   if (!want && uiMode !== 'pause') return;
   uiMode = want ? 'pause' : 'game';
   if (pauseEl) pauseEl.hidden = !want;
+  if (want) {
+    fireHeld = false;
+    setScope(false);
+    toggleShop(false);
+    if (document.pointerLockElement && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
+  }
+}
+
+/**
+ * F1 (§1.2, D25): the help overlay — lists every control binding. It rides
+ * the SAME menu-freeze path as the pause menu: the loop gives the sim 0 dt
+ * while any overlay owns the screen (uiMode !== 'game'), render stays live —
+ * reading the controls mid-wave must not get you killed. F1 or Esc closes
+ * it; Esc precedence: help open → Esc closes help first, else the pause
+ * menu. Same open-side hygiene as the pause menu (held trigger, scope and
+ * shop dropped; pointer lock released so Esc reaches the page).
+ */
+function toggleHelp(force) {
+  const want = force != null ? force : uiMode === 'game';
+  if (want && uiMode !== 'game') return; // an overlay already owns the screen
+  if (!want && uiMode !== 'help') return;
+  uiMode = want ? 'help' : 'game';
+  if (helpEl) helpEl.hidden = !want;
   if (want) {
     fireHeld = false;
     setScope(false);
@@ -1354,15 +1381,28 @@ window.addEventListener('keydown', (e) => {
   }
   if (action === 'pause') {
     // §1.2 Esc: the pause menu — resume, homestead, quit run. Esc also backs
-    // out of the homestead; the run-over screen owns its own choice.
+    // out of the homestead; the run-over screen owns its own choice. Esc
+    // precedence (D25): help open → Esc closes help first.
     e.preventDefault();
-    if (uiMode === 'homestead') closeHomestead();
+    if (uiMode === 'help') toggleHelp(false);
+    else if (uiMode === 'homestead') closeHomestead();
     else if (uiMode === 'pause') togglePause(false);
     else if (uiMode === 'game') togglePause(true);
     return;
   }
-  // P8: an overlay owns the screen — pause, homestead and run-over swallow
-  // every game key (the world is frozen behind them; §1.2 Esc row).
+  if (action === 'toggleHelp') {
+    // §1.2 (D25): F1 toggles the help overlay — in BOTH views, from gameplay
+    // or from the open overlay (the browser's own F1 help is suppressed by
+    // the preventDefault above + the controller's bound-code guard). While
+    // another overlay owns the screen F1 is inert — same guard as the pause.
+    e.preventDefault();
+    if (uiMode === 'help') toggleHelp(false);
+    else if (uiMode === 'game') toggleHelp(true);
+    return;
+  }
+  // P8 + D25: an overlay owns the screen — pause, help, homestead and
+  // run-over swallow every game key (the world is frozen behind them;
+  // §1.2 Esc row). F1/Esc were handled above, before this gate.
   if (uiMode !== 'game') return;
   if (action === 'toggleView') {
     e.preventDefault();
@@ -1810,8 +1850,8 @@ renderer.setAnimationLoop((nowMs) => {
   frames++;
 
   // The simulation clock: 0 while time is stopped (§1.10) OR while an
-  // overlay owns the screen (P8 pause/homestead/run-over — the world freezes
-  // behind it). Camera, UI and build stay on real dt (§1.10).
+  // overlay owns the screen (P8 pause/homestead/run-over + D25 help — the
+  // world freezes behind it). Camera, UI and build stay on real dt (§1.10).
   const simDt = uiMode === 'game' ? simClock.step(dt) : 0;
 
   // TD pan from the held WASD keys (§1.2: WASD pans in TD view).

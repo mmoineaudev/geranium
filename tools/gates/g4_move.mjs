@@ -17,8 +17,8 @@
 //   [7] island-bounds containment over 10 000 simulated frames × 2 seeds
 //   [8] keybinding smoke (D17): the §1.2 bound subset (P3: FPS movement +
 //       Tab view toggle + KeyP time stop; P4: Digit1–7 palette + KeyH
-//       hammer; P7: KeyR reload + KeyQ weapon cycle + KeyF interact) via
-//       physical codes only
+//       hammer; P7: KeyR reload + KeyQ weapon cycle + KeyF interact;
+//       D25: F1 help overlay) via physical codes only
 //   [9] module contract: movement.js/keys.js stay three-free; controller.js
 //       wires through them (no second key map, no second movement law)
 //
@@ -634,6 +634,7 @@ const island = decodeIslandData(
     KeyQ: 'cycleWeapon', // P7 (§1.2): Q / wheel cycle owned weapons
     KeyF: 'interact', // P7 (§1.2): F interact — cottage shop / mine rock (§4.7)
     Escape: 'pause', // P8 (§1.2): pause menu — resume, homestead, quit run
+    F1: 'toggleHelp', // D25 (§1.2): help overlay — toggle; sim frozen while open
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
@@ -646,7 +647,7 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F + Escape (22 codes → 21 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F + Escape + F1 (23 codes → 22 actions)`);
   }
 
   // AZERTY safety (D17): the MOVEMENT cluster must be bound by physical

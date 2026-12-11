@@ -38,6 +38,7 @@ export const KEY_BINDINGS = Object.freeze({
   KeyQ: 'cycleWeapon', // §1.2 (P7): Q / wheel cycle owned weapons (P7)
   KeyF: 'interact', // §1.2 (P7): F interact — cottage shop / mine rock (P7, §4.7)
   Escape: 'pause', // §1.2 (P8): pause menu — resume, homestead, quit run
+  F1: 'toggleHelp', // §1.2 (D25): help overlay — toggle; sim frozen while open
 });
 
 /** Fresh input state; all actions false. */
@@ -64,6 +65,7 @@ export function createKeyState() {
     cycleWeapon: false,
     interact: false,
     pause: false,
+    toggleHelp: false,
   };
 }
 
