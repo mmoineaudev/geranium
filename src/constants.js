@@ -267,6 +267,82 @@ export const BUFF_PICKUP_MAX = 5;
 export const BEACON_DAWN_INCOME = 8; // §1.6/§1.11: +8 coins at every dawn
 
 // --------------------------------------------------------------------------
+// Tower kit (§4.3 catalog, §1.5/§1.6 palette — added at P4; G6 diffs the
+// table cell-by-cell against §4.3, doc↔code drift alarm, G1/G5 style)
+//
+// D13: NO tower cap exists — the economy is the only limit. No cap field may
+// ever be exported here or enforced in src/build/; G6 scans for one.
+// --------------------------------------------------------------------------
+
+/** Palette slots 1–7 = §1.6 play order = keys 1–7 (§1.2). */
+export const TOWER_ORDER = Object.freeze([
+  'frost_spire',
+  'bolt_turret',
+  'mortar',
+  'arc_coil',
+  'barricade',
+  'amber_beacon',
+  'ember_vent',
+]);
+
+/**
+ * §4.3 tower catalog: per-level costs and HP.
+ * costs[0] = placement (L1); costs[1]/costs[2] = the incremental hammer cost
+ * of upgrading L1→L2 / L2→L3 (§4.3: ≈1.7× base at L2, ≈2.8× base at L3).
+ * road: true = one of the D8 pair placeable on road tiles (exactly these
+ * two — meta.roadPlaceable, G3/G6-checked). hp per level (D14: all towers
+ * have HP; rebuild = TOWER_REBUILD_FRACTION × base cost, lands with P8).
+ */
+export const TOWERS = Object.freeze({
+  frost_spire: Object.freeze({
+    slot: 1, name: 'Frost Spire', road: false,
+    costs: Object.freeze([60, 100, 170]),
+    hp: Object.freeze([150, 250, 400]),
+  }),
+  bolt_turret: Object.freeze({
+    slot: 2, name: 'Bolt Turret', road: false,
+    costs: Object.freeze([120, 200, 340]),
+    hp: Object.freeze([150, 250, 400]),
+  }),
+  mortar: Object.freeze({
+    slot: 3, name: 'Mortar', road: false,
+    costs: Object.freeze([160, 260, 440]),
+    hp: Object.freeze([150, 250, 400]),
+  }),
+  arc_coil: Object.freeze({
+    slot: 4, name: 'Arc Coil', road: false,
+    costs: Object.freeze([100, 170, 290]),
+    hp: Object.freeze([110, 165, 240]),
+  }),
+  barricade: Object.freeze({
+    slot: 5, name: 'Barricade', road: true,
+    costs: Object.freeze([25, 40, 65]),
+    hp: Object.freeze([200, 350, 550]),
+  }),
+  amber_beacon: Object.freeze({
+    slot: 6, name: 'Amber Beacon', road: false,
+    costs: Object.freeze([90, 150, 250]),
+    hp: Object.freeze([150, 250, 400]),
+  }),
+  ember_vent: Object.freeze({
+    slot: 7, name: 'Ember Vent', road: true,
+    costs: Object.freeze([70, 120, 200]),
+    hp: Object.freeze([80, 120, 180]),
+  }),
+});
+
+export const HAMMER_MAX_LEVEL = 3; // §1.5: hammer upgrades L1→L2→L3
+export const BUILD_SNAP_M = 1; // §1.5: ghost snaps to the 1 m grid
+/**
+ * Build slope law — the committed slopeLaw "maxdh<=1" (island.json meta),
+ * the integer-column discretization of §4.8 "slope ≤ 30°": a 1 m step is the
+ * maximum climb, a 2 m+ face between adjacent columns is a cliff (same law
+ * tools/gen-island.mjs baked into the buildable mask; the builder re-checks
+ * it from the height field so the ghost never trusts a single array).
+ */
+export const BUILD_SLOPE_MAX_STEP = 1;
+
+// --------------------------------------------------------------------------
 // Perf budgets (§4.1, §3.3 — G10)
 // --------------------------------------------------------------------------
 

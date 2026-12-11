@@ -6,10 +6,11 @@
 // so the WASD cluster means the same physical keys on every layout (D17).
 //
 // P2 binds the FPS movement subset; P3 adds the §1.2 view bindings
-// (Tab → toggleView, KeyP → toggleTimeStop).
-// 1–7/H/R/Q/F land with P4+ phases — one physical-code map, never a second.
+// (Tab → toggleView, KeyP → toggleTimeStop); P4 adds the §1.2 build
+// bindings (Digit1–7 → arm1–arm7 palette slots, KeyH → hammer).
+// R/Q/F/Esc land with P5+ phases — one physical-code map, never a second.
 
-/** event.code → action, for every binding that exists so far (P3). */
+/** event.code → action, for every binding that exists so far (P4). */
 export const KEY_BINDINGS = Object.freeze({
   KeyW: 'forward',
   KeyA: 'left',
@@ -20,6 +21,14 @@ export const KEY_BINDINGS = Object.freeze({
   Space: 'jump',
   Tab: 'toggleView', // §1.2: switch FPS ↔ TD view (0.4 s flight, §1.10)
   KeyP: 'toggleTimeStop', // §1.2: time stop — sim frozen, camera/UI/build live (§1.10)
+  Digit1: 'arm1', // §1.2: arm tower ghost for palette slots 1–7 (§1.5)
+  Digit2: 'arm2',
+  Digit3: 'arm3',
+  Digit4: 'arm4',
+  Digit5: 'arm5',
+  Digit6: 'arm6',
+  Digit7: 'arm7',
+  KeyH: 'hammer', // §1.2: hammer mode — aim at a placed tower to upgrade (§1.5)
 });
 
 /** Fresh input state; all actions false. */
@@ -33,6 +42,14 @@ export function createKeyState() {
     jump: false,
     toggleView: false,
     toggleTimeStop: false,
+    arm1: false,
+    arm2: false,
+    arm3: false,
+    arm4: false,
+    arm5: false,
+    arm6: false,
+    arm7: false,
+    hammer: false,
   };
 }
 
