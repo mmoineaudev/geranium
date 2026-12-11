@@ -6,7 +6,7 @@
 // so the WASD cluster means the same physical keys on every layout (D17).
 //
 // P2 binds the FPS movement subset; P3 adds the §1.2 view bindings
-// (Tab → toggleView; KeyP → time stop lands with the time-stop step).
+// (Tab → toggleView, KeyP → toggleTimeStop).
 // 1–7/H/R/Q/F land with P4+ phases — one physical-code map, never a second.
 
 /** event.code → action, for every binding that exists so far (P3). */
@@ -19,6 +19,7 @@ export const KEY_BINDINGS = Object.freeze({
   ShiftRight: 'sprint',
   Space: 'jump',
   Tab: 'toggleView', // §1.2: switch FPS ↔ TD view (0.4 s flight, §1.10)
+  KeyP: 'toggleTimeStop', // §1.2: time stop — sim frozen, camera/UI/build live (§1.10)
 });
 
 /** Fresh input state; all actions false. */
@@ -31,6 +32,7 @@ export function createKeyState() {
     sprint: false,
     jump: false,
     toggleView: false,
+    toggleTimeStop: false,
   };
 }
 

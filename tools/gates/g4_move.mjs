@@ -16,7 +16,7 @@
 //       half MUST tunnel — a toothless check fails the gate
 //   [7] island-bounds containment over 10 000 simulated frames × 2 seeds
 //   [8] keybinding smoke (D17): the §1.2 bound subset (P3: FPS movement +
-//       Tab view toggle) via physical codes only
+//       Tab view toggle + KeyP time stop) via physical codes only
 //   [9] module contract: movement.js/keys.js stay three-free; controller.js
 //       wires through them (no second key map, no second movement law)
 //
@@ -582,6 +582,7 @@ const island = decodeIslandData(
     ShiftRight: 'sprint',
     Space: 'jump',
     Tab: 'toggleView', // P3 (§1.2): switch FPS ↔ TD view
+    KeyP: 'toggleTimeStop', // P3 (§1.2): time stop (§1.10)
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
@@ -594,7 +595,7 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab (8 codes → 7 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP (9 codes → 8 actions)`);
   }
 
   // AZERTY safety (D17): the WASD cluster must be bound by physical position

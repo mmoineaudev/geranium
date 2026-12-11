@@ -6,9 +6,10 @@
 // three-free core in view/manager.js, which is the exact code that runs).
 //
 // Controls (§1.2): TD — WASD/drag pan, wheel zoom clamped 30–120 m;
-// FPS — pointer-lock mouse look (the lock rides the Tab keydown gesture).
-// The P1 overview boot camera and the P2 click-to-activate seam are replaced
-// by the view manager. Time stop (P) lands with the P3 time-stop step.
+// FPS — pointer-lock mouse look (the lock rides the Tab keydown gesture);
+// P — time stop (§1.10): the sim clock (view/sim-clock.js) freezes while
+// camera, UI and the builder stay live. The P1 overview boot camera and the
+// P2 click-to-activate seam are replaced by the view manager.
 //
 // Budgets honoured (§3.3): DPR ≤ 1.5, Δt ≤ 0.1 s, ≤ 260 draws.
 
@@ -22,6 +23,7 @@ import {
   tdMetersPerPixel,
   TD_ZOOM_MAX_M,
 } from './view/manager.js';
+import { createSimClock } from './view/sim-clock.js';
 import { KEY_BINDINGS } from './player/keys.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -56,6 +58,12 @@ const viewManager = createViewManager({
   bounds: { minX: 0, maxX: ISLAND_GRID, minZ: 0, maxZ: ISLAND_GRID },
   start: { x: ISLAND_GRID / 2, z: ISLAND_GRID / 2, zoom: TD_ZOOM_MAX_M },
 });
+
+// Simulation clock (§1.10 time stop): the render loop always runs, the
+// simulation runs on this clock. P freezes it — the world systems that
+// consume step() land with P5+; camera/UI/build stay on real dt.
+const simClock = createSimClock();
+const timeStopChip = document.getElementById('timestop');
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5f3a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff2d9, 1.6);
@@ -138,6 +146,7 @@ window.addEventListener('resize', () => {
 // controller's own listener preventDefaults the bound code so focus never
 // steals it; pointer lock wants a user gesture, so the request rides this
 // keydown when the flight heads to FPS (mouse look live mid-flight, §1.10).
+// P: time stop (§1.10) — the sim clock freezes, camera/UI/build stay live.
 window.addEventListener('keydown', (e) => {
   const action = KEY_BINDINGS[e.code];
   if (action === undefined) return;
@@ -154,6 +163,10 @@ window.addEventListener('keydown', (e) => {
     } else {
       player.setEnabled(false);
     }
+  } else if (action === 'toggleTimeStop') {
+    e.preventDefault();
+    simClock.toggle();
+    if (timeStopChip) timeStopChip.hidden = !simClock.stopped;
   }
 });
 
@@ -205,7 +218,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P3-views',
+  phase: 'P3',
   get ready() {
     return readyFlag;
   },
@@ -233,6 +246,15 @@ window.GERANIUM = {
   get renderFrames() {
     return frames;
   },
+  get simTick() {
+    return simClock.tick;
+  },
+  get simTime() {
+    return simClock.simTime;
+  },
+  get timeStopped() {
+    return simClock.stopped;
+  },
 };
 
 // --- main loop ---------------------------------------------------------------
@@ -242,6 +264,12 @@ renderer.setAnimationLoop((nowMs) => {
   const dt = Math.min((nowMs - lastMs) / 1000, FRAME_DELTA_CAP_S);
   lastMs = nowMs;
   frames++;
+
+  // The simulation clock: 0 while time is stopped (§1.10). The world systems
+  // that consume this (enemies, towers, day/night) land with P5+; the camera,
+  // UI and the builder stay on real dt — "pause freezes the world but not
+  // the builder" (§2.3 P3 exit).
+  simClock.step(dt);
 
   // TD pan from the held WASD keys (§1.2: WASD pans in TD view).
   if (viewManager.mode === 'td' && player) {
@@ -277,4 +305,4 @@ renderer.setAnimationLoop((nowMs) => {
   }
 });
 
-console.log(`GERANIUM: boot OK — P3 views (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P3 views + time stop (three r${THREE.REVISION})`);

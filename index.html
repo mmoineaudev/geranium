@@ -13,6 +13,20 @@
     color: #ffb347; font: 600 13px/1.5 system-ui, sans-serif;
     letter-spacing: .12em; text-transform: uppercase; text-align: center;
   }
+  /* §1.9 time-stop indicator: pulsing-border chip, "building live" (§1.10) */
+  #timestop {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    color: #ffd27a; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .14em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid #ffd27a;
+    border-radius: 999px; padding: 8px 16px; pointer-events: none;
+    animation: ts-pulse 1.2s ease-in-out infinite;
+  }
+  #timestop[hidden] { display: none; }
+  @keyframes ts-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 210, 122, .55); }
+    50% { box-shadow: 0 0 0 7px rgba(255, 210, 122, 0); }
+  }
 </style>
 <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -20,6 +34,7 @@
 </head>
 <body>
 <div id="boot">GERANIUM — booting…</div>
+<div id="timestop" hidden>TIME STOPPED — building live</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -16,6 +16,10 @@
 //       really interpolates — the mid-pose sits strictly between the ends in
 //       position AND orientation (a snapping camera fails this); lands exact
 //   [5] Tab flight FPS→TD + mid-flight reversal + the bounds hold at 30 fps
+//   [6] time stop (§1.10): the sim tick counter is invariant across a 5 s
+//       stop window while the frame loop keeps running — pan + a full Tab
+//       flight complete inside the window (the camera stays live); step()
+//       returns 0 all window; ticks resume on unpause
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G4: numbered checks,
 // loud failure, no silent passes.
@@ -34,6 +38,7 @@ import {
   quatRotate,
   tdMetersPerPixel,
 } from '../../src/view/manager.js';
+import { createSimClock } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -69,12 +74,13 @@ function newManager(over = {}) {
 // [1] Contract: three-free core + the §1.10/§1.2 published values.
 // ---------------------------------------------------------------------------
 {
-  const src = readFileSync(join(ROOT, 'src/view/manager.js'), 'utf8');
-  if (/from\s+['"]three|import\s+['"]three/.test(src)) {
-    fail('src/view/manager.js imports three — it must stay Node-importable (G5 runs it in plain Node)');
-  } else {
-    ok('view/manager.js is three-free (plain-Node importable, like movement.js)');
+  for (const rel of ['src/view/manager.js', 'src/view/sim-clock.js']) {
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    if (/from\s+['"]three|import\s+['"]three/.test(src)) {
+      fail(`${rel} imports three — it must stay Node-importable (G5 runs it in plain Node)`);
+    }
   }
+  ok('view/manager.js + view/sim-clock.js are three-free (plain-Node importable, like movement.js)');
 
   // §1.10 published values — the doc and the code cannot drift.
   if (VIEW_TRANSITION_S !== 0.4) {
@@ -88,18 +94,25 @@ function newManager(over = {}) {
     ok('TD wheel zoom clamps 30–120 m (§1.10/§1.2)');
   }
 
-  // §1.2: Tab switches views — physical code only (D17), one map (keys.js).
+  // §1.2: Tab switches views, P toggles time stop — physical codes only
+  // (D17), one map (keys.js).
   if (KEY_BINDINGS.Tab !== 'toggleView') {
     fail(`KEY_BINDINGS.Tab = ${KEY_BINDINGS.Tab} ≠ 'toggleView' (§1.2)`);
+  } else if (KEY_BINDINGS.KeyP !== 'toggleTimeStop') {
+    fail(`KEY_BINDINGS.KeyP = ${KEY_BINDINGS.KeyP} ≠ 'toggleTimeStop' (§1.2)`);
   } else {
-    ok('§1.2: Tab → toggleView bound through the one physical-code map (D17)');
+    ok('§1.2: Tab → toggleView + KeyP → toggleTimeStop bound through the one physical-code map (D17)');
   }
   const st = createKeyState();
-  if (st.toggleView !== false) fail('createKeyState().toggleView is not false');
+  if (st.toggleView !== false || st.toggleTimeStop !== false) {
+    fail('createKeyState() view/time-stop fields are not false');
+  }
   if (applyKeyCode(st, 'Tab', true) !== true || st.toggleView !== true) {
     fail('applyKeyCode(Tab) did not set toggleView');
+  } else if (applyKeyCode(st, 'KeyP', true) !== true || st.toggleTimeStop !== true) {
+    fail('applyKeyCode(KeyP) did not set toggleTimeStop');
   } else {
-    ok('key state machine carries the view toggle (held-state; edges fire in main.js)');
+    ok('key state machine carries the view toggle + time stop (held-state; edges fire in main.js)');
   }
 }
 
@@ -378,11 +391,85 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [6] Time stop (§1.10, §2.3 P3): the sim tick counter is invariant across a
+//     5 s stop window while the frame loop keeps running — the camera stays
+//     live (pan + a full Tab flight complete inside the window). This is the
+//     gate's other teeth: a pause that leaks into the sim, or a render loop
+//     that stops with it, both fail here.
+// ---------------------------------------------------------------------------
+{
+  const clock = createSimClock();
+  const m = newManager();
+  m.setFpsPose(FIXTURE_FPS_POS, FIXTURE_FPS_QUAT);
+
+  // Running: 1 s of sim = 60 ticks at 60 fps.
+  for (let i = 0; i < 60; i++) clock.step(DT);
+  if (clock.tick !== 60 || !near(clock.simTime, 1, 1e-9)) {
+    fail(`running clock: tick=${clock.tick}, simTime=${clock.simTime.toFixed(4)} (want 60 / 1.0)`);
+  } else {
+    ok('sim clock runs: 60 ticks in 1 s (the tick counter is the sim-frame contract P5+ consumes)');
+  }
+
+  // THE window: 5 s stopped (300 frames @ 60 fps) — ticks invariant, render
+  // loop alive, camera live.
+  clock.toggle(); // P — stop
+  if (!clock.stopped) fail('toggle() did not stop the clock');
+  const ticksAtStop = clock.tick;
+  const WINDOW = 300; // 5 s @ 60 fps — the §2.3 P3 verify window
+  let renderFrames = 0;
+  let poseMoved = 0;
+  let stepLeaks = 0;
+  let flightLanded = false;
+  let prevPose = m.getPose();
+  m.toggleView(); // start a TD→FPS flight INSIDE the stop window (§1.10)
+  for (let i = 0; i < WINDOW; i++) {
+    renderFrames++; // the render loop keeps running
+    if (clock.step(DT) !== 0) stepLeaks++; // the sim must never integrate
+    // The camera stays live through the whole window (§1.10):
+    if (i === 30) m.toggleView(); // reversed home → TD
+    if (m.mode === 'td') m.pan(1, 0, DT); // pan freely while stopped
+    m.update(DT); // real time — the flight does not care about the stop
+    const pose = m.getPose();
+    if (dist3(pose.pos, prevPose.pos) > 1e-9) poseMoved++;
+    prevPose = pose;
+    if (m.mode === 'fps') flightLanded = true;
+  }
+  if (!near(WINDOW * DT, 5, 1e-9)) fail('the stop window is not 5 s of render time');
+  if (clock.tick !== ticksAtStop) {
+    fail(`time stop leaked: tick moved ${ticksAtStop} → ${clock.tick} across the 5 s window`);
+  } else if (stepLeaks > 0) {
+    fail(`step() returned a nonzero dt on ${stepLeaks} stopped frames`);
+  } else if (renderFrames !== WINDOW) {
+    fail(`render loop ran ${renderFrames}/${WINDOW} frames — it must not stop with the sim`);
+  } else if (!flightLanded) {
+    fail('the Tab flight never completed during time stop — the camera froze with the sim (§1.10 violation)');
+  } else if (poseMoved < WINDOW - 30) {
+    fail(`the camera barely moved during the stop (${poseMoved}/${WINDOW} frames moving) — render is not live`);
+  } else {
+    ok(
+      `time stop: 300 frames (5 s) — tick invariant at ${ticksAtStop}, step() returned 0 every frame, ` +
+        `render loop ran all ${WINDOW}, camera moved in ${poseMoved} of them ` +
+        `(pan + a full TD→FPS→TD flight pair completed inside the window)`,
+    );
+  }
+
+  // Unpause: ticks resume from the frozen value — the wave resumes mid-swing.
+  clock.toggle();
+  if (clock.stopped) fail('toggle() did not restart the clock');
+  for (let i = 0; i < 60; i++) clock.step(DT);
+  if (clock.tick !== ticksAtStop + 60) {
+    fail(`ticks did not resume after unpause: ${clock.tick} (want ${ticksAtStop + 60})`);
+  } else {
+    ok('unpause: ticks resume from the frozen value (the wave resumes mid-swing, §1.10)');
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, §1.10 constants match the doc.',
 );
 process.exit(0);
