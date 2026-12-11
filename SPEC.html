@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.1</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.2</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.1 · owner-approved<br>2026-12-10 · owner rulings D1–D23 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.2 · owner-approved<br>2026-12-10 · owner rulings D1–D24 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.1 — owner-approved 2026-12-10 (D21) · D23 ratified 2026-12-11</span>
+  <span class="badge b-new">SPEC v1.2 — owner-approved 2026-12-10 (D21) · D23–D24 ratified 2026-12-11</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -500,7 +500,7 @@ camera; corridor proven connected.</div>
 pointer lock, physical key codes only (D17), voxel AABB collision, hard island-bounds containment.<br>
 <span class="verify">Verify:</span> G4 asserts the acceleration/coast laws from §4.1, jump apex =
 v₀²/2g within 1 tick, no tunneling at clamped speed (swept solve; the discrete-stepping negative
-half must FAIL), and the player never leaves the island.<br>
+half must FAIL), the player never leaves the island — containment invariant (D24): grounded → a land column (surfaceY &gt; 0) under the foot AABB; the body centre may overhang void (cliff-lip perch); grounded over zero land support = hard FAIL.<br>
 <span class="commit">Commit: "P2: FPS controller + movement gate (G4)"</span></li>
 </ol>
 <div class="box exit"><strong>P2 exit:</strong> G4 green; the island is roamable on foot at 60 fps.</div>
@@ -650,7 +650,7 @@ commits never edit <code>assets/</code>.</li>
 <tr><td><strong>G1</strong> boot</td><td><code>node tools/gates/g1_boot.mjs</code></td><td>constants.js imports in plain Node, ≥ 40 keys, wave laws recompute §4.2 rows exactly, no three import; page boots with zero console errors</td><td>a contract that drifts from the spec; a page that dies on boot</td><td>P0</td></tr>
 <tr><td><strong>G2</strong> island</td><td><code>node tools/gates/g2_island.mjs</code></td><td>generator output hash-stable across runs; 144 chunks; ≤ 1 draw call per visible chunk; committed island.json matches the hash</td><td>map drift, meshing blowups, draw-call regression</td><td>P1</td></tr>
 <tr><td><strong>G3</strong> path</td><td><code>node tools/gates/g3_path.mjs</code></td><td>gate→cottage BFS connected; path tiles walkable; buildable mask excludes path except Barricade/Ember Vent (D8)</td><td>unreachable cottage; illegal mazing (D8 regression)</td><td>P1</td></tr>
-<tr><td><strong>G4</strong> movement</td><td><code>node tools/gates/g4_move.mjs</code></td><td>accel/coast laws, jump apex = v₀²/2g ±1 tick, swept containment (discrete negative half FAILS), island bounds</td><td>tunneling, float-away players, feel drift</td><td>P2</td></tr>
+<tr><td><strong>G4</strong> movement</td><td><code>node tools/gates/g4_move.mjs</code></td><td>accel/coast laws, jump apex = v₀²/2g ±1 tick, swept containment (discrete negative half FAILS), island bounds — foot-support invariant (D24): grounded → a land column under the foot AABB; centre may overhang void (cliff-lip perch); zero support = hard FAIL</td><td>tunneling, float-away players, feel drift</td><td>P2</td></tr>
 <tr><td><strong>G5</strong> views</td><td><code>node tools/gates/g5_views.mjs</code></td><td>Tab transition 0.4 s ±0.05; zoom clamp 30–120 m; time stop freezes sim ticks while render lives</td><td>broken transition, pause leaking into sim</td><td>P3</td></tr>
 <tr><td><strong>G6</strong> build</td><td><code>node tools/gates/g6_build.mjs</code></td><td>full 7×6 legality matrix; cost conservation on place/upgrade/cancel; placement during time stop; no cap field exists (D13)</td><td>illegal placements, coin leaks, cap resurrection</td><td>P4</td></tr>
 <tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type</td><td>silent balance drift, boss order bugs, one-shot cottage</td><td>P5</td></tr>
@@ -748,7 +748,7 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower kit &amp; build laws</td><td>7 towers — §4.3 costs/HP, palette slots 1–7; hammer L1→L3; snap 1 m; build slope law maxdh ≤ 1 (= §4.8 30° discretized); no tower cap</td><td>added at P4; G6 diffs the §4.3 table, runs the 7×6 legality matrix and the coin ledger; D8/D11/D13</td></tr>
-<tr><td>Movement <span class="tag t-prop">proposed</span></td><td>walk 4.0 m/s · sprint 6.0 m/s · jump v₀ 5.0 m/s · accel 40 m/s² · friction 12 m/s² · gravity 9.8 m/s²</td><td>added at P0 for the FPS controller; gravity added at P2 (the apex law v₀²/2g needs g); G4 asserts the accel/coast laws and jump apex = v₀²/2g; amber provenance, revisable by ruling</td></tr>
+<tr><td>Movement <span class="tag t-prop">proposed</span></td><td>walk 4.0 m/s · sprint 6.0 m/s · jump v₀ 7.0 m/s (D24) · accel 40 m/s² · friction 12 m/s² · gravity 9.8 m/s²</td><td>added at P0 for the FPS controller; gravity added at P2 (the apex law v₀²/2g needs g); G4 asserts the accel/coast laws and jump apex = v₀²/2g; amber provenance, revisable by ruling</td></tr>
 <tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10, D23</td></tr>
 </table>
 
@@ -1000,6 +1000,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D21</strong></td><td>Owner reviewed SPEC v0.1 in full including the §5.4 proposed values and ruled: "Seems good" — proceed; all clusters O1–O11 are adopted as the working baseline; the work is split onto the dedicated kanban board <code>geranium</code> (assignees: boss / blender / gamedev); final state = game implemented and tested. Spec bumped v0.1 → v1.0. Individual clusters remain revisable by future numbered rulings.</td><td>Owner approval, 2026-12-10, verbatim: "Seems good, now i'd like you to split this in a new kanban board dedicated to this projects."</td><td>§4.1–§4.7, §5.4, version strings; §4.10 landmark cap class added (spec maintenance, no behaviour change)</td><td>G1/G7 recompute §4.2 from constants.js; §5.4 marked ruled.</td></tr>
 <tr><td><strong>D22</strong></td><td>Owner directed, 2026-12-10: "there should be no more open points in the spec, please fix on your own." The boss closed every residual open-point phrasing on his own authority: §5.4 retitled from an open-points list to the D21 ruling record; all live "proposed / owner rules / awaiting" wording converted to adopted-per-D21; tag legend, nav and badge updated. Editorial and governance only — no behaviour, constant, gate or map change; the spec version stays v1.0.</td><td>Owner instruction, 2026-12-10, verbatim above.</td><td>intro legend, §1.12, §4.1–§4.8 tags, §5.1 (this row), §5.4, nav</td><td>No live pending wording remains; parse check 0 errors; historical decision-log quotes untouched.</td></tr>
 <tr><td><strong>D23</strong></td><td>Owner ruling on the G10 headless perf methodology (flagged for owner-review at P8, presented at FINAL acceptance with three runs of evidence): the spec-literal "rAF-delta p99 ≤ 16.7 ms" is unmeetable on this box's headless harness — a blank page measures p99 16.8–17.4 ms (the BeginFrame scheduler floor sits above budget), so a literal assertion is red on an empty page. Ratified: G10 self-measures the blank-page floor every run and asserts the collapse signal instead — 0 frames &gt; 33.4 ms, p99 ≤ same-run floor + 1.5 ms, 20.9 ms absolute ceiling, spec-literal number published every run. Measured game overhead −0.1…+0.9 ms vs floor; p50 exactly 16.70 (vsync-locked); 0 dropped frames in every run, including the two post-leak-fix verification soaks (heap band 0.582 / 0.553 MB, non-monotonic tails). Spec bumped v1.0 → v1.1.</td><td>Owner ruling, 2026-12-11, verbatim: "Ratify as D23" (clarify form, option chosen; boss-relayed on this card). Evidence presented: blank-page floor p99 16.9 / 17.0–17.4 ms across three runs, always above the 16.7 budget; game stress p99 17.3–17.6 with zero dropped frames.</td><td>§2.3 P8 verify line, §3.1 G10 row, §3.3 (headless-floor bullet), §4.1 perf row, §5.1 heading, version strings; README status</td><td>g10_perf.mjs header documents the methodology; no tolerance moved (git diff e97cc6f..fdebfeb -- tools/gates/g10_perf.mjs SPEC.html = empty); two consecutive GREEN 600 s perf runs on fdebfeb, flat-tail acceptance of CR t_eb4d96b3 verified by boss from the raw logs.</td></tr>
+<tr><td><strong>D24</strong></td><td>Owner playtest feedback (2026-12-11, mid-acceptance, verbatim): "Minor thing to fix : player should jump higher, currently climbing is hard." Ruled: JUMP_VELOCITY_MPS 5.0 → 7.0 m/s. Apex = v₀²/2g = 2.5 m (was 1.276 m). The 1 m auto-step's all-or-nothing forward probe fails at corners/sprint; when it fails, the old apex left only 0.28 m of margin over a 1 m voxel step — the reported difficulty. New apex: 1.5 m margin over 1 m steps, 0.5 m over 2 m structures; air time 1.02 s → 1.43 s. Boss ruling (same day, consequence of the owner's height): G4's containment invariant refined from centre-tile to foot support — grounded → a land column (surfaceY &gt; 0) under the foot AABB; the body centre may overhang void (cliff-lip perch: a legal landing the movement core's dry-land rescue exclusion, movement.js:196, already recognises). Grounded over zero land support (water-walking) remains a hard FAIL; §3.1 "the player never leaves the island" is unchanged — the foot-support test is strictly more precise about it. Evidence: v₀=5.0 baseline GREEN vs v₀=7.0 RED deterministically on seeds 1337/424242, isolated to the constant alone; the taller 2.5 m apex reaches cliff-lip perches the centre-tile proxy misjudges. G4's 5 m no-tunnel wall premise holds (2.5 &lt; 5); G4 recomputes the apex from constants.js. Spec bumped v1.1 → v1.2.</td><td>Owner feedback, 2026-12-11, verbatim above; boss containment ruling on the worker's baseline-vs-amended gate evidence (both seeds, frame-exact).</td><td>§4.1 movement row, constants.js (same commit, §2.4), §3.1 P2 verify + §3.3 G4 row, §5.1 (this row), version strings; README status</td><td>G4 green — apex recomputed 2.5 m ±5 %/±1 tick; §4.1 row == constants.js; containment [7] passes the foot-support invariant on both seeds (0 violations, published); full suite 11/11 green at the commit; G4's published apex measurement is the evidence.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1061,7 +1062,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.1 · owner-approved 2026-12-10 · owner rulings D1–D23
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.2 · owner-approved 2026-12-10 · owner rulings D1–D24
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>

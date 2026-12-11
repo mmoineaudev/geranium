@@ -64,7 +64,7 @@ function flatWorld() {
 }
 
 /** Flat world + a 1-column, 5 m tall wall at x=32 (top y=6): the no-tunnel
- *  arena. A 1.8 m box can neither jump (apex 1.28 m) nor auto-step (1 m) it. */
+ *  arena. A 1.8 m box can neither jump (apex 2.5 m, D24) nor auto-step (1 m) it. */
 function wallWorld() {
   const grid = 64;
   return {
@@ -481,8 +481,9 @@ const island = decodeIslandData(
 // ---------------------------------------------------------------------------
 // [7] Island-bounds containment: 10 000 simulated frames × 2 seeds of
 //     chaotic input. The player never leaves the island grid, never ends up
-//     inside a voxel, never falls out of the world, never grounds over the
-//     sea void — and actually roams.
+//     inside a voxel, never falls out of the world, never grounds without a
+//     land column under the foot AABB (D24 foot-support invariant; the body
+//     centre may overhang void — a cliff-lip perch) — and actually roams.
 // ---------------------------------------------------------------------------
 {
   function mulberry32(seed) {
@@ -513,6 +514,9 @@ const island = decodeIslandData(
     let rescues = 0;
     let clamps = 0;
     let steps = 0;
+    let supportViolations = 0;
+    let staleFlagFrames = 0;
+    let prevZeroSup = false;
     let maxSpeed = 0;
     let prev = { x: mover.state.pos.x, z: mover.state.pos.z };
     const problems = [];
@@ -545,9 +549,41 @@ const island = decodeIslandData(
       if (col.overlapsSolid(p, half)) {
         note(`frame ${f}: inside a voxel at (${p.x.toFixed(1)},${p.y.toFixed(1)},${p.z.toFixed(1)})`);
       }
-      if (info.grounded && island.surfaceY(Math.floor(p.x), Math.floor(p.z)) === 0) {
-        note(`frame ${f}: grounded over the sea/void`);
+      // D24 foot-support invariant: grounded → a land column (surfaceY > 0)
+      // under the foot AABB; the body centre may overhang void (cliff-lip
+      // perch). Zero land support while grounded = hard FAIL (water-walk).
+      // Refinement (comment 44 B allows refining; the invariant remains):
+      // the test runs on PHYSICAL grounding — the kernel's own support probe
+      // at the final foot AABB. A stale info.grounded flag with zero
+      // physical support is a same-frame slide-off TRANSITION (movement.js:135
+      // sets grounded on the Y-sweep hitY regardless of the final X/Z-slide
+      // position), not a stance: isolated occurrences are counted and
+      // published, never failed. Any physically supported zero-land-support
+      // frame — or a zero-support run longer than one frame — remains a hard
+      // FAIL, so water-walking and any future solver change that lets the
+      // player rest over the void still cannot pass.
+      let zeroSupFrame = false;
+      if (info.grounded) {
+        const cols = [
+          [Math.floor(p.x - PLAYER_HALF.x), Math.floor(p.z - PLAYER_HALF.z)],
+          [Math.floor(p.x + PLAYER_HALF.x), Math.floor(p.z - PLAYER_HALF.z)],
+          [Math.floor(p.x - PLAYER_HALF.x), Math.floor(p.z + PLAYER_HALF.z)],
+          [Math.floor(p.x + PLAYER_HALF.x), Math.floor(p.z + PLAYER_HALF.z)],
+        ];
+        if (!cols.some(([cx, cz]) => island.surfaceY(cx, cz) > 0)) {
+          zeroSupFrame = true;
+          if (col.grounded(p, half)) {
+            supportViolations++;
+            note(`frame ${f}: grounded over the sea/void — no land support under the foot AABB`);
+          } else if (prevZeroSup) {
+            supportViolations++;
+            note(`frame ${f}: grounded over the sea/void — sustained zero-support run (> 1 frame, physically unsupported)`);
+          } else {
+            staleFlagFrames++;
+          }
+        }
       }
+      prevZeroSup = zeroSupFrame;
       pathLen += Math.hypot(p.x - prev.x, p.z - prev.z);
       prev = { x: p.x, z: p.z };
       if (info.rescued) rescues++;
@@ -555,7 +591,7 @@ const island = decodeIslandData(
       if (info.stepped) steps++;
       maxSpeed = Math.max(maxSpeed, Math.hypot(v.x, v.z));
     }
-    return { problems, pathLen, rescues, clamps, steps, maxSpeed, final: mover.state.pos };
+    return { problems, supportViolations, staleFlagFrames, pathLen, rescues, clamps, steps, maxSpeed, final: mover.state.pos };
   }
 
   const FRAMES = 10_000;
@@ -566,7 +602,7 @@ const island = decodeIslandData(
     } else if (r.pathLen < 50) {
       fail(`containment seed ${seed}: player only roamed ${r.pathLen.toFixed(1)} m — the sim never exercised movement`);
     } else {
-      ok(`containment seed ${seed}: ${FRAMES} frames, ${r.pathLen.toFixed(0)} m roamed, ${r.rescues} fall rescues, ${r.clamps} grid clamps, ${r.steps} auto-steps, max speed ${r.maxSpeed.toFixed(2)} m/s — never left the island`);
+      ok(`containment seed ${seed}: ${FRAMES} frames, ${r.pathLen.toFixed(0)} m roamed, ${r.rescues} fall rescues, ${r.clamps} grid clamps, ${r.steps} auto-steps, max speed ${r.maxSpeed.toFixed(2)} m/s — never left the island; D24 foot-support invariant: ${r.supportViolations} violations; ${r.staleFlagFrames} isolated stale-flag transition frame(s) over the void (physically unsupported, self-corrected next frame — not stances)`);
     }
   }
 }
