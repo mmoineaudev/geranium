@@ -1,0 +1,531 @@
+// GERANIUM — the 10 enemy types (SPEC §4.5, §2.3 P5).
+//
+// Three-free headless sim: one behaviour per §4.5 row, asserted by G7 (the
+// gate runs this exact code, no renderer). §4.5 header: "Base stats at wave
+// 1; HP × M(n), bounty × Mb(n), leak siege × Dg(n) cap 40." — the scaling
+// laws live in constants.js; this module owns the per-type SIGNATURES:
+//
+//   creepling  the baseline: walks; chews 10 dps
+//   skitter    climbs Barricades (1 s hop) — the Barricade takes nothing
+//   boulder    smashes 40 dps; slow-immune beyond −30 %
+//   moth       flies; ignores road & walls — dives nearest tower for 40 (D14)
+//   mole       burrows under Barricades; burrows at 30 % road progress,
+//              untargetable 6 s, resurfaces +25 %
+//   carapace   walks; chews 12 dps; frontal armour −70 % in 120° front arc
+//   spore      walks; chews 8 dps; heals 5 HP/s r4 (no stack); priority target
+//   blob       walks; chews 10 dps; splits into 2 × 28 HP on death
+//   sapper     leaves road; seeks nearest tower; detonates r1.5 for 80 tower
+//              dmg; cottage only if no tower within 10 m
+//   phantom    phases through Barricades; invisible in FPS at night outside
+//              light (Beacon r8 / tower light r5); always visible in TD
+//
+// Boss entities (§4.6) are created here too, with the PUBLISHED §4.2 stats.
+// The §4.6 mechanics (Warden smash, Brood Mother Moth release, Tunnel King
+// burrow, Frost Revenant aura, Geranium petals/root-grab/bloom) are tower
+// interactions and land with P6 combat — in P5 a boss marches the corridor
+// with its published stats (G7 asserts spawn stats + leak siege).
+
+import {
+  ENEMIES,
+  ENEMY_ORDER,
+  BOSSES,
+  hpMultiplier,
+  bossWaveHp,
+} from '../constants.js';
+
+// ---------------------------------------------------------------------------
+// Behaviour table — the §4.5 signature numbers, frozen.
+// Amber: diveRangeM is NOT published in §4.5 (only the 40-dmg dive itself
+// is); 4 m is the gate's test geometry choice, revisable by ruling.
+// ---------------------------------------------------------------------------
+
+export const BEHAVIORS = Object.freeze({
+  creepling: Object.freeze({ chewDps: 10 }),
+  skitter: Object.freeze({ climbS: 1.0 }),
+  boulder: Object.freeze({ smashDps: 40, slowImmuneFloor: -0.3 }),
+  moth: Object.freeze({ diveDmg: 40, diveRangeM: 4.0, diveContactM: 1.0, cottageReachM: 1.5 }),
+  mole: Object.freeze({
+    burrowAtProgress: 0.3, // "burrows at 30 % road progress"
+    burrowS: 6.0, // "untargetable 6 s"
+    resurfaceSpeedMul: 1.25, // "resurfaces +25 %" — a standing speed modifier
+  }),
+  carapace: Object.freeze({
+    chewDps: 12,
+    frontArcCos: 0.5, // 120° arc centred on travel = ±60° → cos 60° = 0.5
+    frontArmorMul: 0.3, // "−70 %" damage taken inside the arc
+  }),
+  spore: Object.freeze({ chewDps: 8, healHpPerS: 5, healRadiusM: 4 }),
+  blob: Object.freeze({ chewDps: 10, splitCount: 2, splitHp: 28 }),
+  sapper: Object.freeze({
+    seekRadiusM: 10, // the only published tower-proximity radius (§4.5 cottage rule)
+    detonateRadiusM: 1.5,
+    detonateDmg: 80,
+  }),
+  phantom: Object.freeze({ beaconLightR: 8, towerLightR: 5 }),
+});
+
+/** Enemy ids in unlock order (the §4.2 round-robin distribution order). */
+export const ENEMY_TYPES = Object.freeze([...ENEMY_ORDER]);
+
+// Types that walk the road and are stopped by a Barricade (§4.3: "ground
+// enemies stop & chew"). Skitter climbs, Mole/Phantom pass, Moth flies,
+// Sapper leaves the road — none of those stop.
+const WALKER_BLOCKERS = new Set(['creepling', 'boulder', 'carapace', 'spore', 'blob']);
+
+let nextUid = 1;
+
+// ---------------------------------------------------------------------------
+// Entity factories
+// ---------------------------------------------------------------------------
+
+/**
+ * Create one enemy entity at wave `wave` (stats × M(n), §4.5).
+ * opts: { dist, lateral, hpOverride (Blob fragments: the published flat 28),
+ *         generation }
+ */
+export function createEnemy(typeId, wave, opts = {}) {
+  const base = ENEMIES[typeId];
+  if (!base) throw new Error(`createEnemy: unknown enemy type "${typeId}"`);
+  if (!Number.isInteger(wave) || wave < 1) {
+    throw new Error(`createEnemy: bad wave ${wave}`);
+  }
+  const m = hpMultiplier(wave); // M(n) = 1 + 0.30(n−1), §4.1
+  const hp = opts.hpOverride ?? base.hp * m;
+  return {
+    uid: nextUid++,
+    type: typeId,
+    boss: false,
+    bossId: null,
+    wave,
+    hp,
+    maxHp: hp,
+    baseBounty: base.bounty, // paid × Mb(n) at the kill (director)
+    baseSiege: base.siege, // leak = siege × Dg(n), cap 40/enemy (director)
+    speed: base.speed, // m/s on the road (§4.5)
+    slowPct: 0, // applied slows (Frost lands with P6)
+    speedMul: 1, // Mole resurface burst
+    dist: opts.dist ?? 0, // arc length along the corridor
+    lateral: opts.lateral ?? 0, // cosmetic spread inside the 3-tile road
+    x: 0,
+    z: 0,
+    dirX: 1,
+    dirZ: 0,
+    state: 'walk', // walk | chew | climb | burrow (| fly/dive/seek: Moth/Sapper)
+    stateT: 0,
+    targetable: true,
+    dead: false,
+    leaked: false,
+    detonated: false,
+    hasBurrowed: false,
+    climbTargetArc: null,
+    passedBarricadeArc: null,
+    chewTarget: null,
+    diveTarget: null,
+    seekTarget: null,
+    divedTowers: new Set(),
+    generation: opts.generation ?? 0, // Blob fragments: 1
+  };
+}
+
+/**
+ * Create a boss entity with the PUBLISHED §4.2 stats: HP is the exact
+ * integer of the wave table (bossWaveHp: base × M(n) × cycle factor,
+ * half-up); bounty × Mb(n) × cycle factor and the leak siege are paid by the
+ * director at kill/leak time (§4.6).
+ */
+export function createBoss(bossId, wave, opts = {}) {
+  const base = BOSSES[bossId];
+  if (!base) throw new Error(`createBoss: unknown boss "${bossId}"`);
+  if (!Number.isInteger(wave) || wave < 1) {
+    throw new Error(`createBoss: bad wave ${wave}`);
+  }
+  const hp = bossWaveHp(wave); // published, exact integer
+  return {
+    uid: nextUid++,
+    type: 'boss',
+    boss: true,
+    bossId,
+    wave,
+    hp,
+    maxHp: hp,
+    baseBounty: base.bounty,
+    baseSiege: base.siege,
+    speed: base.speed,
+    slowPct: 0,
+    speedMul: 1,
+    dist: opts.dist ?? 0,
+    lateral: 0,
+    x: 0,
+    z: 0,
+    dirX: 1,
+    dirZ: 0,
+    state: 'walk',
+    stateT: 0,
+    targetable: true,
+    dead: false,
+    leaked: false,
+    detonated: false,
+    hasBurrowed: false,
+    climbTargetArc: null,
+    passedBarricadeArc: null,
+    chewTarget: null,
+    diveTarget: null,
+    seekTarget: null,
+    divedTowers: new Set(),
+    generation: 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Speed laws
+// ---------------------------------------------------------------------------
+
+/** Current ground speed: base × (1 + slow) × burst multiplier. */
+export function effectiveSpeed(e) {
+  return e.speed * (1 + e.slowPct) * e.speedMul;
+}
+
+/**
+ * Apply a slow effect (negative pct, e.g. Frost −0.40). §4.5 Boulder:
+ * "slow-immune beyond −30 %" — deeper slows clamp to the −30 % floor.
+ */
+export function applySlow(e, pct) {
+  if (e.type === 'boulder') {
+    e.slowPct = Math.max(pct, BEHAVIORS.boulder.slowImmuneFloor);
+  } else {
+    e.slowPct = pct;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Damage law
+// ---------------------------------------------------------------------------
+
+/**
+ * Apply `dmg` to an enemy; returns the damage ACTUALLY applied. §4.5
+ * Carapace: "frontal armour −70 % in 120° front arc" — an attack whose
+ * origin lies within ±60° of the travel direction (cos ≥ 0.5) takes 30 %.
+ * `fromPos` = { x, z } world origin of the attack (tower muzzle, FPS shot).
+ */
+export function damageEnemy(e, dmg, fromPos = null) {
+  if (e.dead) return 0;
+  let applied = dmg;
+  if (e.type === 'carapace' && fromPos) {
+    const dx = fromPos.x - e.x;
+    const dz = fromPos.z - e.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0) {
+      const dot = (dx / d) * e.dirX + (dz / d) * e.dirZ;
+      if (dot >= BEHAVIORS.carapace.frontArcCos) {
+        applied = dmg * BEHAVIORS.carapace.frontArmorMul;
+      }
+    }
+  }
+  e.hp -= applied;
+  if (e.hp <= 0) {
+    e.hp = 0;
+    e.dead = true;
+  }
+  return applied;
+}
+
+// ---------------------------------------------------------------------------
+// Spore aura (§4.5: "heals 5 HP/s r4 (no stack)")
+// ---------------------------------------------------------------------------
+
+/**
+ * One heal pass over the field: every wounded enemy inside ANY Spore's r4
+ * heals 5 HP/s — but no more, however many Spores cover it ("no stack").
+ * Spores heal themselves too (their own r4 contains them). Returns the set
+ * of healed enemies (G7 asserts the non-stacking rate).
+ */
+export function sporeHealPass(enemies, dt) {
+  const inRange = new Set();
+  const r2 = BEHAVIORS.spore.healRadiusM * BEHAVIORS.spore.healRadiusM;
+  for (const s of enemies) {
+    if (s.dead || s.type !== 'spore') continue;
+    for (const e of enemies) {
+      if (e.dead || e.hp >= e.maxHp) continue;
+      const dx = s.x - e.x;
+      const dz = s.z - e.z;
+      if (dx * dx + dz * dz <= r2) inRange.add(e);
+    }
+  }
+  const heal = BEHAVIORS.spore.healHpPerS * dt;
+  for (const e of inRange) {
+    e.hp = Math.min(e.maxHp, e.hp + heal);
+  }
+  return inRange;
+}
+
+// ---------------------------------------------------------------------------
+// Blob split (§4.5: "splits into 2 × 28 HP on death")
+// ---------------------------------------------------------------------------
+
+/**
+ * The two fragment entities of a dead Blob: the published signature is flat
+ * 28 HP each (no further wave scaling — the signature column is the law),
+ * spawned at the parent's corridor progress.
+ */
+export function blobSplits(e) {
+  const beh = BEHAVIORS.blob;
+  const out = [];
+  for (let i = 0; i < beh.splitCount; i++) {
+    out.push(
+      createEnemy('blob', e.wave, {
+        dist: e.dist,
+        lateral: e.lateral + (i === 0 ? -0.4 : 0.4),
+        hpOverride: beh.splitHp,
+        generation: e.generation + 1,
+      }),
+    );
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Phantom visibility (§4.5 light rule)
+// ---------------------------------------------------------------------------
+
+/**
+ * §4.5 Phantom: "invisible in FPS at night outside light (Beacon r8 / tower
+ * light r5); always visible in TD". Night itself lands with P7 (D12); the
+ * rule is a pure function of (view, night, lights) today — `lights` is a
+ * list of { x, z, r } (Amber Beacon r8, any tower light r5).
+ */
+export function phantomVisible(e, { viewMode = 'td', isNight = false, lights = [] } = {}) {
+  if (!e.boss && e.type !== 'phantom') return true;
+  if (viewMode === 'td') return true; // always visible in TD
+  if (!isNight) return true; // day: the rule is a night rule
+  for (const L of lights) {
+    const dx = e.x - L.x;
+    const dz = e.z - L.z;
+    if (dx * dx + dz * dz <= L.r * L.r) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Per-type stepping
+// ---------------------------------------------------------------------------
+
+/** World position of a corridor-locked entity (centreline + lateral). */
+function updateWorldPos(e, corridor) {
+  const p = corridor.positionAt(e.dist);
+  const nx = -p.dirZ;
+  const nz = p.dirX;
+  e.x = p.x + nx * e.lateral;
+  e.z = p.z + nz * e.lateral;
+  e.dirX = p.dirX;
+  e.dirZ = p.dirZ;
+}
+
+function checkLeak(e, corridor) {
+  if (e.dist >= corridor.lengthM) {
+    e.dist = corridor.lengthM;
+    e.leaked = true;
+  }
+}
+
+function chewDpsOf(e) {
+  const beh = BEHAVIORS[e.type];
+  return beh.smashDps ?? beh.chewDps ?? 0;
+}
+
+/** Ground walkers: Creepling, Boulder, Carapace, Spore, Blob, Mole, Skitter, Phantom. */
+function stepWalker(e, dt, ctx) {
+  const { corridor, world } = ctx;
+  const beh = BEHAVIORS[e.type];
+
+  // Mole burrow trigger: 30 % of the road walk (§4.5 signature).
+  if (
+    e.type === 'mole' &&
+    !e.hasBurrowed &&
+    e.state === 'walk' &&
+    e.dist >= corridor.lengthM * beh.burrowAtProgress
+  ) {
+    e.state = 'burrow';
+    e.stateT = 0;
+    e.targetable = false; // "untargetable 6 s"
+    e.hasBurrowed = true;
+  }
+
+  if (e.state === 'burrow') {
+    // Underground: untargetable, passes UNDER Barricades, zero interaction.
+    e.stateT += dt;
+    e.dist += effectiveSpeed(e) * dt;
+    if (e.stateT >= beh.burrowS) {
+      e.state = 'walk';
+      e.targetable = true;
+      e.speedMul = beh.resurfaceSpeedMul; // "resurfaces +25 %"
+    }
+    updateWorldPos(e, corridor);
+    checkLeak(e, corridor);
+    return;
+  }
+
+  if (e.state === 'climb') {
+    // Skitter hop over a Barricade: 1 s, the Barricade takes nothing.
+    e.stateT += dt;
+    e.dist += effectiveSpeed(e) * dt;
+    if (e.stateT >= beh.climbS) {
+      e.state = 'walk';
+      e.passedBarricadeArc = e.climbTargetArc; // never re-trigger on it
+      e.climbTargetArc = null;
+    }
+    updateWorldPos(e, corridor);
+    checkLeak(e, corridor);
+    return;
+  }
+
+  if (e.state === 'chew') {
+    // Blocked by a Barricade: chew/smash it at the §4.5 dps until it breaks.
+    const b = e.chewTarget;
+    if (!b || b.hp <= 0 || b.broken) {
+      e.state = 'walk';
+      e.chewTarget = null;
+    } else {
+      world.damageBarricade(b, chewDpsOf(e) * dt);
+      if (b.hp <= 0) {
+        world.destroyBarricade(b);
+        e.state = 'walk';
+        e.chewTarget = null;
+        e.passedBarricadeArc = b.arc;
+      }
+    }
+    updateWorldPos(e, corridor);
+    return; // chewing: no forward progress
+  }
+
+  // state === 'walk'
+  e.dist += effectiveSpeed(e) * dt;
+  updateWorldPos(e, corridor);
+
+  const b = world.barricadeAhead(e, corridor);
+  if (b) {
+    if (e.type === 'skitter') {
+      e.state = 'climb';
+      e.stateT = 0;
+      e.climbTargetArc = b.arc;
+    } else if (e.type === 'mole' || e.type === 'phantom') {
+      // Signature: burrows under / phases through — never stops, never chews.
+    } else if (WALKER_BLOCKERS.has(e.type)) {
+      e.state = 'chew';
+      e.chewTarget = b;
+    }
+  }
+  checkLeak(e, corridor);
+}
+
+/** Moth: free flight, straight gate→cottage, ignoring road & walls (§4.5). */
+function stepMoth(e, dt, ctx) {
+  const { world } = ctx;
+  const beh = BEHAVIORS.moth;
+
+  if (e.state === 'dive') {
+    const t = e.diveTarget;
+    const dx = t.x - e.x;
+    const dz = t.z - e.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= beh.diveContactM) {
+      world.damageTower(t, beh.diveDmg); // "dives nearest tower for 40"
+      e.divedTowers.add(t.key); // one dive per tower, ever
+      e.state = 'fly';
+      e.diveTarget = null;
+    } else {
+      const s = effectiveSpeed(e) * dt;
+      e.x += (dx / d) * s;
+      e.z += (dz / d) * s;
+      e.dirX = dx / d;
+      e.dirZ = dz / d;
+    }
+    return;
+  }
+
+  // Fly state: dive check first (nearest tower within dive range), then the
+  // straight run to the cottage. The road is irrelevant to a flyer.
+  const tower = world.nearestTower(e.x, e.z, beh.diveRangeM);
+  if (tower && !e.divedTowers.has(tower.key)) {
+    e.state = 'dive';
+    e.diveTarget = tower;
+    return;
+  }
+  const goal = world.cottagePos;
+  const dx = goal.x - e.x;
+  const dz = goal.z - e.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= beh.cottageReachM) {
+    e.leaked = true; // reaches the cottage → siege leak (§4.5 siege 6)
+    return;
+  }
+  const s = effectiveSpeed(e) * dt;
+  e.x += (dx / d) * s;
+  e.z += (dz / d) * s;
+  e.dirX = dx / d;
+  e.dirZ = dz / d;
+}
+
+/** Sapper: road-run until a structure is within 10 m, then off-road seek +
+ *  detonation; with no tower within 10 m it beelines the cottage (§4.5). */
+function stepSapper(e, dt, ctx) {
+  const { corridor, world } = ctx;
+  const beh = BEHAVIORS.sapper;
+
+  if (e.state === 'seek') {
+    const t = e.seekTarget;
+    const dx = t.x - e.x;
+    const dz = t.z - e.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= beh.detonateRadiusM) {
+      // Detonate: r1.5, 80 tower dmg. Suicide — no bounty, no cottage leak.
+      world.damageTower(t, beh.detonateDmg);
+      e.detonated = true;
+      e.dead = true;
+      return;
+    }
+    const s = effectiveSpeed(e) * dt;
+    e.x += (dx / d) * s;
+    e.z += (dz / d) * s;
+    e.dirX = dx / d;
+    e.dirZ = dz / d;
+    return;
+  }
+
+  // Walk the road, scanning for the nearest structure within the seek radius.
+  e.dist += effectiveSpeed(e) * dt;
+  updateWorldPos(e, corridor);
+  const tower = world.nearestTower(e.x, e.z, beh.seekRadiusM);
+  if (tower) {
+    e.state = 'seek';
+    e.seekTarget = tower;
+    return;
+  }
+  checkLeak(e, corridor); // no tower within 10 m → cottage siege at the end
+}
+
+/** Boss: P5 marches the fixed corridor with its published stats. The §4.6
+ *  mechanics are tower interactions (P6); a boss stalled by a Barricade
+ *  would freeze the wave-end law, so in P5 bosses pass Barricades. */
+function stepBoss(e, dt, ctx) {
+  const { corridor } = ctx;
+  e.dist += effectiveSpeed(e) * dt;
+  updateWorldPos(e, corridor);
+  checkLeak(e, corridor);
+}
+
+/**
+ * Advance one enemy by dt seconds. ctx = { corridor, world, enemies }:
+ *   world.barricadeAhead(e, corridor) → blocking Barricade | null
+ *   world.damageBarricade(b, dmg) / world.destroyBarricade(b)
+ *   world.nearestTower(x, z, maxDist) → { key, x, z, rec } | null
+ *   world.damageTower(target, dmg)
+ *   world.cottagePos → { x, z }
+ * Terminal flags for the director: e.dead (killed/detonated), e.leaked.
+ */
+export function stepEnemy(e, dt, ctx) {
+  if (e.dead || !(dt > 0)) return;
+  if (e.boss) return stepBoss(e, dt, ctx);
+  if (e.type === 'moth') return stepMoth(e, dt, ctx);
+  if (e.type === 'sapper') return stepSapper(e, dt, ctx);
+  return stepWalker(e, dt, ctx);
+}

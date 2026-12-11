@@ -1,0 +1,110 @@
+// GERANIUM — the fixed corridor (SPEC §4.8/D8, §2.3 P5).
+//
+// The single drawn road: gate → cottage, 3 tiles wide (D8). Enemies NEVER
+// reroute — the corridor is the committed centerline polyline and nothing
+// else (D8: "corridor followers on the FIXED path"). There is deliberately
+// no pathfinding, no reroute API, no alternative graph: G7 scans the source
+// for one.
+//
+// Three-free: the gates run this exact code headless against the committed
+// island.json.
+//
+// Two lengths, both committed (tools/gen-island.mjs):
+//   authoredLengthM — the official D21 corridor length: the authored waypoint
+//     polyline (path.lengthM, 312.9 m — "≈320 m" per §4.1/§4.8);
+//   lengthM — the 1 m staircase centerline's walking length (the generator's
+//     own ±10 % band vs the authored length; diagonal raster steps make the
+//     walk slightly longer than the straight waypoint chain).
+// Ground units integrate speed against the walking length; progress
+// fractions (the Mole's 30 % burrow trigger) are fractions of the walk.
+
+/**
+ * Build the corridor from a decoded island (world/island.js).
+ * Throws when the committed path graph is missing — the corridor IS the
+ * committed data (D3/D7); a bad decode must never pass silently.
+ */
+export function createCorridor(island) {
+  const path = island.path;
+  if (!path || !Array.isArray(path.centerline) || path.centerline.length < 2) {
+    throw new Error('createCorridor: island.path.centerline missing or too short');
+  }
+  // Tile coords → world points at tile centres.
+  const pts = path.centerline.map(([x, z]) => ({ x: x + 0.5, z: z + 0.5 }));
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  }
+  const lengthM = cum[cum.length - 1];
+  const authoredLengthM = path.lengthM;
+  const start = { x: pts[0].x, z: pts[0].z };
+  const end = { x: pts[pts.length - 1].x, z: pts[pts.length - 1].z };
+
+  /** World position + unit travel direction at arc length `dist` (clamped). */
+  function positionAt(dist) {
+    const d = Math.max(0, Math.min(lengthM, dist));
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= d) lo = mid;
+      else hi = mid;
+    }
+    const a = pts[lo];
+    const b = pts[lo + 1];
+    const segLen = cum[lo + 1] - cum[lo];
+    const t = segLen > 0 ? (d - cum[lo]) / segLen : 0;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const inv = segLen > 0 ? 1 / segLen : 0;
+    return {
+      x: a.x + dx * t,
+      z: a.z + dz * t,
+      dirX: dx * inv,
+      dirZ: dz * inv,
+    };
+  }
+
+  /**
+   * Nearest point on the polyline to world (x, z):
+   * { dist, lateral (signed, right-hand normal of travel), x, z, dirX, dirZ }.
+   * Used to project placed structures (Barricades) onto the corridor arc and
+   * to measure how far a Sapper has strayed off the road.
+   */
+  function projectToCorridor(x, z) {
+    let best = null;
+    let bestD2 = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const len2 = abx * abx + abz * abz;
+      let t = len2 > 0 ? ((x - a.x) * abx + (z - a.z) * abz) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const px = a.x + abx * t;
+      const pz = a.z + abz * t;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        const segLen = Math.sqrt(len2);
+        const inv = segLen > 0 ? 1 / segLen : 0;
+        const dirX = abx * inv;
+        const dirZ = abz * inv;
+        // Signed lateral offset along the right-hand normal of travel.
+        const lateral = (x - px) * -dirZ + (z - pz) * dirX;
+        best = { dist: cum[i] + segLen * t, lateral, x: px, z: pz, dirX, dirZ };
+      }
+    }
+    return best;
+  }
+
+  return {
+    lengthM,
+    authoredLengthM,
+    widthTiles: path.width,
+    start,
+    end,
+    positionAt,
+    projectToCorridor,
+  };
+}

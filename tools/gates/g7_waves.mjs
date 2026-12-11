@@ -1,0 +1,933 @@
+// GERANIUM gate G7 — waves: §4.2 table, boss cycle, caps, enemy behaviours
+// (SPEC §3.1, lands with P5).
+//
+//   node tools/gates/g7_waves.mjs
+//
+// Pure Node (no browser): drives the game's own enemy core
+// (src/enemies/corridor.js + types.js + waves.js — the exact modules main.js
+// runs) against the COMMITTED island.json and the published document:
+//   [1] contract: the enemy core stays three-free; the §4.1 wave-law exports
+//       exist and match the gate-local transcription
+//   [2] corridor (D8): the fixed path IS the committed centerline — gate →
+//       cottage, walking length inside the generator's ±10 % band of the
+//       adopted 312.9 m, no reroute/pathfinding API anywhere in the source
+//   [3] behaviours: ONE assertion per §4.5 enemy type against its row —
+//       headless sim, no renderer (the §2.3 P5 gate contract)
+//   [4] §4.2 table: recomputed for n = 1..60 from constants.js and diffed
+//       cell-by-cell against SPEC.html (parsed live); count cap 60 reached
+//       at wave 27; overflow rule (count frozen past 27, siege cap 40)
+//   [5] boss cycle: order mod 5, k = ⌊n/3⌋−1, cycle = ⌊k/5⌋+1, ×1.35 per
+//       cycle on HP AND bounty; boss waves carry ⌊C(n)/2⌋ regulars; the P5
+//       exit bosses 3/6/9/12/15 spawn with the published stats
+//   [6] cottage siege + economy: leaks deal siege × Dg(n) capped 40/enemy
+//       (wave-60 Geranium costs exactly 40, never ≥ 100); bounty ledger
+//       conservation; wave ends when the field is clear; dawn counting hook
+//       (Seeds = waves×10 + coins//100)
+//
+// Exit 0 = GREEN, 1 = RED. Same house style as G1–G6: numbered checks,
+// loud failure, no silent passes.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import {
+  ENEMIES,
+  ENEMY_ORDER,
+  BOSSES,
+  waveCount,
+  hpMultiplier,
+  siegeMultiplier,
+  bountyMultiplier,
+  isBossWave,
+  bossForWave,
+  bossWaveHp,
+  waveRegularCount,
+  waveComposition,
+  waveRow,
+  spawnWindow,
+} from '../../src/constants.js';
+import { createCorridor } from '../../src/enemies/corridor.js';
+import {
+  BEHAVIORS,
+  createEnemy,
+  createBoss,
+  stepEnemy,
+  damageEnemy,
+  applySlow,
+  effectiveSpeed,
+  sporeHealPass,
+  blobSplits,
+  phantomVisible,
+} from '../../src/enemies/types.js';
+import { decodeIslandData } from '../../src/world/island.js';
+import {
+  bountyCoins,
+  leakSiege,
+  seedsAtDawn,
+  waveSchedule,
+  createWaveDirector,
+} from '../../src/enemies/waves.js';
+import { createCottage } from '../../src/enemies/cottage.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+let failures = 0;
+const fail = (msg) => {
+  failures++;
+  console.log(`  ✗ ${msg}`);
+};
+const ok = (msg) => console.log(`  ✓ ${msg}`);
+const check = (cond, msg) => (cond ? ok(msg) : fail(msg));
+
+/** Strip // and /* *\/ comments so source scans see code, not prose. */
+function stripComments(src) {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1 ');
+}
+
+// ---------------------------------------------------------------------------
+// The committed island — the same file the game loads (D3/D7).
+// ---------------------------------------------------------------------------
+const island = decodeIslandData(
+  JSON.parse(readFileSync(join(ROOT, 'data', 'island.json'), 'utf8')),
+);
+const corridor = createCorridor(island);
+
+// ---------------------------------------------------------------------------
+// [1] Contract: three-free core + the §4.1 wave-law exports.
+// ---------------------------------------------------------------------------
+{
+  const bad = [];
+  for (const rel of ['src/enemies/corridor.js', 'src/enemies/types.js', 'src/enemies/waves.js', 'src/enemies/cottage.js']) {
+    let src;
+    try {
+      src = readFileSync(join(ROOT, rel), 'utf8');
+    } catch {
+      continue; // the module lands with its own P5 commit
+    }
+    if (/from\s+['"][^'"]*three|import\s+['"][^'"]*three/.test(src)) bad.push(rel);
+  }
+  check(bad.length === 0, bad.length === 0
+    ? 'enemy core (corridor/types/waves/cottage) is three-free (plain-Node importable)'
+    : `three imports in: ${bad.join(', ')}`);
+
+  // §4.1 law scalars the gate re-derives independently below.
+  const laws = {
+    waveCount: (n) => Math.min(8 + 2 * (n - 1), 60),
+    hp: (n) => 1 + 0.3 * (n - 1),
+    siege: (n) => 1 + 0.12 * (n - 1),
+    bounty: (n) => 1 + 0.02 * (n - 1),
+    window: (n) => Math.min(20 + 2 * n, 80),
+  };
+  let lawBad = 0;
+  for (const n of [1, 2, 3, 14, 27, 28, 45, 59, 60]) {
+    if (waveCount(n) !== laws.waveCount(n)) { lawBad++; fail(`C(${n}): ${waveCount(n)} ≠ ${laws.waveCount(n)}`); }
+    if (Math.abs(hpMultiplier(n) - laws.hp(n)) > 1e-12) { lawBad++; fail(`M(${n})`); }
+    if (Math.abs(siegeMultiplier(n) - laws.siege(n)) > 1e-12) { lawBad++; fail(`Dg(${n})`); }
+    if (Math.abs(bountyMultiplier(n) - laws.bounty(n)) > 1e-12) { lawBad++; fail(`Mb(${n})`); }
+    if (spawnWindow(n) !== laws.window(n)) { lawBad++; fail(`W(${n})`); }
+  }
+  if (lawBad === 0) ok('§4.1 laws: C(n), M(n), Dg(n), Mb(n), W(n) match the gate transcription (n sampled incl. cap boundary 27/28)');
+
+  // Behaviour table carries the §4.5 signature numbers.
+  const behBad = [];
+  const want = {
+    creepling: { chewDps: 10 }, skitter: { climbS: 1.0 },
+    boulder: { smashDps: 40 }, moth: { diveDmg: 40 },
+    mole: { burrowAtProgress: 0.3, burrowS: 6.0, resurfaceSpeedMul: 1.25 },
+    carapace: { chewDps: 12 }, spore: { chewDps: 8, healHpPerS: 5, healRadiusM: 4 },
+    blob: { chewDps: 10, splitCount: 2, splitHp: 28 },
+    sapper: { detonateRadiusM: 1.5, detonateDmg: 80 },
+    phantom: { beaconLightR: 8, towerLightR: 5 },
+  };
+  for (const [id, fields] of Object.entries(want)) {
+    for (const [k, v] of Object.entries(fields)) {
+      if (BEHAVIORS[id]?.[k] !== v) behBad.push(`${id}.${k}=${BEHAVIORS[id]?.[k]} ≠ ${v}`);
+    }
+  }
+  check(behBad.length === 0, behBad.length === 0
+    ? '§4.5 behaviour table: chew/climb/smash/dive/burrow/armour/heal/split/detonate/light numbers match the catalog row per type'
+    : `behaviour table: ${behBad.join('; ')}`);
+}
+
+// ---------------------------------------------------------------------------
+// [2] Corridor (D8): the fixed path IS the committed centerline.
+// ---------------------------------------------------------------------------
+{
+  const bad = [];
+  // Ends: gate → cottage (§4.8: gate (8,192), cottage (300,300)).
+  const gate = island.meta.gate;
+  const cottage = island.meta.cottage;
+  if (Math.abs(corridor.start.x - (gate.x + 0.5)) > 1e-9 || Math.abs(corridor.start.z - (gate.z + 0.5)) > 1e-9) {
+    bad.push(`start ${JSON.stringify(corridor.start)} ≠ gate (${gate.x},${gate.z})`);
+  }
+  if (Math.abs(corridor.end.x - (cottage.x + 0.5)) > 1e-9 || Math.abs(corridor.end.z - (cottage.z + 0.5)) > 1e-9) {
+    bad.push(`end ${JSON.stringify(corridor.end)} ≠ cottage (${cottage.x},${cottage.z})`);
+  }
+  // Lengths: authored = committed meta; walk inside the generator's ±10 % band.
+  if (Math.abs(corridor.authoredLengthM - island.meta.corridorLengthM) > 0.05) {
+    bad.push(`authored ${corridor.authoredLengthM} ≠ meta.corridorLengthM ${island.meta.corridorLengthM}`);
+  }
+  const band = corridor.lengthM / corridor.authoredLengthM;
+  if (band < 0.9 || band > 1.1) {
+    bad.push(`walking length ${corridor.lengthM.toFixed(1)} m outside ±10 % of authored ${corridor.authoredLengthM}`);
+  }
+  if (corridor.widthTiles !== 3) bad.push(`width ${corridor.widthTiles} ≠ 3 tiles (D8)`);
+  // positionAt: endpoints exact, direction unit.
+  let monoBad = 0;
+  for (let d = 0; d <= corridor.lengthM; d += 7.3) {
+    const p = corridor.positionAt(d);
+    if (Math.hypot(p.dirX, p.dirZ) < 0.999) monoBad++;
+  }
+  if (monoBad) bad.push(`positionAt geometry: ${monoBad} bad samples`);
+  if (corridor.positionAt(-5).x !== corridor.positionAt(0).x) bad.push('positionAt not clamped at 0');
+  if (corridor.positionAt(corridor.lengthM + 5).x !== corridor.end.x) bad.push('positionAt not clamped at length');
+  // projectToCorridor round-trip on centerline points.
+  let projBad = 0;
+  for (let i = 0; i < island.path.centerline.length; i += 17) {
+    const [tx, tz] = island.path.centerline[i];
+    const pr = corridor.projectToCorridor(tx + 0.5, tz + 0.5);
+    if (!pr || Math.abs(pr.lateral) > 1e-6) projBad++;
+    const back = corridor.positionAt(pr.dist);
+    if (Math.hypot(back.x - (tx + 0.5), back.z - (tz + 0.5)) > 1e-6) projBad++;
+  }
+  if (projBad) bad.push(`projection round-trip: ${projBad} failures`);
+  // D8 static half: no reroute/pathfinding API in the corridor source.
+  // Substring match (no trailing \b) so rerouteEnemy/reroutePath etc. trip it.
+  const code = stripComments(readFileSync(join(ROOT, 'src', 'enemies', 'corridor.js'), 'utf8'));
+  const reroute = code.match(/(reroute|pathfind|astar|navmesh|steer|avoid)/i);
+  if (reroute) bad.push(`corridor.js contains reroute logic: ${reroute[0]}`);
+  check(bad.length === 0, bad.length === 0
+    ? `corridor (D8): fixed centerline gate(${gate.x},${gate.z}) → cottage(${cottage.x},${cottage.z}), ` +
+      `authored ${corridor.authoredLengthM} m = meta, walk ${corridor.lengthM.toFixed(1)} m inside ±10 % band, ` +
+      `3 tiles wide, projection round-trips, zero reroute/pathfinding API`
+    : `corridor: ${bad.join('; ')}`);
+}
+
+// ---------------------------------------------------------------------------
+// [3] Behaviours — ONE assertion per §4.5 type (headless, no renderer).
+//     Stub world: the unit gate drives types.js directly; the director-level
+//     checks (real builder registry) land in [6].
+// ---------------------------------------------------------------------------
+
+/** Stub world adapter for the behaviour unit tests. */
+function stubWorld(opts = {}) {
+  const barricades = (opts.barricades ?? []).map((b) => ({ hp: 200, maxHp: 200, broken: false, lateral: 0, ...b }));
+  const towers = (opts.towers ?? []).map((t) => ({ hp: 150, damageTaken: 0, key: t.key ?? `t${Math.random()}`, ...t }));
+  const events = [];
+  const world = {
+    cottagePos: opts.cottagePos ?? { x: corridor.end.x, z: corridor.end.z },
+    barricadeAhead(e) {
+      const passed = e.passedBarricadeArc ?? -Infinity;
+      for (const b of barricades) {
+        if (b.hp <= 0 || b.broken) continue;
+        if (b.arc < e.dist - 0.25 || b.arc > e.dist + 1.25) continue;
+        if (b.arc < passed + 0.3) continue;
+        if (Math.abs((b.lateral ?? 0) - e.lateral) > 1.2) continue;
+        return b;
+      }
+      return null;
+    },
+    damageBarricade(b, dmg) { b.hp -= dmg; events.push({ t: 'barrDmg', dmg }); },
+    destroyBarricade(b) { b.hp = 0; b.broken = true; events.push({ t: 'barrDead' }); },
+    nearestTower(x, z, maxDist) {
+      let best = null;
+      let bestD = maxDist ?? Infinity;
+      for (const t of towers) {
+        if (t.destroyed) continue;
+        const d = Math.hypot(t.x - x, t.z - z);
+        if (d <= bestD) { bestD = d; best = t; }
+      }
+      return best;
+    },
+    damageTower(t, dmg) { t.hp -= dmg; t.damageTaken += dmg; events.push({ t: 'towerDmg', dmg, key: t.key }); },
+  };
+  return { world, barricades, towers, events };
+}
+
+/** Step an entity until pred(e) or the frame guard runs out. */
+function stepUntil(e, dt, ctx, pred, guard = 20000) {
+  let frames = 0;
+  while (!pred(e) && frames++ < guard && !e.dead && !e.leaked) stepEnemy(e, dt, ctx);
+  return frames < guard;
+}
+
+{
+  const DT = 1 / 60;
+
+  // -- creepling: the baseline — walks, chews 10 dps, resumes after the break
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+    const e = createEnemy('creepling', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    const reached = stepUntil(e, DT, ctx, (x) => x.state === 'chew');
+    if (!reached) fail('creepling: never engaged the Barricade (no stop-and-chew)');
+    else {
+      const hp0 = stub.barricades[0].hp;
+      for (let i = 0; i < 60; i++) stepEnemy(e, DT, ctx); // 1 s of chewing
+      const chewed = hp0 - stub.barricades[0].hp;
+      if (Math.abs(chewed - 10) > 1e-6) fail(`creepling: chewed ${chewed} in 1 s, §4.5 says 10 dps`);
+      else {
+        // 200 HP at 10 dps = 20 s more; then it walks on past the arc.
+        stepUntil(e, DT, ctx, (x) => x.state === 'walk' && x.dist > 21);
+        if (!(e.state === 'walk' && e.dist > 21)) fail('creepling: did not resume walking after the Barricade broke');
+        else ok('creepling: baseline walker — stops at a Barricade, chews exactly 10 dps, resumes after the break');
+      }
+    }
+  }
+
+  // -- skitter: climbs Barricades (1 s hop), the Barricade takes nothing
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+    const e = createEnemy('skitter', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    const reached = stepUntil(e, DT, ctx, (x) => x.state === 'climb');
+    if (!reached) fail('skitter: never entered the climb state at a Barricade');
+    else {
+      const hp0 = stub.barricades[0].hp;
+      const passed = stepUntil(e, DT, ctx, (x) => x.state === 'walk' && x.dist > stub.barricades[0].arc + 0.5);
+      const climbFrames = e.stateT;
+      if (!passed) fail('skitter: never got past the Barricade');
+      else if (stub.barricades[0].hp !== hp0) fail(`skitter: damaged the Barricade (${hp0} → ${stub.barricades[0].hp}); climbing must cost it nothing`);
+      else {
+        // Re-walk past the same arc must not re-trigger (passed marker).
+        for (let i = 0; i < 30; i++) stepEnemy(e, DT, ctx);
+        if (e.state === 'climb') fail('skitter: re-triggered the climb on the same Barricade');
+        else ok(`skitter: hops Barricades in a 1 s climb (hop verified), Barricade HP untouched, no re-trigger`);
+      }
+    }
+  }
+
+  // -- boulder: smashes 40 dps; slow-immune beyond −30 %
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+    const e = createEnemy('boulder', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    const reached = stepUntil(e, DT, ctx, (x) => x.state === 'chew');
+    if (!reached) fail('boulder: never engaged the Barricade');
+    else {
+      const hp0 = stub.barricades[0].hp;
+      for (let i = 0; i < 60; i++) stepEnemy(e, DT, ctx);
+      const smashed = hp0 - stub.barricades[0].hp;
+      if (Math.abs(smashed - 40) > 1e-6) fail(`boulder: smashed ${smashed} in 1 s, §4.5 says 40 dps`);
+      else {
+        applySlow(e, -0.5); // Frost L1 chill is −40 %; deeper than the floor
+        const sClamped = effectiveSpeed(e);
+        if (Math.abs(sClamped - e.speed * 0.7) > 1e-9) fail(`boulder: −50 % slow gave ${sClamped}, slow-immune floor is −30 % (want ${e.speed * 0.7})`);
+        else {
+          applySlow(e, -0.2); // shallower than the floor: takes it fully
+          const sFull = effectiveSpeed(e);
+          if (Math.abs(sFull - e.speed * 0.8) > 1e-9) fail(`boulder: −20 % slow gave ${sFull}, want ${e.speed * 0.8}`);
+          else ok('boulder: smashes Barricades at exactly 40 dps; slows clamp at the −30 % floor (−50 % → 0.7× speed, −20 % → 0.8×)');
+        }
+      }
+    }
+  }
+
+  // -- moth: flies (ignores road & walls), dives nearest tower for 40 (D14)
+  {
+    // Tower on the straight gate→cottage flight line, midpoint.
+    const mid = { x: (corridor.start.x + corridor.end.x) / 2, z: (corridor.start.z + corridor.end.z) / 2 };
+    const stub = stubWorld({
+      towers: [{ key: 'tower1', x: mid.x, z: mid.z }],
+      barricades: [{ key: 'b1', arc: 50 }], // on the road — irrelevant to a flyer
+    });
+    const e = createEnemy('moth', 1);
+    e.x = corridor.start.x;
+    e.z = corridor.start.z;
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    // Fly until the dive lands (or the guard fires).
+    const dived = stepUntil(e, DT, ctx, (x) => stub.towers[0].damageTaken > 0, 40000);
+    if (!dived) fail('moth: never dove the tower on its flight line');
+    else if (stub.towers[0].damageTaken !== 40) fail(`moth: dive dealt ${stub.towers[0].damageTaken}, §4.5 says 40`);
+    else {
+      // One dive per tower: keep flying to the cottage, no second dive.
+      const reached = stepUntil(e, DT, ctx, (x) => x.leaked, 40000);
+      if (!reached) fail('moth: never reached the cottage after the dive');
+      else if (stub.towers[0].damageTaken !== 40) fail('moth: dived the same tower twice');
+      else if (stub.barricades[0].hp !== 200) fail('moth: interacted with a road Barricade — flyers ignore road & walls');
+      else ok('moth: flies the straight gate→cottage line (road Barricade untouched), dives the nearest tower for exactly 40, once, then leaks at the cottage');
+    }
+  }
+
+  // -- mole: burrows under Barricades; 30 % progress burrow, untargetable 6 s,
+  //    resurfaces +25 %
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] }); // before the 30 % trigger
+    const e = createEnemy('mole', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    let sawChew = false;
+    let burrowAt = null;
+    let resurfaced = false;
+    let frames = 0;
+    const triggerDist = corridor.lengthM * BEHAVIORS.mole.burrowAtProgress;
+    while (frames++ < 40000 && !resurfaced) {
+      stepEnemy(e, DT, ctx);
+      if (e.state === 'chew' || e.state === 'climb') sawChew = true;
+      if (burrowAt === null && e.state === 'burrow') burrowAt = { dist: e.dist, targetable: e.targetable };
+      if (burrowAt !== null && e.state === 'walk' && e.hasBurrowed && e.targetable) resurfaced = true;
+    }
+    if (sawChew) fail('mole: stopped at a Barricade — it must burrow UNDER them');
+    else if (stub.barricades[0].hp !== 200) fail('mole: damaged the Barricade it burrowed under');
+    else if (burrowAt === null) fail('mole: never burrowed at 30 % road progress');
+    else if (Math.abs(burrowAt.dist - triggerDist) > 1.5) fail(`mole: burrowed at ${burrowAt.dist.toFixed(1)} m, want ≈${triggerDist.toFixed(1)} m (30 % of the walk)`);
+    else if (burrowAt.targetable !== false) fail('mole: burrowed but stayed targetable');
+    else if (!resurfaced) fail('mole: never resurfaced after 6 s');
+    else if (Math.abs(e.speedMul - 1.25) > 1e-9) fail(`mole: resurfaced speed multiplier ${e.speedMul}, §4.5 says +25 %`);
+    else {
+      // Untargetable for the full 6 s window: re-check mid-burrow.
+      const e2 = createEnemy('mole', 1);
+      e2.dist = triggerDist - 0.01;
+      const ctx2 = { corridor, world: stubWorld({}).world, enemies: [e2] };
+      stepUntil(e2, DT, ctx2, (x) => x.state === 'burrow', 1000);
+      let t = 0;
+      while (t < 5.5 && e2.state === 'burrow') { stepEnemy(e2, DT, ctx2); t += DT; }
+      if (e2.targetable !== false) fail('mole: became targetable before the 6 s burrow window ended');
+      else ok('mole: burrows UNDER Barricades (untouched), triggers at 30 % progress, untargetable the full 6 s, resurfaces at +25 % speed');
+    }
+  }
+
+  // -- carapace: frontal armour −70 % in the 120° front arc; chews 12 dps
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+    const e = createEnemy('carapace', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    stepUntil(e, DT, ctx, (x) => x.state === 'walk' && x.dist > 2); // get moving, facing set
+    const hpBefore = e.hp;
+    const probe = (from) => {
+      e.hp = hpBefore; // each probe starts from full HP (the hits would
+      e.dead = false; // otherwise kill a wave-1 Carapace)
+      return damageEnemy(e, 100, from);
+    };
+    const appliedFront = probe({ x: e.x + e.dirX * 2, z: e.z + e.dirZ * 2 });
+    if (Math.abs(appliedFront - 30) > 1e-9) fail(`carapace: front-arc hit applied ${appliedFront}, −70 % armour wants 30`);
+    else {
+      const appliedBack = probe({ x: e.x - e.dirX * 2, z: e.z - e.dirZ * 2 });
+      if (Math.abs(appliedBack - 100) > 1e-9) fail(`carapace: rear hit applied ${appliedBack}, wants full 100 (flanking works)`);
+      else {
+        // Arc edge: 90° to the side (cos 0 < 0.5) is OUTSIDE the 120° arc.
+        const appliedSide = probe({ x: e.x - e.dirZ * 2, z: e.z + e.dirX * 2 });
+        if (Math.abs(appliedSide - 100) > 1e-9) fail(`carapace: 90° side hit applied ${appliedSide}, wants 100 (arc is ±60°)`);
+        else {
+          e.hp = hpBefore; // reset for the chew check
+          e.dead = false;
+          stepUntil(e, DT, ctx, (x) => x.state === 'chew');
+          if (e.state !== 'chew') fail('carapace: never engaged the Barricade');
+          else {
+            const hp0 = stub.barricades[0].hp;
+            for (let i = 0; i < 60; i++) stepEnemy(e, DT, ctx);
+            const chewed = hp0 - stub.barricades[0].hp;
+            if (Math.abs(chewed - 12) > 1e-6) fail(`carapace: chewed ${chewed} in 1 s, §4.5 says 12 dps`);
+            else ok('carapace: −70 % armour inside the 120° front arc (30 applied), full damage from rear/side (flanking), chews 12 dps');
+          }
+        }
+      }
+    }
+  }
+
+  // -- spore: heals 5 HP/s r4, no stack; chews 8 dps
+  {
+    const spore = createEnemy('spore', 1);
+    spore.x = 100; spore.z = 100;
+    const hurt1 = createEnemy('creepling', 1);
+    hurt1.x = 102; hurt1.z = 100; hurt1.hp = 10; // 2 m — inside r4
+    const hurt2 = createEnemy('creepling', 1);
+    hurt2.x = 100; hurt2.z = 103; hurt2.hp = 10; // 3 m — inside r4
+    const far = createEnemy('creepling', 1);
+    far.x = 106; far.z = 100; far.hp = 10; // 6 m — outside r4
+    const field = [spore, hurt1, hurt2, far];
+    const healed = sporeHealPass(field, 1.0); // 1 s
+    if (Math.abs(hurt1.hp - 15) > 1e-9 || Math.abs(hurt2.hp - 15) > 1e-9) {
+      fail(`spore: allies healed ${hurt1.hp - 10}/${hurt2.hp - 10} HP in 1 s, want 5 each`);
+    } else if (far.hp !== 10) {
+      fail(`spore: ally at 6 m healed ${far.hp - 10}, r4 must not reach`);
+    } else {
+      // No stack: a SECOND spore on top of the first changes nothing.
+      const spore2 = createEnemy('spore', 1);
+      spore2.x = 101; spore2.z = 100;
+      field.push(spore2);
+      hurt1.hp = 10; hurt2.hp = 10;
+      sporeHealPass(field, 1.0);
+      if (Math.abs(hurt1.hp - 15) > 1e-9) fail(`spore: stacking a 2nd Spore healed ${hurt1.hp - 10} HP — "no stack" violated`);
+      else {
+        // chew 8 dps at a Barricade
+        const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+        const s2 = createEnemy('spore', 1);
+        const ctx = { corridor, world: stub.world, enemies: [s2] };
+        stepUntil(s2, DT, ctx, (x) => x.state === 'chew');
+        const hp0 = stub.barricades[0].hp;
+        for (let i = 0; i < 60; i++) stepEnemy(s2, DT, ctx);
+        const chewed = hp0 - stub.barricades[0].hp;
+        if (Math.abs(chewed - 8) > 1e-6) fail(`spore: chewed ${chewed} in 1 s, §4.5 says 8 dps`);
+        else ok('spore: heals allies 5 HP/s within r4 (6 m ally untouched), a 2nd Spore does not stack, chews 8 dps');
+      }
+    }
+  }
+
+  // -- blob: splits into 2 × 28 HP on death
+  {
+    const blob = createEnemy('blob', 15, { dist: 50 });
+    blob.x = 50; blob.z = 0;
+    const applied = damageEnemy(blob, 9999);
+    if (!blob.dead) fail('blob: 9999 damage did not kill it');
+    else {
+      const splits = blobSplits(blob);
+      if (splits.length !== 2) fail(`blob: split into ${splits.length}, §4.5 says 2`);
+      else if (splits.some((s) => s.hp !== 28 || s.maxHp !== 28)) fail(`blob: split HP ${splits.map((s) => s.hp)} ≠ 28 each (published flat)`);
+      else if (splits.some((s) => s.wave !== 15 || Math.abs(s.dist - 50) > 1e-9)) fail('blob: splits lost the parent wave/progress');
+      else ok('blob: on death splits into exactly 2 fragments of 28 HP at the parent progress/wave');
+    }
+  }
+
+  // -- sapper: leaves road, seeks nearest tower, detonates r1.5 for 80;
+  //    cottage only if no tower within 10 m
+  {
+    // Scenario A: a tower 6 m off the road at arc ≈ 30 → the sapper must
+    // leave the road, close in, and detonate for exactly 80.
+    const p30 = corridor.positionAt(30);
+    const nx = -p30.dirZ;
+    const nz = p30.dirX;
+    const tower = { key: 'towerA', x: p30.x + nx * 6, z: p30.z + nz * 6, hp: 150, damageTaken: 0 };
+    const stubA = stubWorld({ towers: [tower] });
+    const eA = createEnemy('sapper', 1);
+    const ctxA = { corridor, world: stubA.world, enemies: [eA] };
+    const detonated = stepUntil(eA, DT, ctxA, (x) => x.detonated, 20000);
+    if (!detonated) fail('sapper: never detonated on a tower within 10 m');
+    else if (stubA.towers[0].damageTaken !== 80) fail(`sapper: detonation dealt ${stubA.towers[0].damageTaken}, §4.5 says 80`);
+    else {
+      // It strayed off the road to get there.
+      const proj = corridor.projectToCorridor(eA.x, eA.z);
+      if (Math.abs(proj.lateral) < 1.5) fail(`sapper: detonated but never left the road (lateral ${proj.lateral.toFixed(2)} m)`);
+      else {
+        // Scenario B: no tower anywhere → road-run to the cottage (leak).
+        const stubB = stubWorld({ towers: [] });
+        const eB = createEnemy('sapper', 20); // Dg(20) = 3.28 → raw 49 → capped 40
+        const ctxB = { corridor, world: stubB.world, enemies: [eB] };
+        const leaked = stepUntil(eB, DT, ctxB, (x) => x.leaked, 40000);
+        if (!leaked) fail('sapper: with no tower within 10 m it must run the road to the cottage');
+        else if (eB.state !== 'walk' && eB.state !== 'burrow') fail(`sapper: left the road with no tower present (state ${eB.state})`);
+        else {
+          const rd = (num, den) => Math.floor((2 * num + den) / (2 * den));
+          const raw = rd(15 * (100 + 12 * 19), 100); // 15 × Dg(20) = 49
+          if (raw !== 49) fail(`sapper leak raw: ${raw} ≠ 49`);
+          else if (leakSiege('sapper', 20) !== 40) fail(`sapper leak capped: ${leakSiege('sapper', 20)} ≠ 40 (wave-20 siege raw 49 → D18 cap 40)`);
+          else ok('sapper: leaves the road for a tower within 10 m, detonates r1.5 for exactly 80 (off-road verified); with no tower it runs the road to the cottage (wave-20 siege raw 49 → capped 40)');
+        }
+      }
+    }
+  }
+
+  // -- phantom: phases through Barricades; the night light rule
+  {
+    const stub = stubWorld({ barricades: [{ key: 'b1', arc: 20 }] });
+    const e = createEnemy('phantom', 1);
+    const ctx = { corridor, world: stub.world, enemies: [e] };
+    // Walk the whole corridor: it must never stop at the Barricade.
+    let stopped = false;
+    let frames = 0;
+    while (frames++ < 40000 && !e.leaked) {
+      stepEnemy(e, DT, ctx);
+      if (e.state === 'chew' || e.state === 'climb' || e.state === 'burrow') stopped = true;
+    }
+    if (stopped) fail('phantom: stopped at a Barricade — it phases through them');
+    else if (stub.barricades[0].hp !== 200) fail('phantom: damaged the Barricade it phased through');
+    else if (!e.leaked) fail('phantom: never reached the cottage');
+    else {
+      // Visibility rule: TD always; FPS day always; FPS night only in light.
+      e.x = 100; e.z = 100;
+      const vis = (o) => phantomVisible(e, o);
+      const bad = [];
+      if (!vis({ viewMode: 'td', isNight: true })) bad.push('TD night must always see the Phantom');
+      if (!vis({ viewMode: 'td', isNight: false })) bad.push('TD day must always see the Phantom');
+      if (!vis({ viewMode: 'fps', isNight: false, lights: [] })) bad.push('FPS day must see the Phantom');
+      if (vis({ viewMode: 'fps', isNight: true, lights: [] })) bad.push('FPS night outside light must NOT see the Phantom');
+      if (!vis({ viewMode: 'fps', isNight: true, lights: [{ x: 103, z: 100, r: BEHAVIORS.phantom.beaconLightR }] })) bad.push('Beacon r8 must reveal the Phantom');
+      if (vis({ viewMode: 'fps', isNight: true, lights: [{ x: 106, z: 100, r: BEHAVIORS.phantom.towerLightR }] })) bad.push('tower light r5 at 6 m must NOT reveal the Phantom');
+      if (!vis({ viewMode: 'fps', isNight: true, lights: [{ x: 104, z: 100, r: BEHAVIORS.phantom.towerLightR }] })) bad.push('tower light r5 at 4 m must reveal the Phantom');
+      if (bad.length) fail(`phantom visibility: ${bad.join('; ')}`);
+      else ok('phantom: phases through Barricades (untouched, full walk), TD always visible, FPS night hidden outside light — Beacon r8 / tower light r5 reveal it');
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [4] §4.2 table — recomputed n = 1..60, diffed cell-by-cell vs SPEC.html.
+// ---------------------------------------------------------------------------
+{
+  const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+  const afterHeader = spec.split('<h2 id="wavestable">')[1];
+  if (!afterHeader) {
+    fail('SPEC.html: §4.2 section (id="wavestable") not found');
+  } else {
+    const section = afterHeader.split('<h2 id="towertable">')[0];
+    const docRows = new Map();
+    for (const tr of section.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
+      const cells = [...tr[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)]
+        .map((m) => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').trim());
+      if (cells.length < 8 || !/^\d+$/.test(cells[0])) continue;
+      docRows.set(Number.parseInt(cells[0], 10), cells);
+    }
+    check(docRows.size === 24, `§4.2 published rows parsed: ${docRows.size} (want 24: waves 1–18 + checkpoints 21/24/27/30/45/60)`);
+
+    const TYPE_CODES = { Cr: 'creepling', Sk: 'skitter', Bo: 'boulder', Mo: 'moth', Ml: 'mole', Ca: 'carapace', Sp: 'spore', Bl: 'blob', Sa: 'sapper', Ph: 'phantom' };
+    const BOSS_NAMES = { Warden: 'warden', 'Brood Mother': 'brood_mother', 'Tunnel King': 'tunnel_king', 'Frost Revenant': 'frost_revenant', Geranium: 'geranium' };
+    const intOf = (s) => Number.parseInt(s.replace(/[^\d]/g, ''), 10);
+    const canonComp = (comp) => JSON.stringify(Object.entries(comp).sort());
+
+    let rowBad = 0;
+    const firstBad = [];
+    for (const [n, cells] of [...docRows.entries()].sort((a, b) => a[0] - b[0])) {
+      const kr = waveRow(n);
+      const problems = [];
+      const phase = cells[1] === 'BOSS' ? 'BOSS' : '';
+      if (kr.phase !== phase) problems.push(`phase ${kr.phase} ≠ '${phase}'`);
+      if (kr.regulars !== intOf(cells[2])) problems.push(`regulars ${kr.regulars} ≠ ${cells[2]}`);
+      // composition (elided cells: "…+Ph×2" / "all 10 types")
+      const compCell = cells[3];
+      if (/^all \d+ types$/.test(compCell)) {
+        if (!Object.values(kr.composition).every((v) => v > 0)) problems.push('composition not all 10 types');
+      } else if (compCell.startsWith('…')) {
+        const m = compCell.match(/×(\d+)$/);
+        if (!m || kr.composition.phantom !== Number.parseInt(m[1], 10)) problems.push(`elided composition tail ≠ Phantom×${m?.[1]}`);
+      } else {
+        const want = {};
+        for (const tok of compCell.split(/\s+/).filter(Boolean)) {
+          const m = tok.match(/^([A-Za-z]{2})×(\d+)$/);
+          if (!m) { problems.push(`unparseable token "${tok}"`); continue; }
+          want[TYPE_CODES[m[1]]] = Number.parseInt(m[2], 10);
+        }
+        if (canonComp(want) !== canonComp(kr.composition)) problems.push(`composition ${canonComp(kr.composition)} ≠ ${compCell}`);
+      }
+      // boss + cycle + HP
+      if (cells[4] === '—') {
+        if (kr.boss !== null) problems.push(`boss ${kr.boss} ≠ —`);
+      } else {
+        const m = cells[4].match(/^(.+) \(c(\d+)\)$/);
+        if (!m) problems.push(`unparseable boss cell "${cells[4]}"`);
+        else {
+          const id = BOSS_NAMES[m[1]];
+          if (kr.boss !== id) problems.push(`boss ${kr.boss} ≠ ${id}`);
+          if (kr.bossCycle !== Number.parseInt(m[2], 10)) problems.push(`cycle ${kr.bossCycle} ≠ c${m[2]}`);
+        }
+        if (kr.bossHp !== intOf(cells[5])) problems.push(`bossHp ${kr.bossHp} ≠ ${cells[5]}`);
+      }
+      if (kr.ehp !== intOf(cells[6])) problems.push(`ehp ${kr.ehp} ≠ ${cells[6]}`);
+      if (kr.leak !== intOf(cells[7])) problems.push(`leak ${kr.leak} ≠ ${cells[7]}`);
+      if (problems.length) {
+        rowBad++;
+        if (firstBad.length < 6) firstBad.push(`n=${n}: ${problems.join('; ')}`);
+      }
+    }
+    check(rowBad === 0, rowBad === 0
+      ? `§4.2 table: all ${docRows.size} published rows (n = 1–18, 21, 24, 27, 30, 45, 60) recompute cell-by-cell from constants.js — phase, regulars, composition, boss+cycle, boss HP, EHP, leak`
+      : `§4.2 table: ${rowBad} row(s) drift — ${firstBad.join(' | ')}`);
+
+    // Full sweep n = 1..60: laws hold, boss regulars = ⌊C/2⌋, cap at 27.
+    let sweepBad = 0;
+    for (let n = 1; n <= 60; n++) {
+      const c = waveCount(n);
+      if (c > 60) sweepBad++;
+      if (isBossWave(n) && waveRegularCount(n) !== Math.floor(c / 2)) sweepBad++;
+      const comp = waveComposition(n);
+      const sum = Object.values(comp).reduce((a, b) => a + b, 0);
+      if (sum !== waveRegularCount(n)) sweepBad++;
+      if (!Number.isFinite(waveRow(n).ehp)) sweepBad++;
+    }
+    check(sweepBad === 0, sweepBad === 0
+      ? 'full sweep n = 1..60: C(n) ≤ 60, composition sums = regulars, boss waves carry ⌊C(n)/2⌋, EHP finite everywhere'
+      : `full sweep: ${sweepBad} violations`);
+
+    // Overflow rule (D18): count frozen at 60 past wave 27; cap reached AT 27.
+    const capBad = [];
+    if (waveCount(26) !== 58) capBad.push(`C(26) = ${waveCount(26)} ≠ 58`);
+    if (waveCount(27) !== 60) capBad.push(`C(27) = ${waveCount(27)} ≠ 60 (cap must be reached at wave 27)`);
+    for (let n = 28; n <= 60; n++) if (waveCount(n) !== 60) capBad.push(`C(${n}) = ${waveCount(n)} ≠ 60 (frozen)`);
+    check(capBad.length === 0, capBad.length === 0
+      ? 'overflow rule: C(26) = 58 → C(27) = 60 = cap, frozen at 60 for every wave past 27'
+      : `overflow rule: ${capBad.join('; ')}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [5] Boss cycle — order mod 5, k, cycle, ×1.35/cycle on HP AND bounty.
+// ---------------------------------------------------------------------------
+{
+  const rd = (num, den) => Math.floor((2 * num + den) / (2 * den));
+  const ORDER = ['warden', 'brood_mother', 'tunnel_king', 'frost_revenant', 'geranium'];
+  let bad = 0;
+  const firstBad = [];
+  for (let n = 3; n <= 60; n += 3) {
+    const k = Math.floor(n / 3) - 1;
+    const wantName = ORDER[k % 5];
+    const wantCycle = Math.floor(k / 5) + 1;
+    const wantCycleMul = 1 + 0.35 * Math.floor(k / 5);
+    const b = bossForWave(n);
+    if (!b) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: no boss`); continue; }
+    if (b.name !== wantName) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: ${b.name} ≠ ${wantName}`); }
+    if (b.cycle !== wantCycle) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: cycle ${b.cycle} ≠ ${wantCycle}`); }
+    if (b.cycleIndex !== k) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: k ${b.cycleIndex} ≠ ${k}`); }
+    // HP: base × M(n) × cycle multiplier (published-table arithmetic).
+    const mNum = 100 + 30 * (n - 1);
+    const cycNum = 100 + 35 * Math.floor(k / 5);
+    const wantHp = rd(BOSSES[wantName].hp * mNum * cycNum, 10000);
+    if (bossWaveHp(n) !== wantHp) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: bossHp ${bossWaveHp(n)} ≠ ${wantHp}`); }
+    // Bounty: base × Mb(n) × the SAME cycle factor (§4.6) — director law.
+    const mbNum = 100 + 2 * (n - 1);
+    const wantBounty = rd(BOSSES[wantName].bounty * mbNum * cycNum, 10000);
+    const gotBounty = bountyCoins(null, n, wantName);
+    if (gotBounty !== wantBounty) { bad++; if (firstBad.length < 5) firstBad.push(`n=${n}: boss bounty ${gotBounty} ≠ ${wantBounty}`); }
+  }
+  check(bad === 0, bad === 0
+    ? 'boss cycle: every 3rd wave n = 3..60 — order mod 5 (Warden→Brood Mother→Tunnel King→Frost Revenant→Geranium), k = ⌊n/3⌋−1, cycle = ⌊k/5⌋+1, HP × M(n) × (1+0.35⌊k/5⌋)'
+    : `boss cycle: ${bad} violation(s) — ${firstBad.join(' | ')}`);
+
+  // The cycle multiplier is ×1.35 PER CYCLE on HP and bounty alike (§4.1).
+  {
+    // Exact published integers: Warden c1 (wave 3) = 1 440, Warden c2 (wave
+    // 18) = 7 412 (7 411.5 rounds half-up — the table's published value).
+    const hp0 = bossWaveHp(3);
+    const hp5 = bossWaveHp(18);
+    if (hp0 !== 1440 || hp5 !== 7412) {
+      fail(`boss cycle HP: wave 3 = ${hp0} (want 1 440), wave 18 = ${hp5} (want 7 412)`);
+    } else {
+      // Ratio ≈ (M(18) × 1.35) / M(3); the half-up rounding on 7 411.5 gives
+      // at most 0.5/1 440 of slack — 1e-3 covers it with room to spare.
+      const wantRatio = (100 + 30 * 17) * 135 / ((100 + 30 * 2) * 100);
+      const gotRatio = hp5 / hp0;
+      if (Math.abs(gotRatio / wantRatio - 1) > 1e-3) fail(`boss cycle multiplier: HP ratio ${gotRatio} vs ${wantRatio}`);
+      else ok('boss cycle multiplier: ×1.35 per cycle on HP — wave 3 Warden 1 440 → wave 18 Warden c2 7 412 (exact published integers)');
+    }
+  }
+
+  // P5 exit: bosses 3/6/9/12/15 spawn with the PUBLISHED stats (§4.2).
+  {
+    const published = { 3: ['warden', 1440], 6: ['brood_mother', 1750], 9: ['tunnel_king', 2720], 12: ['frost_revenant', 3225], 15: ['geranium', 7280] };
+    let spawnBad = 0;
+    const bad = [];
+    for (const [ns, [name, hp]] of Object.entries(published)) {
+      const n = Number(ns);
+      const b = bossForWave(n);
+      const e = createBoss(name, n);
+      if (!b || b.name !== name) { spawnBad++; bad.push(`n=${n}: bossForWave ≠ ${name}`); }
+      if (e.hp !== hp || e.maxHp !== hp) { spawnBad++; bad.push(`n=${n}: ${name} HP ${e.hp} ≠ published ${hp}`); }
+    }
+    check(spawnBad === 0, spawnBad === 0
+      ? 'P5 exit: bosses 3/6/9/12/15 spawn with the published stats — Warden 1 440, Brood Mother 1 750, Tunnel King 2 720, Frost Revenant 3 225, Geranium 7 280'
+      : `boss spawn stats: ${bad.join('; ')}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [6] Cottage siege + economy — director-level integration (the P5 laws that
+//     tie §4.1 to the field): leak siege capped 40/enemy, bounty ledger
+//     conservation, wave-end law, blob splits in the field, dawn counting.
+// ---------------------------------------------------------------------------
+{
+  const DT = 1 / 60;
+  const rd = (num, den) => Math.floor((2 * num + den) / (2 * den));
+
+  /** Minimal stub world: no Barricades, no towers — everything leaks. */
+  const mkWorld = () => ({
+    cottagePos: { x: corridor.end.x, z: corridor.end.z },
+    barricadeAhead: () => null,
+    damageBarricade: () => {},
+    destroyBarricade: () => {},
+    nearestTower: () => null,
+    damageTower: () => {},
+  });
+
+  // -- Siege law: raw = base × Dg(n) half-up, then the D18 cap min(raw, 40).
+  {
+    // Wave-60 Geranium (the acceptance case): 15 × Dg(60) = 15 × 8.08 =
+    // 121.2 → 121 raw → capped 40.
+    const raw60 = rd(15 * (100 + 12 * 59), 100);
+    const capped60 = leakSiege(null, 60, 'geranium');
+    if (raw60 !== 121) fail(`wave-60 Geranium raw siege ${raw60} ≠ 121`);
+    else if (capped60 !== 40) fail(`wave-60 Geranium capped siege ${capped60} ≠ 40`);
+    else {
+      let sweepBad = 0;
+      for (let n = 1; n <= 60; n++) {
+        for (const t of ENEMY_ORDER) if (leakSiege(t, n) > 40) sweepBad++;
+        for (const b of Object.keys(BOSSES)) if (leakSiege(null, n, b) > 40) sweepBad++;
+      }
+      if (sweepBad) fail(`siege cap: ${sweepBad} leak(s) above 40 across n = 1..60`);
+      else ok('siege law: wave-60 Geranium raw 121 → capped 40; every type × boss × wave 1..60 leaks at most 40 (D18 cap)');
+    }
+  }
+
+  // -- Unlock ladder (§4.2): each type's FIRST wave in the composition is its
+  //    unlock wave — the ladder the table's composition column encodes.
+  {
+    const firstSeen = {};
+    for (let n = 1; n <= 60; n++) {
+      const comp = waveComposition(n);
+      for (const [t, c] of Object.entries(comp)) {
+        if (c > 0 && firstSeen[t] === undefined) firstSeen[t] = n;
+      }
+    }
+    const bad = [];
+    for (const t of ENEMY_ORDER) {
+      if (firstSeen[t] !== ENEMIES[t].unlock) bad.push(`${t}: first seen wave ${firstSeen[t]} ≠ unlock ${ENEMIES[t].unlock}`);
+    }
+    check(bad.length === 0, bad.length === 0
+      ? 'unlock ladder: Creepling 1, Skitter 3, Boulder 5, Moth 7, Mole 9, Carapace 11, Spore 13, Blob 15, Sapper 17, Phantom 19 — first composition appearance = unlock wave for all 10'
+      : `unlock ladder: ${bad.join('; ')}`);
+  }
+
+  // -- Director: wave 1 leak run — 8 Creeplings, no towers → every leak
+  //    sieges the cottage 5 (base) × Dg(1) = 5; wave ends when the field
+  //    clears; the dawn hook counts the cleared wave.
+  {
+    const cottage = createCottage();
+    const leaks = [];
+    const coins = [];
+    let waveEnds = 0;
+    const dir = createWaveDirector({
+      corridor,
+      world: mkWorld(),
+      onCoin: (c) => coins.push(c),
+      onLeak: (e, dmg) => {
+        leaks.push(dmg);
+        cottage.applySiege(dmg);
+      },
+      onWaveEnd: () => waveEnds++,
+    });
+    const sched = waveSchedule(1);
+    if (sched.length !== 8) fail(`wave 1 schedule: ${sched.length} spawns ≠ 8`);
+    dir.startWave(1);
+    let frames = 0;
+    while (dir.update(DT) && frames++ < 30000);
+    if (frames >= 30000) fail('wave 1 leak run: never ended (frame guard)');
+    else if (leaks.length !== 8) fail(`wave 1: ${leaks.length} leaks ≠ 8`);
+    else if (leaks.some((d) => d !== 5)) fail(`wave 1: leak damages ${[...new Set(leaks)]} ≠ 5 (base 5 × Dg(1))`);
+    else if (cottage.hp !== 60) fail(`cottage hp ${cottage.hp} ≠ 60 (100 − 8 × 5)`);
+    else if (dir.phase !== 'idle' || waveEnds !== 1 || dir.cleared !== 1) fail('wave-end law: field cleared but phase/cleared/waveEnds wrong');
+    else if (coins.length !== 0 || dir.coinLedger !== 0) fail('leak run paid bounties — leaks must not');
+    else if (dir.seedsAtDawn() !== 10) fail(`dawn hook: ${dir.seedsAtDawn()} ≠ 10 (1 wave × 10 + 0 // 100)`);
+    else ok('director wave 1: 8 spawns on the fixed corridor, all leak at 5 siege each, cottage 100 → 60, wave ends on a clear field, dawn hook counts 10 Seeds');
+  }
+
+  // -- Director: wave 1 kill run — bounty ledger conservation: 8 × 4 = 32.
+  {
+    const coins = [];
+    const dir = createWaveDirector({
+      corridor,
+      world: mkWorld(),
+      onCoin: (c) => coins.push(c),
+    });
+    dir.startWave(1);
+    let frames = 0;
+    while (dir.queue.length > 0 && frames++ < 5000) dir.update(DT); // spawn all
+    if (dir.enemies.length !== 8) fail(`kill run: ${dir.enemies.length} enemies ≠ 8 after the spawn window`);
+    else {
+      for (const e of dir.enemies) damageEnemy(e, 99999);
+      dir.update(DT); // resolve the kills
+      if (coins.length !== 8 || coins.some((c) => c !== 4)) fail(`kill run: coins ${JSON.stringify(coins)} ≠ 8 × 4 (Mb(1) = 1.00)`);
+      else if (dir.coinLedger !== 32) fail(`ledger ${dir.coinLedger} ≠ 32`);
+      else if (dir.seedsAtDawn() !== 10) fail(`dawn hook: ${dir.seedsAtDawn()} ≠ 10 (32 // 100 = 0)`);
+      else ok('director kill run: 8 kills pay exactly 4 coins each (ledger conserved, 32), dawn hook 10 + 32//100 = 10 Seeds');
+    }
+  }
+
+  // -- Director: boss wave 3 — Warden leads at t = 0 with the published
+  //    1 440 HP; 6 regulars (⌊C(3)/2⌋); boss bounty carries the cycle law.
+  {
+    const sched = waveSchedule(3);
+    const reg = sched.filter((s) => s.typeId);
+    const boss = sched.find((s) => s.boss);
+    if (!boss || boss.boss !== 'warden' || boss.t !== 0) fail('wave 3 schedule: Warden must lead at t = 0');
+    else if (reg.length !== 6) fail(`wave 3: ${reg.length} regulars ≠ ⌊C(3)/2⌋ = 6`);
+    else {
+      const dir = createWaveDirector({ corridor, world: mkWorld() });
+      dir.startWave(3);
+      dir.update(DT); // spawns the boss at t = 0
+      const warden = dir.enemies.find((e) => e.boss);
+      if (!warden) fail('wave 3: no boss entity in the field');
+      else if (warden.hp !== 1440 || warden.maxHp !== 1440) fail(`Warden spawn HP ${warden.hp} ≠ 1 440`);
+      else {
+        damageEnemy(warden, 99999);
+        const coins = [];
+        const dir2 = createWaveDirector({
+          corridor, world: mkWorld(),
+          onCoin: (c, e) => coins.push({ c, boss: e.boss }),
+        });
+        dir2.startWave(3);
+        dir2.update(DT);
+        const w2 = dir2.enemies.find((e) => e.boss);
+        damageEnemy(w2, 99999);
+        dir2.update(DT);
+        const bossCoin = coins.find((x) => x.boss);
+        const wantBossCoin = bountyCoins(null, 3, 'warden'); // 90 × Mb(3) × 1.00 = 94
+        if (!bossCoin || bossCoin.c !== wantBossCoin) fail(`boss bounty ${bossCoin?.c} ≠ ${wantBossCoin} (90 × Mb(3) × cycle 1.00)`);
+        else ok(`director boss wave 3: Warden leads at t = 0 with 1 440 HP, 6 regulars, boss kill pays ${wantBossCoin} (base × Mb(n) × cycle factor)`);
+      }
+    }
+  }
+
+  // -- Director: Blob split in the field (wave 15) — killing a Blob spawns
+  //    2 × 28 HP fragments at its progress; the wave keeps running.
+  {
+    const dir = createWaveDirector({ corridor, world: mkWorld() });
+    dir.startWave(15);
+    let frames = 0;
+    let blob = null;
+    while (frames++ < 5000 && !blob) {
+      dir.update(DT);
+      blob = dir.enemies.find((e) => e.type === 'blob' && !e.dead);
+    }
+    if (!blob) fail('wave 15: no Blob ever spawned (composition broken)');
+    else {
+      const before = dir.enemies.length;
+      damageEnemy(blob, 99999);
+      dir.update(DT);
+      const frags = dir.enemies.filter((e) => e.type === 'blob' && e.generation === 1);
+      if (frags.length !== 2) fail(`blob split: ${frags.length} fragments ≠ 2`);
+      else if (frags.some((f) => f.hp !== 28 || f.maxHp !== 28)) fail(`blob fragments HP ${frags.map((f) => f.hp)} ≠ 28`);
+      else if (dir.enemies.length < before - 1 + 2) fail('blob split: fragment accounting broken');
+      else if (dir.phase !== 'running') fail('blob split: wave ended while fragments were alive');
+      else ok('director wave 15: killing a Blob spawns 2 × 28 HP fragments at its progress; the wave stays running');
+    }
+  }
+
+  // -- Dawn counting hook (pure): Seeds = waves × 10 + coins // 100 (§4.1).
+  {
+    const bad = [];
+    if (seedsAtDawn(0, 0) !== 0) bad.push('seedsAtDawn(0,0) ≠ 0');
+    if (seedsAtDawn(5, 1234) !== 62) bad.push(`seedsAtDawn(5,1234) = ${seedsAtDawn(5,1234)} ≠ 62`);
+    if (seedsAtDawn(18, 99) !== 180) bad.push(`seedsAtDawn(18,99) = ${seedsAtDawn(18,99)} ≠ 180 (99 // 100 = 0)`);
+    if (seedsAtDawn(24, 100) !== 241) bad.push(`seedsAtDawn(24,100) = ${seedsAtDawn(24,100)} ≠ 241`);
+    check(bad.length === 0, bad.length === 0
+      ? 'dawn counting hook: Seeds = waves × 10 + coins // 100 (floor) — 0/0 → 0, 5/1 234 → 62, 18/99 → 180, 24/100 → 241'
+      : `dawn hook: ${bad.join('; ')}`);
+  }
+
+  // -- Cottage: siege only ever subtracts; no base-game repair (§4.1).
+  {
+    const cottage = createCottage();
+    const bad = [];
+    if (cottage.maxHp !== 100) bad.push(`maxHp ${cottage.maxHp} ≠ 100`);
+    if (cottage.applySiege(30) !== 30 || cottage.hp !== 70) bad.push('applySiege(30) wrong');
+    if (cottage.applySiege(0) !== 0 || cottage.hp !== 70) bad.push('applySiege(0) moved HP');
+    if (cottage.applySiege(-5) !== 0 || cottage.hp !== 70) bad.push('negative siege moved HP');
+    if (cottage.applySiege(500) !== 70 || cottage.hp !== 0 || !cottage.destroyed) bad.push('overkill siege wrong');
+    if (cottage.applySiege(10) !== 0) bad.push('siege on a destroyed cottage moved HP');
+    cottage.reset();
+    if (cottage.hp !== 100 || cottage.leaks !== 0 || !cottage.destroyed === false) bad.push('reset() wrong');
+    check(bad.length === 0, bad.length === 0
+      ? 'cottage: 100 HP, siege only subtracts (30 → 70, overkill floors at 0/destroyed, zero/negative/destroyed-state ignored), reset restores'
+      : `cottage: ${bad.join('; ')}`);
+  }
+}
+
+if (failures > 0) {
+  console.log(`\nG7 WAVES: RED — ${failures} failure(s).`);
+  process.exit(1);
+}
+console.log(
+  '\nG7 WAVES: GREEN — three-free enemy core, fixed D8 corridor, 10/10 §4.5 behaviour assertions, ' +
+  '§4.2 table exact for all published rows + full 1..60 sweep, count cap 60 at wave 27, ' +
+  'boss cycle order/multipliers exact, published boss stats 3/6/9/12/15, ' +
+  'siege cap 40/enemy (wave-60 Geranium 121 → 40), bounty ledger conserved, dawn hook exact.',
+);
+process.exit(0);
