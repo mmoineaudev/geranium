@@ -1,13 +1,16 @@
-// GERANIUM — FPS player controller (SPEC §2.3 P2, §1.2).
+// GERANIUM — FPS player controller (SPEC §2.3 P2, §1.2; P3 view seam).
 //
 // Browser module: pointer-lock mouse look, physical-key bindings (keys.js —
 // AZERTY-safe, D17) and the three-free movement core (movement.js), the
 // exact code path G4 gates.
 //
-// Activation model: the page boots on the P1 overview camera; the first
-// click on the canvas activates the FPS view and requests pointer lock (a
-// user gesture is required for lock). P3 (Tab) replaces this with the
-// dual-view rig; until then one click = play.
+// P3 activation model (§1.10): the view manager owns the camera and decides
+// which view is live — the page boots on the TD rig, Tab flies to the
+// player's shoulders. main.js calls setEnabled(true/false) on those
+// transitions; while enabled in FPS view the controller simulates the player
+// and drives the camera, and getEyePose() reports the same pose to the view
+// manager so flights land on the live shoulders. The P2 click-to-activate
+// seam is gone: a click only (re-)requests pointer lock while FPS is enabled.
 //
 // Nothing here touches the §4.1 laws — speeds, accel, friction, gravity and
 // the jump apex live in constants.js and are asserted by G4.
@@ -22,7 +25,8 @@ const EYE_HEIGHT_M = 1.62; // eye above the feet (cosmetic; box is 1.8 m tall)
 
 /**
  * @param {object} o { camera, dom, island }
- * @returns {{update(dt), respawn(), active, locked, state, yaw, pitch}}
+ * @returns {{update(dt), setEnabled(v), getEyePose(), respawn(),
+ *            active, locked, state, keyState, yaw, pitch}}
  */
 export function createPlayerController({ camera, dom, island }) {
   // Spawn: the cottage plateau — flat, headroom-verified by G3 — facing the
@@ -43,20 +47,42 @@ export function createPlayerController({ camera, dom, island }) {
   // forward = (−sin yaw, −cos yaw) — the three.js YXZ camera convention
   let yaw = Math.atan2(-(gate.x - sx), -(gate.z - sz));
   let pitch = 0;
-  let active = false;
+  let enabled = false; // P3: the view manager enables this in FPS view
   let locked = false;
 
   camera.rotation.order = 'YXZ';
 
-  // --- activation: first click engages the FPS view + pointer lock ---------
-  dom.addEventListener('click', () => {
-    active = true;
+  function requestLock() {
     try {
       const p = dom.requestPointerLock();
       if (p && typeof p.catch === 'function') p.catch(() => {}); // denied: keys still drive
     } catch {
       /* pointer lock unavailable — movement still works */
     }
+  }
+
+  // --- activation (P3): the view manager calls setEnabled on Tab flights. ---
+  // setEnabled(true) happens inside the Tab keydown handler, so the pointer
+  // lock request carries the user gesture. A click re-requests the lock
+  // whenever it was lost (Esc) while FPS view is enabled.
+  function setEnabled(v) {
+    if (enabled === v) return;
+    enabled = v;
+    if (v) {
+      requestLock();
+    } else {
+      clearKeys();
+      try {
+        if (document.pointerLockElement === dom) document.exitPointerLock();
+      } catch {
+        /* lock already gone */
+      }
+    }
+  }
+
+  dom.addEventListener('click', () => {
+    if (!enabled) return; // TD view: the click belongs to drag-pan/build (P4+)
+    requestLock();
   });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === dom;
@@ -66,7 +92,7 @@ export function createPlayerController({ camera, dom, island }) {
 
   // --- mouse look (only while pointer-locked) -------------------------------
   document.addEventListener('mousemove', (e) => {
-    if (!active || !locked) return;
+    if (!enabled || !locked) return;
     yaw -= e.movementX * MOUSE_SENSITIVITY;
     pitch -= e.movementY * MOUSE_SENSITIVITY;
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
@@ -83,9 +109,23 @@ export function createPlayerController({ camera, dom, island }) {
     if (applyKeyCode(keys, e.code, false)) e.preventDefault();
   });
 
-  /** Advance the player one frame; drives the camera once active. */
+  /** The eye pose the FPS camera would show right now — reported to the
+   *  view manager every frame so TD→FPS flights target the live shoulders
+   *  (numbers only; the core stays three-free). */
+  function getEyePose() {
+    const p = mover.state.pos;
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(pitch, yaw, 0, 'YXZ'),
+    );
+    return {
+      pos: { x: p.x, y: p.y - PLAYER_HALF.y + EYE_HEIGHT_M, z: p.z },
+      quat: [q.x, q.y, q.z, q.w],
+    };
+  }
+
+  /** Advance the player one frame; drives the camera while FPS-enabled. */
   function update(dt) {
-    if (!active) return;
+    if (!enabled) return;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const rx = Math.cos(yaw);
@@ -110,15 +150,20 @@ export function createPlayerController({ camera, dom, island }) {
 
   return {
     update,
+    setEnabled,
+    getEyePose,
     respawn: () => mover.respawn(),
     get active() {
-      return active;
+      return enabled; // P3: "active" == the view manager put us in FPS view
     },
     get locked() {
       return locked;
     },
     get state() {
       return mover.state;
+    },
+    get keyState() {
+      return keys; // main.js reads the held WASD for TD pan (§1.2)
     },
     get yaw() {
       return yaw;

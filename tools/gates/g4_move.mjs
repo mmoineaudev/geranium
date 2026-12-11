@@ -15,7 +15,8 @@
 //       synthetic wall and on the real island; the discrete-stepping negative
 //       half MUST tunnel — a toothless check fails the gate
 //   [7] island-bounds containment over 10 000 simulated frames × 2 seeds
-//   [8] keybinding smoke (D17): the §1.2 FPS subset via physical codes only
+//   [8] keybinding smoke (D17): the §1.2 bound subset (P3: FPS movement +
+//       Tab view toggle) via physical codes only
 //   [9] module contract: movement.js/keys.js stay three-free; controller.js
 //       wires through them (no second key map, no second movement law)
 //
@@ -580,19 +581,20 @@ const island = decodeIslandData(
     ShiftLeft: 'sprint',
     ShiftRight: 'sprint',
     Space: 'jump',
+    Tab: 'toggleView', // P3 (§1.2): switch FPS ↔ TD view
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
   const keysWant = Object.keys(want).sort();
   if (JSON.stringify(keysGot) !== JSON.stringify(keysWant)) {
-    fail(`KEY_BINDINGS codes ${JSON.stringify(keysGot)} != §1.2 FPS subset ${JSON.stringify(keysWant)}`);
+    fail(`KEY_BINDINGS codes ${JSON.stringify(keysGot)} != §1.2 bound subset ${JSON.stringify(keysWant)}`);
   } else {
     let mismatch = 0;
     for (const code of keysWant) {
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 FPS bindings exact: WASD + both Shifts + Space (7 codes → 6 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab (8 codes → 7 actions)`);
   }
 
   // AZERTY safety (D17): the WASD cluster must be bound by physical position
@@ -609,7 +611,7 @@ const island = decodeIslandData(
   const bound = applyKeyCode(st, 'KeyW', true);
   if (!bound || st.forward !== true) fail('KeyW down did not set forward');
   const unbound = applyKeyCode(st, 'ArrowUp', true);
-  const unbound2 = applyKeyCode(st, 'Tab', true); // P3 binds Tab, not P2
+  const unbound2 = applyKeyCode(st, 'Home', true); // P3 binds Tab + KeyP; probe a code still unbound
   const release = applyKeyCode(st, 'KeyW', false);
   if (unbound || unbound2) fail('unbound code reported as bound');
   if (st.left !== false || st.right !== false) fail('unbound code touched the state');

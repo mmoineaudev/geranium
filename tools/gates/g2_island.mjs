@@ -21,7 +21,9 @@
 //        real frame (> 50 distinct quantised colours, sane mean luminance)
 //     6. ≤ 1 draw call per visible chunk: renderer.info.render.calls with the
 //        whole island in frustum ≤ CHUNK_COUNT + 2 (144 chunk meshes + water
-//        plane + slack), and ≥ 100 (the island is actually drawn)
+//        plane + slack), and ≥ 40 (the island is actually drawn — P3 boots on
+//        the TD rig at 120 m, whose ground footprint covers ≈ 60 chunks; the
+//        [5] pixel-variety check is the blank-scene guard)
 //
 // Playwright resolves from this repo's node_modules or the sibling
 // void-cartel repo (this box's established pattern — the gate must fail
@@ -354,8 +356,8 @@ try {
   check(stats.chunkMeshes === CHUNK_COUNT, `scene chunk meshes: ${stats.chunkMeshes} ≠ ${CHUNK_COUNT}`);
   check(stats.waterMeshes === 1, `water meshes: ${stats.waterMeshes} ≠ 1`);
   check(
-    stats.calls >= 100 && stats.calls <= CHUNK_COUNT + 2,
-    `draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 100`,
+    stats.calls >= 40 && stats.calls <= CHUNK_COUNT + 2,
+    `draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 40 (P3 TD-boot footprint ≈ 60 chunks; the island is actually drawn)`,
   );
 
   // real-frame check: render + readback in ONE task (no preserveDrawingBuffer)

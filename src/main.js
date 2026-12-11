@@ -1,25 +1,28 @@
-// GERANIUM — P1 boot: the committed island renders from the boot camera.
+// GERANIUM — P3 boot + view manager (SPEC §2.1, §2.3 P3, §1.10).
 //
-// Replaces the P0 placeholder world: fetches data/island.json (committed,
-// never regenerated at runtime — D3/D7), decodes it with the three-free
-// island.js loader, greedy-meshes the 144 chunks (chunk-mesher.js, also
-// three-free) and draws them — one draw call per visible chunk (§4.9). The
-// pond + open sea render as one water plane at y ≈ 1 (§4.9 water #5cc8ff);
-// the water *mask* stays a committed gameplay mask, not render geometry.
+// The page boots straight into the game's view model: the TD command view —
+// a top-down rig over the island centre at max zoom (§1.10) — with Tab flying
+// TD ↔ FPS over a 0.4 s interpolated camera flight (§2.3 P3; G5 gates the
+// three-free core in view/manager.js, which is the exact code that runs).
 //
-// P2 adds the FPS player controller (player/controller.js): the page still
-// boots on the overview camera; the first click activates the FPS view
-// (pointer lock) and the island becomes roamable on foot. P3 (TD/FPS views,
-// time stop) and P5+ (waves) build on this; this file becomes the view
-// manager in P3 (§2.1).
+// Controls (§1.2): TD — WASD/drag pan, wheel zoom clamped 30–120 m;
+// FPS — pointer-lock mouse look (the lock rides the Tab keydown gesture).
+// The P1 overview boot camera and the P2 click-to-activate seam are replaced
+// by the view manager. Time stop (P) lands with the P3 time-stop step.
 //
 // Budgets honoured (§3.3): DPR ≤ 1.5, Δt ≤ 0.1 s, ≤ 260 draws.
 
 import * as THREE from 'three';
-import { DPR_CAP, FRAME_DELTA_CAP_S } from './constants.js';
+import { DPR_CAP, FRAME_DELTA_CAP_S, ISLAND_GRID } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
 import { createPlayerController } from './player/controller.js';
+import {
+  createViewManager,
+  tdMetersPerPixel,
+  TD_ZOOM_MAX_M,
+} from './view/manager.js';
+import { KEY_BINDINGS } from './player/keys.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -35,10 +38,24 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   1200,
 );
-// Boot camera: whole-island overview from the south (§1.4 "whole map" feel).
-// P3 replaces this with the TD rig + Tab transition.
-camera.position.set(192, 290, 532);
-camera.lookAt(192, 0, 180);
+camera.rotation.order = 'YXZ'; // FPS convention; TD poses arrive as quaternions
+
+// World state (declared before the view manager: its surfaceY closure reads
+// `island` the moment the rig pose is computed).
+let island = null;
+let chunkMeshes = [];
+let player = null;
+let readyFlag = false;
+let meshMs = 0;
+
+// View manager (§2.3 P3): boots on the TD command view, island-centred at
+// max zoom. The pan target never leaves the island; altitude follows the
+// terrain under the rig (§1.4).
+const viewManager = createViewManager({
+  surfaceY: (x, z) => (island ? island.surfaceY(x, z) : 0),
+  bounds: { minX: 0, maxX: ISLAND_GRID, minZ: 0, maxZ: ISLAND_GRID },
+  start: { x: ISLAND_GRID / 2, z: ISLAND_GRID / 2, zoom: TD_ZOOM_MAX_M },
+});
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5f3a, 0.9));
 const sun = new THREE.DirectionalLight(0xfff2d9, 1.6);
@@ -61,12 +78,6 @@ scene.add(water);
 // Shared terrain material: vertex colours carry palette + baked AO (§4.9 —
 // no texture maps). One material, 144 geometries → ≤ 1 draw per chunk.
 const terrainMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
-
-let island = null;
-let chunkMeshes = [];
-let player = null;
-let readyFlag = false;
-let meshMs = 0;
 
 async function bootIsland() {
   const bootOverlay = document.getElementById('boot');
@@ -91,8 +102,8 @@ async function bootIsland() {
       mesh.userData.chunk = [chunk.cx, chunk.cz];
       scene.add(mesh);
     }
-    // P2: the FPS controller — inert until the first click activates it
-    // (pointer lock needs a user gesture); the overview camera holds until then.
+    // The FPS controller — inert until the view manager puts us in FPS view
+    // (P3: Tab; the P2 click-to-activate seam is gone).
     player = createPlayerController({
       camera,
       dom: renderer.domElement,
@@ -121,13 +132,80 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Read-only probe hook so browser gates can assert boot state (§ house rule:
-// ship the debug hook from the first draft). Tests read; they never write.
+// --- input (§1.2) -----------------------------------------------------------
+
+// Tab: view toggle, edge-triggered through the one physical-code map. The
+// controller's own listener preventDefaults the bound code so focus never
+// steals it; pointer lock wants a user gesture, so the request rides this
+// keydown when the flight heads to FPS (mouse look live mid-flight, §1.10).
+window.addEventListener('keydown', (e) => {
+  const action = KEY_BINDINGS[e.code];
+  if (action === undefined) return;
+  if (e.repeat) {
+    e.preventDefault();
+    return;
+  }
+  if (action === 'toggleView') {
+    e.preventDefault();
+    viewManager.toggleView();
+    if (!player) return;
+    if (viewManager.mode === 'transition' && viewManager.transitionTo === 'fps') {
+      player.setEnabled(true);
+    } else {
+      player.setEnabled(false);
+    }
+  }
+});
+
+// Wheel: TD zoom, clamped 30–120 m inside the manager (§1.10). In FPS view
+// the wheel belongs to weapon cycling (§1.2, P6+), so TD only.
+renderer.domElement.addEventListener(
+  'wheel',
+  (e) => {
+    if (viewManager.mode !== 'td') return;
+    e.preventDefault();
+    viewManager.wheel(e.deltaY / 100);
+  },
+  { passive: false },
+);
+
+// Drag: grab-the-map pan in TD view (§1.2). Pixels convert to ground metres
+// through the camera's own frustum (tdMetersPerPixel — G5-checked).
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && viewManager.mode === 'td') {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  }
+});
+window.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  const mpp = tdMetersPerPixel(
+    viewManager.zoom,
+    camera.fov,
+    renderer.domElement.clientHeight || 1,
+  );
+  viewManager.dragPan(e.clientX - lastX, e.clientY - lastY, mpp);
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+window.addEventListener('mouseup', () => {
+  dragging = false;
+});
+window.addEventListener('blur', () => {
+  dragging = false;
+});
+
+// Read-only probe hook so browser gates can assert boot/view state (§ house
+// rule: ship the debug hook from the first draft). Tests read; never write.
 window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P2-player',
+  phase: 'P3-views',
   get ready() {
     return readyFlag;
   },
@@ -143,19 +221,60 @@ window.GERANIUM = {
   get player() {
     return player;
   },
+  get view() {
+    return viewManager;
+  },
+  get viewMode() {
+    return viewManager.mode;
+  },
+  get zoom() {
+    return viewManager.zoom;
+  },
+  get renderFrames() {
+    return frames;
+  },
 };
 
+// --- main loop ---------------------------------------------------------------
 let lastMs = performance.now();
 let frames = 0;
 renderer.setAnimationLoop((nowMs) => {
   const dt = Math.min((nowMs - lastMs) / 1000, FRAME_DELTA_CAP_S);
   lastMs = nowMs;
-  if (player) player.update(dt); // P2: the player controller consumes Δt
+  frames++;
+
+  // TD pan from the held WASD keys (§1.2: WASD pans in TD view).
+  if (viewManager.mode === 'td' && player) {
+    const k = player.keyState;
+    const fwd = (k.forward ? 1 : 0) - (k.back ? 1 : 0);
+    const strafe = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    if (fwd !== 0 || strafe !== 0) viewManager.pan(fwd, strafe, dt);
+  }
+
+  // The camera flight runs on real time — §1.10: the camera stays live
+  // through time stop (the sim clock lands with the time-stop step).
+  viewManager.update(dt);
+  const mode = viewManager.mode;
+
+  // The builder drives the camera in FPS view; the view manager owns it in
+  // TD + transitions. The player simulates only in FPS view (in TD, WASD
+  // belongs to the camera — §1.2).
+  if (player && mode === 'fps') player.update(dt);
+  if (player) {
+    const eye = player.getEyePose();
+    viewManager.setFpsPose(eye.pos, eye.quat); // flights target live shoulders
+  }
+  if (mode !== 'fps') {
+    const pose = viewManager.getPose();
+    camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
+    camera.quaternion.set(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]);
+  }
+
   renderer.render(scene, camera);
-  if (++frames === 1) {
+  if (frames === 1) {
     const overlay = document.getElementById('boot');
     if (overlay && readyFlag) overlay.remove();
   }
 });
 
-console.log(`GERANIUM: boot OK — P1 island (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P3 views (three r${THREE.REVISION})`);
