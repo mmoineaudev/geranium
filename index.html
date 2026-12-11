@@ -59,6 +59,76 @@
     border-radius: 999px; padding: 8px 16px; pointer-events: none;
   }
   #wavehud[hidden] { display: none; }
+  /* §1.3 day-phase chip (P7): day counter / dusk countdown / night. Top
+     centre, under the time-stop chip. */
+  #dayhud {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%);
+    color: #ffe08a; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .1em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(255, 224, 138, .5);
+    border-radius: 999px; padding: 8px 16px; pointer-events: none;
+  }
+  #dayhud[hidden] { display: none; }
+  #dayhud[data-phase="dusk"] { color: #ffb347; border-color: rgba(255, 179, 71, .7); }
+  #dayhud[data-phase="night"] { color: #9fb8ff; border-color: rgba(159, 184, 255, .6); }
+  /* §1.2 weapon chip (P7): name/level + mag/reserve, bottom-left. */
+  #weaphud {
+    position: fixed; bottom: 18px; left: 14px;
+    display: flex; gap: 14px; align-items: baseline;
+    color: #e8f2e8; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(232, 242, 232, .35);
+    border-radius: 999px; padding: 8px 16px; pointer-events: none;
+  }
+  #weaphud[hidden] { display: none; }
+  #weaponname { color: #ffd27a; }
+  #weaponammo { color: #ffe08a; }
+  #weaphint { color: #8fa39b; font-weight: 600; text-transform: none; letter-spacing: .02em; }
+  /* FPS crosshair dot — hidden in TD view and while scoped (§1.2). */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%; width: 4px; height: 4px;
+    margin: -2px 0 0 -2px; border-radius: 50%;
+    background: rgba(255, 224, 138, .9); pointer-events: none;
+  }
+  #crosshair[hidden] { display: none; }
+  /* §1.11 cottage shop panel (P7): F near the cottage. */
+  #shop {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 380px; max-height: 70vh; overflow-y: auto;
+    color: #e8f2e8; font: 600 13px/1.45 system-ui, sans-serif;
+    background: rgba(12, 15, 20, .94); border: 1px solid rgba(255, 210, 122, .5);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  #shop[hidden] { display: none; }
+  #shoptitle {
+    display: flex; justify-content: space-between; align-items: baseline;
+    color: #ffd27a; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  #shopcoins { color: #ffe08a; }
+  #shopclose {
+    background: none; border: 1px solid rgba(232, 242, 232, .4); color: #e8f2e8;
+    border-radius: 6px; font: 700 13px/1 system-ui, sans-serif;
+    padding: 3px 9px; cursor: pointer;
+  }
+  #shopclose:hover { border-color: #ffd27a; color: #ffd27a; }
+  .shoprow {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 10px;
+    border-top: 1px solid rgba(232, 242, 232, .12); padding: 9px 2px;
+  }
+  .shoprow.equipped .shopname::after { content: ' — equipped'; color: #8fa39b; font-weight: 600; }
+  .shopname { color: #ffd27a; font-weight: 700; }
+  .shoplvl { color: #8fa39b; font-weight: 600; }
+  .shopstats { grid-column: 1 / -1; color: #9fb0a8; font-size: 12px; }
+  .shopactions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 4px; }
+  .shopactions button {
+    background: rgba(255, 210, 122, .12); border: 1px solid rgba(255, 210, 122, .55);
+    color: #ffd27a; border-radius: 6px; font: 700 12px/1 system-ui, sans-serif;
+    padding: 6px 10px; cursor: pointer; letter-spacing: .04em;
+  }
+  .shopactions button:hover { background: rgba(255, 210, 122, .25); }
+  .shopmax { color: #8fa39b; font-size: 12px; align-self: center; }
+  #shopmsg { min-height: 16px; margin-top: 8px; color: #ffb347; font-size: 12px; }
 </style>
 <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -69,6 +139,14 @@
 <div id="timestop" hidden>TIME STOPPED — building live</div>
 <div id="buildhud" hidden><span id="buildcoins"></span><span id="buildcount"></span></div>
 <div id="wavehud" hidden><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
+<div id="dayhud" hidden><span id="dayinfo"></span></div>
+<div id="weaphud" hidden><span id="weaponname"></span><span id="weaponammo"></span><span id="weaphint"></span></div>
+<div id="crosshair" hidden></div>
+<div id="shop" hidden>
+  <div id="shoptitle"><span>Cottage shop</span><span id="shopcoins"></span><button id="shopclose">×</button></div>
+  <div id="shoprows"></div>
+  <div id="shopmsg"></div>
+</div>
 <div id="buildtip" hidden></div>
 <script type="module" src="./src/main.js"></script>
 </body>

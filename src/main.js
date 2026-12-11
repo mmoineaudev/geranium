@@ -28,6 +28,13 @@ import {
   TOWERS,
   TOWER_ORDER,
   TOWER_MODEL_FAMILY,
+  WEAPONS,
+  WEAPON_ORDER,
+  BUFFS,
+  BUFF_ORDER,
+  PICKUP_COLLECT_R,
+  ROCK_MINE_R,
+  SHOP_INTERACT_R,
 } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
@@ -50,6 +57,12 @@ import { createTowerCombat } from './towers/combat.js';
 import { createTowerFx } from './towers/fx.js';
 import { createModelLoader } from './assets/glb-mesh.js';
 import { integrateRow } from './assets/loader.js';
+// P7: weapons + cottage economy + day loop (§2.3 P7, §4.4, §4.7, D10/D15).
+import { createWeaponCore } from './player/weapons.js';
+import { createViewModelLayer } from './player/viewmodel.js';
+import { createShop } from './economy/shop.js';
+import { createDayCycle } from './economy/day.js';
+import { createPickupMeshes } from './view/pickups.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -93,6 +106,18 @@ let towerFx = null; // P6: the §4.9 visible-projectile layer
 // approval gate (integrateRow throws on owner_review=false — G12).
 let modelLoader = null;
 let assetManifest = null;
+// P7 systems (§2.3 P7): the weapons core + viewmodel layer, the cottage shop,
+// the day cycle and the pickup mesh skin. Created in bootIsland; the gates
+// (G8 weapons section, G9) drive the three-free cores headless.
+let weaponCore = null;
+let viewModel = null;
+let shop = null;
+let dayCycle = null;
+let pickupMeshes = null;
+let fireHeld = false; // LMB held in FPS view — automatic fire while held
+let scoped = false; // Longlook 4× scope held (RMB, FPS only)
+const BASE_FOV = 60; // camera's authored fov (§4.4 scope divides it)
+let shopOpen = false;
 
 // View manager (§2.3 P3): boots on the TD command view, island-centred at
 // max zoom. The pan target never leaves the island; altitude follows the
@@ -273,6 +298,239 @@ function updateWaveHud() {
   waveInfoEl.textContent = waveText;
   cottageHpEl.textContent = cotText;
   seedsEl.textContent = seedText;
+}
+
+// --- P7 weapon + day HUD, cottage shop (§1.2, §1.11, §4.7) ------------------
+// Bottom-left weapon chip (name/level, mag/reserve, reload state), top-center
+// day-phase chip, and the cottage shop panel (F near the cottage). All three
+// are signature-guarded per-frame writers — fresh from ANY source (shop
+// clicks, bounties, foraging, dusk), never just the input handler (the P6
+// render-sync lesson).
+
+const weaphud = document.getElementById('weaphud');
+const weaponNameEl = document.getElementById('weaponname');
+const weaponAmmoEl = document.getElementById('weaponammo');
+const weaponHintEl = document.getElementById('weaphint');
+const crosshairEl = document.getElementById('crosshair');
+let lastWeaponHud = '';
+
+function updateWeaponHud() {
+  if (!weaphud || !weaponCore) return;
+  // Crosshair: FPS view only, hidden while scoped (the scope replaces it) —
+  // set EVERY frame, outside the text signature guard below.
+  crosshairEl.hidden = !(viewManager.mode === 'fps' && !scoped);
+  const id = weaponCore.current;
+  const w = WEAPONS[id];
+  const s = weaponCore.stateOf(id);
+  const reserve = s.reserve === Infinity ? '∞' : s.reserve;
+  const state = weaponCore.reloading
+    ? 'RELOADING…'
+    : s.mag <= 0
+      ? 'EMPTY — R'
+      : `${s.mag} / ${reserve}`;
+  const sig = `${id}|${s.level}|${state}`;
+  if (sig === lastWeaponHud) return;
+  lastWeaponHud = sig;
+  weaphud.hidden = false;
+  weaponNameEl.textContent = `${w.name} L${s.level}`;
+  weaponAmmoEl.textContent = state;
+  weaponHintEl.textContent = weaponCore.owned.size > 1 ? 'Q cycle · R reload · RMB scope' : 'LMB fire · R reload';
+}
+
+const dayhud = document.getElementById('dayhud');
+const dayinfoEl = document.getElementById('dayinfo');
+let lastDayHud = '';
+
+function updateDayHud() {
+  if (!dayhud || !dayCycle) return;
+  let text;
+  if (dayCycle.phase === 'day') text = `Day ${dayCycle.day} — Enter: ring the bell`;
+  else if (dayCycle.phase === 'dusk') text = `DUSK ${Math.ceil(dayCycle.duskT)} s — wave incoming`;
+  else text = `NIGHT — wave ${dayCycle.day}`;
+  if (text === lastDayHud) return;
+  lastDayHud = text;
+  dayhud.hidden = false;
+  dayinfoEl.textContent = text;
+  dayhud.dataset.phase = dayCycle.phase;
+}
+
+const shopEl = document.getElementById('shop');
+const shopCoinsEl = document.getElementById('shopcoins');
+const shopRowsEl = document.getElementById('shoprows');
+const shopMsgEl = document.getElementById('shopmsg');
+
+/** §4.4 reason text for shop refusals. */
+const SHOP_REASON = {
+  insufficient_coins: 'not enough coins',
+  already_owned: 'already owned',
+  not_owned: 'buy it first',
+  no_upgrades: 'Pip has no upgrades (§4.4)',
+  max_level: 'max level (L3)',
+  reserve_full: 'reserve already full',
+  infinite_reserve: 'Pip\u2019s reserve is infinite (§1.7)',
+};
+
+/** Rebuild the shop rows from the live quotes sheet (§4.4 numbers). */
+function renderShop() {
+  if (!shopEl || !shop) return;
+  shopCoinsEl.textContent = `${builder.coins} coins`;
+  const rows = [];
+  for (const q of shop.quotes()) {
+    const w = WEAPONS[q.id];
+    const reserve = q.reserveCap === Infinity ? '∞' : q.reserveCap;
+    let actions = '';
+    if (!q.owned) {
+      actions += `<button data-act="buy" data-id="${q.id}">Buy — ${q.buyCost}</button>`;
+    } else {
+      if (q.upgCost != null) actions += `<button data-act="upgrade" data-id="${q.id}">Upgrade L${q.level + 1} — ${q.upgCost}</button>`;
+      if (q.resupplyCost != null) actions += `<button data-act="resupply" data-id="${q.id}">Resupply ${q.resupplyRounds} rnd — ${q.resupplyCost}</button>`;
+      if (q.upgCost == null && q.resupplyCost == null) actions += '<span class="shopmax">maxed</span>';
+    }
+    rows.push(
+      `<div class="shoprow${q.id === weaponCore.current ? ' equipped' : ''}">` +
+        `<div class="shopname">${w.name} <span class="shoplvl">L${q.level}</span></div>` +
+        `<div class="shopstats">mag ${q.mag} · reserve ${q.reserve === Infinity ? '∞' : q.reserve}/${reserve} · dmg ${Math.round(weaponCore.dmgOf(q.id))}</div>` +
+        `<div class="shopactions">${actions}</div></div>`,
+    );
+  }
+  shopRowsEl.innerHTML = rows.join('');
+}
+
+function shopSay(text) {
+  if (shopMsgEl) shopMsgEl.textContent = text;
+}
+
+// The shop panel stays fresh while open (the player can still forage with it
+// open): rebuild only when the quote sheet actually changed — signature-
+// guarded like every other per-frame HUD writer.
+let lastShopSig = '';
+function refreshShopIfChanged() {
+  if (!shopOpen || !shop || !weaponCore) return;
+  const parts = WEAPON_ORDER.map((id) => {
+    const s = weaponCore.stateOf(id);
+    return `${id}:${weaponCore.owned.has(id)}:${s.level}:${s.mag}:${s.reserve}`;
+  }).join('|');
+  const sig = `${builder.coins}|${weaponCore.current}|${parts}`;
+  if (sig === lastShopSig) return;
+  lastShopSig = sig;
+  renderShop();
+}
+
+function toggleShop(force) {
+  const open = force != null ? force : !shopOpen;
+  shopOpen = open && Boolean(shop);
+  if (shopEl) shopEl.hidden = !shopOpen;
+  if (shopOpen) {
+    renderShop();
+    shopSay('');
+  }
+}
+
+// Shop clicks (§1.11): every action goes through the shop core → builder
+// ledger (G9 conserved); the panel re-renders from the quotes sheet after.
+if (shopRowsEl) {
+  shopRowsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const act = btn.dataset.act;
+    const r =
+      act === 'buy' ? shop.buy(id)
+      : act === 'upgrade' ? shop.upgrade(id)
+      : shop.resupply(id);
+    if (r.ok) {
+      shopSay(
+        act === 'buy' ? `${WEAPONS[id].name} bought`
+        : act === 'upgrade' ? `${WEAPONS[id].name} → L${r.level}`
+        : `+${r.rounds} rounds`,
+      );
+      updateBuildHud();
+    } else {
+      shopSay(SHOP_REASON[r.reason] ?? r.reason);
+    }
+    renderShop();
+  });
+}
+const shopCloseEl = document.getElementById('shopclose');
+if (shopCloseEl) shopCloseEl.addEventListener('click', () => toggleShop(false));
+
+/**
+ * §4.7 buff mirror: day.js owns the buff STATE (durations, expiry — G9); this
+ * applies the effects to the live player/weapons and undoes them on expiry.
+ * Gold Tooth (coins) and War Bloom (tower damage) need no mirror — the income
+ * multiplier lives in day.js and the combat hook reads activeBuffs per shot.
+ */
+function applyBuff(buffId, on) {
+  const b = BUFFS[buffId];
+  if (!b) return;
+  if (b.effect === 'move') {
+    if (player) player.setSpeedMul(on ? b.mul : 1);
+  } else if (b.effect === 'reload') {
+    if (weaponCore) weaponCore.setReloadSpeedMul(on ? b.mul : 1);
+  } else if (b.effect === 'reserve' && on) {
+    // "instantly fills current weapon's reserve to cap"
+    if (weaponCore) weaponCore.fillCurrentReserve();
+  }
+  if (on) flashTip(`Buff — ${b.name}`);
+}
+
+/**
+ * One trigger pull (§1.2 LMB, FPS view): eye pose + camera direction into the
+ * three-free core; the shot event drives the viewmodel FX (D20) and a D10
+ * self-knock shoves the player through the movement sweep — never damage.
+ */
+const _fireDir = new THREE.Vector3();
+function tryFire() {
+  if (!weaponCore || !player || !director) return;
+  const eye = player.getEyePose();
+  camera.getWorldDirection(_fireDir);
+  const res = weaponCore.fire({
+    origin: { x: eye.pos.x, y: eye.pos.y, z: eye.pos.z },
+    dir: { x: _fireDir.x, y: _fireDir.y, z: _fireDir.z },
+    enemies: director.enemies,
+  });
+  if (!res.ok) {
+    if (res.reason === 'empty' && res.autoReload) updateWeaponHud();
+    return;
+  }
+  viewModel.shotFx(res.event);
+  viewModel.kick(res.event.weapon === 'geranium' ? 1.4 : res.event.weapon === 'thumper' ? 1.1 : 0.55);
+  if (res.event.selfKnock) {
+    // D10: the Geranium blast is a shove — displacement through the movement
+    // sweep, zero damage (there is no player HP to damage, §1.7).
+    const sk = res.event.selfKnock;
+    player.shove(sk.dirX * sk.m, sk.dirZ * sk.m);
+  }
+}
+
+/**
+ * F interact (§1.2): the cottage shop when close enough, otherwise mine the
+ * nearest rock in reach (§4.7 "F to mine" — one payout per rock per day).
+ */
+function doInteract() {
+  if (!dayCycle || !player || !island) return;
+  const pos = player.state.pos;
+  const cot = island.meta.cottage;
+  const cc = tileCenter(cot.x, cot.z);
+  if (Math.hypot(pos.x - cc.x, pos.z - cc.z) <= SHOP_INTERACT_R) {
+    toggleShop();
+    return;
+  }
+  // Nearest fresh rock in mine reach.
+  let best = null;
+  let bestD = ROCK_MINE_R;
+  for (const p of dayCycle.pickups()) {
+    if (p.kind !== 'rock' || p.state !== 'fresh') continue;
+    const d = Math.hypot(pos.x - p.x, pos.z - p.z);
+    if (d <= bestD) {
+      bestD = d;
+      best = p;
+    }
+  }
+  if (best) {
+    const r = dayCycle.mine(best.id, pos);
+    if (!r.ok && r.reason !== 'too_far') flashTip(`Rock — ${r.reason}`);
+  }
 }
 
 /**
@@ -519,6 +777,13 @@ async function bootIsland() {
       for (let lvl = 1; lvl <= 3; lvl++) wanted.push(`tower_${fam}_l${lvl}`);
     }
     wanted.push('cottage', 'gate_arch'); // the two landmarks (§4.10 caps)
+    // P7 (§2.3): the five B2 viewmodels + the §4.7 pickup models — ids
+    // DERIVED from the weapon/buff catalogs, never a hardcoded file list.
+    // Every row is owner-approved (B2 ruling 2026-12-11); the loader refuses
+    // anything else (D19), so a flipped row fails loudly here.
+    for (const id of WEAPON_ORDER) wanted.push(`viewmodel_${id}`);
+    wanted.push('pickup_coin_stash', 'prop_rock');
+    for (const b of BUFF_ORDER) wanted.push(`pickup_buff_${b}`);
     const loaded = await Promise.allSettled(wanted.map((id) => modelLoader.load(id)));
     for (let i = 0; i < loaded.length; i++) {
       if (loaded[i].status === 'rejected') {
@@ -579,15 +844,59 @@ async function bootIsland() {
       corridor,
       world: structWorld,
       onCoin: (n) => {
-        builder.credit(n); // §1.11 economy feed (P4 hook)
+        builder.credit(n, 'bounty'); // §1.11 economy feed (P4 hook)
         updateBuildHud();
       },
       onLeak: (_e, _dmg) => {
         cottage.applySiege(_dmg);
         updateWaveHud();
       },
-      onWaveEnd: () => updateWaveHud(),
+      onWaveEnd: () => {
+        // Dawn (§1.3): bounties already landed per kill; the Beacon income +
+        // Barricade repairs are counted here, then the day cycle repopulates
+        // the island and advances the counter. A destroyed cottage ends the
+        // run — no dawn after it.
+        if (!cottage.destroyed && dayCycle) {
+          const beaconIncome = structWorld.dawn();
+          if (beaconIncome > 0) {
+            builder.credit(beaconIncome, 'dawn:beacon');
+            updateBuildHud();
+          }
+          dayCycle.dawn(beaconIncome);
+        }
+        updateWaveHud();
+      },
     });
+    // --- P7 systems (§2.3 P7, §4.4, §4.7, D10/D15) --------------------------
+    // The weapons core is three-free (G8 gates it); the browser skin feeds it
+    // the eye pose + the director's field and consumes its shot events.
+    weaponCore = createWeaponCore({
+      terrainY: (x, z) => island.surfaceY(x, z),
+      corridor,
+    });
+    shop = createShop({ builder, weapons: weaponCore });
+    dayCycle = createDayCycle({
+      island,
+      builder,
+      onEvent: (ev) => {
+        if (ev.kind === 'stash' || ev.kind === 'rock') {
+          updateBuildHud(); // coins moved through the ledger
+          if (ev.kind === 'rock') flashTip(`Mined — +${ev.coins} coins`);
+        } else if (ev.kind === 'buff') {
+          applyBuff(ev.buffId, true);
+        } else if (ev.kind === 'buff_expired') {
+          applyBuff(ev.buffId, false);
+        } else if (ev.kind === 'dusk_ended') {
+          // D12: dusk over → the wave pours in (wave n = day n).
+          if (!cottage.destroyed && director.phase !== 'running') {
+            director.startWave(ev.day);
+          }
+        }
+      },
+    });
+    viewModel = createViewModelLayer({ scene, camera, modelLoader });
+    viewModel.setWeapon(weaponCore.current);
+    pickupMeshes = createPickupMeshes({ scene, island, modelLoader });
     enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights() });
     // P6 tower combat (§2.3): the three-free core emits one event per shot
     // (§4.3 stats, D14 destruction via the structure world); the FX layer
@@ -597,6 +906,15 @@ async function bootIsland() {
     towerCombat = createTowerCombat({
       structures: structWorld,
       onEvent: (ev) => towerFx.onEvent(ev),
+      // §4.7 War Bloom: towers within 4 tiles of the cottage +15 % damage for
+      // one night (day.js owns the state; default null keeps G8's bare DPS).
+      dmgMulAt: (x, z) => {
+        if (!dayCycle || !dayCycle.activeBuffs.war_bloom) return 1;
+        const cot = island.meta.cottage;
+        return Math.hypot(x - cot.x, z - cot.z) <= BUFFS.war_bloom.radiusM
+          ? BUFFS.war_bloom.mul
+          : 1;
+      },
     });
     addLandmarkMeshes();
     updateWaveHud();
@@ -641,7 +959,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (action === 'toggleView') {
     e.preventDefault();
+    // P7: leaving/entering FPS drops the scope + held trigger; the shop is a
+    // cottage-side panel — it closes with the view that opened it.
+    setScope(false);
+    fireHeld = false;
     viewManager.toggleView();
+    if (viewManager.mode !== 'fps') toggleShop(false);
     if (!player) return;
     if (viewManager.mode === 'transition' && viewManager.transitionTo === 'fps') {
       player.setEnabled(true);
@@ -667,32 +990,68 @@ window.addEventListener('keydown', (e) => {
       updateBuildHud();
     }
   } else if (action === 'callWave') {
-    // §1.2: Enter rings the wave from anywhere. P5: the director starts the
-    // next wave immediately; the 60 s dusk → night flow of D12 lands with P7.
+    // §1.2/D12 (P7): Enter rings the BELL — the day ends into the 60 s dusk,
+    // the wave pours in when dusk runs out (day.js owns the flow). During
+    // dusk/night the bell is silent; the wave itself is the director's.
     e.preventDefault();
-    if (director && director.phase === 'idle' && !cottage.destroyed) {
-      director.startWave(director.wave + 1);
-      updateWaveHud();
+    if (dayCycle && dayCycle.phase === 'day' && !cottage.destroyed) {
+      dayCycle.ringBell();
+      updateDayHud();
     }
+  } else if (action === 'reload') {
+    // §1.2 (P7): R reloads — draws from the reserve (D15).
+    e.preventDefault();
+    if (weaponCore && viewManager.mode === 'fps') weaponCore.reload();
+  } else if (action === 'cycleWeapon') {
+    // §1.2 (P7): Q cycles owned weapons (the wheel does the same in FPS).
+    e.preventDefault();
+    if (weaponCore && viewManager.mode === 'fps') {
+      weaponCore.cycle(1);
+      viewModel.setWeapon(weaponCore.current);
+    }
+  } else if (action === 'interact') {
+    // §1.2 (P7): F interact — cottage shop (§1.11) / mine rock (§4.7).
+    e.preventDefault();
+    doInteract();
   }
 });
 
 // Wheel: TD zoom, clamped 30–120 m inside the manager (§1.10). In FPS view
-// the wheel belongs to weapon cycling (§1.2, P6+), so TD only.
+// the wheel cycles owned weapons (§1.2, P7), so TD only zooms.
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
-    if (viewManager.mode !== 'td') return;
-    e.preventDefault();
-    viewManager.wheel(e.deltaY / 100);
+    if (viewManager.mode === 'td') {
+      e.preventDefault();
+      viewManager.wheel(e.deltaY / 100);
+    } else if (weaponCore) {
+      e.preventDefault();
+      weaponCore.cycle(e.deltaY > 0 ? 1 : -1);
+      viewModel.setWeapon(weaponCore.current);
+    }
   },
   { passive: false },
 );
 
+/**
+ * Longlook 4× scope (§4.4, §1.2): RMB held in FPS view with the Longlook in
+ * hand divides the camera fov; the viewmodel hides while scoped. Any other
+ * weapon (or leaving FPS view) drops the scope.
+ */
+function setScope(on) {
+  const want = Boolean(on) && weaponCore != null && weaponCore.current === 'longlook';
+  if (want === scoped) return;
+  scoped = want;
+  camera.fov = want ? BASE_FOV / WEAPONS.longlook.scopeX : BASE_FOV;
+  camera.updateProjectionMatrix();
+  if (viewModel) viewModel.setScoped(want);
+}
+
 // Drag: grab-the-map pan in TD view (§1.2). Pixels convert to ground metres
 // through the camera's own frustum (tdMetersPerPixel — G5-checked). While
 // build mode is engaged (§1.5), LMB is the build action instead — the ghost
-// never drags the map; RMB cancels ghost/hammer (§1.2).
+// never drags the map; RMB cancels ghost/hammer (§1.2). In FPS view (P7) LMB
+// fires the weapon (held = automatic fire at the §4.4 rate) and RMB scopes.
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
@@ -706,16 +1065,25 @@ renderer.domElement.addEventListener('mousedown', (e) => {
       dragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
+    } else if (!shopOpen) {
+      fireHeld = true;
+      tryFire();
     }
   } else if (e.button === 2) {
     if (builder && builder.ghost.engaged) {
       releaseTipLock();
       builder.cancel();
       updateBuildHud();
+    } else if (viewManager.mode === 'fps') {
+      setScope(true);
     }
   }
 });
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) fireHeld = false;
+  if (e.button === 2) setScope(false);
+});
 
 // Cursor NDC for the TD build aim (§1.5: the ghost follows the cursor).
 renderer.domElement.addEventListener('mousemove', (e) => {
@@ -749,7 +1117,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P6',
+  phase: 'P7',
   get ready() {
     return readyFlag;
   },
@@ -887,6 +1255,53 @@ window.GERANIUM = {
     for (const m of towerMeshes.values()) if (m.userData.modelId) n++;
     return n;
   },
+  // P7 weapons/economy/day probes (read-only; gates + browser smoke assert).
+  get weaponCore() {
+    return weaponCore;
+  },
+  get shop() {
+    return shop;
+  },
+  get dayCycle() {
+    return dayCycle;
+  },
+  get dayPhase() {
+    return dayCycle ? dayCycle.phase : null;
+  },
+  get dayNumber() {
+    return dayCycle ? dayCycle.day : 0;
+  },
+  get duskT() {
+    return dayCycle ? dayCycle.duskT : 0;
+  },
+  get currentWeapon() {
+    return weaponCore ? weaponCore.current : null;
+  },
+  get weaponState() {
+    if (!weaponCore) return null;
+    const s = weaponCore.stateOf(weaponCore.current);
+    return { level: s.level, mag: s.mag, reserve: s.reserve, owned: [...weaponCore.owned] };
+  },
+  get scoped() {
+    return scoped;
+  },
+  get pickupMeshCount() {
+    return pickupMeshes ? pickupMeshes.meshCount() : 0;
+  },
+  get viewmodelMeshCount() {
+    return viewModel ? viewModel.meshCount() : 0;
+  },
+  get shopOpen() {
+    return shopOpen;
+  },
+  get forageToday() {
+    return dayCycle
+      ? { base: dayCycle.forageBaseToday, earned: dayCycle.forageEarnedToday }
+      : null;
+  },
+  get earned() {
+    return builder ? builder.earned : 0;
+  },
 };
 
 // --- main loop ---------------------------------------------------------------
@@ -953,6 +1368,26 @@ renderer.setAnimationLoop((nowMs) => {
     updateWaveHud();
   }
 
+  // P7 (§2.3): weapons + day loop + shop. The weapon core runs on the sim
+  // clock (time stop freezes reloads/rates); the day cycle too; held LMB
+  // keeps firing at the §4.4 rate while the trigger is down (FPS view only,
+  // never while the shop panel or a build ghost owns the mouse).
+  if (weaponCore) weaponCore.update(simDt);
+  if (dayCycle && player) {
+    dayCycle.update(simDt, player.state.pos);
+  }
+  if (fireHeld && mode === 'fps' && !shopOpen && !(builder && builder.ghost.engaged)) {
+    tryFire();
+  }
+  if (viewModel) {
+    viewModel.setVisible(mode === 'fps');
+    viewModel.sync(dt);
+  }
+  if (pickupMeshes && dayCycle) pickupMeshes.sync(dayCycle, dt);
+  updateWeaponHud();
+  updateDayHud();
+  refreshShopIfChanged();
+
   renderer.render(scene, camera);
   if (frames === 1) {
     const overlay = document.getElementById('boot');
@@ -960,4 +1395,4 @@ renderer.setAnimationLoop((nowMs) => {
   }
 });
 
-console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves + P7 weapons/economy/day loop (three r${THREE.REVISION})`);
