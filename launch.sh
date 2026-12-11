@@ -3,7 +3,7 @@
 #
 #   ./launch.sh              dev server (no-store headers) + print the play URL
 #   ./launch.sh PORT         same, on PORT (default 8231; falls forward if busy)
-#   ./launch.sh --release    production build -> dist/            (lands with P8)
+#   ./launch.sh --release    production build -> dist/            (P8: minified copy)
 #   ./launch.sh gates        every verification gate, headless
 #   ./launch.sh perf         frame-time p99 + draw-call run       (lands with P8)
 #   ./launch.sh clean        remove dist/, logs/, build artefacts
@@ -52,9 +52,9 @@ case "$CMD" in
 GERANIUM launcher (SPEC §1.1)
   ./launch.sh              dev server (no-store headers) + print the play URL
   ./launch.sh PORT         dev server on PORT (default 8231, falls forward if busy)
-  ./launch.sh --release    production build -> dist/            (lands with P8)
+  ./launch.sh --release    production build -> dist/            (minified copy)
   ./launch.sh gates        every verification gate, headless
-  ./launch.sh perf         frame-time p99 + draw-call run       (lands with P8)
+  ./launch.sh perf         G10: p99 + draws + night lights + 10-min heap soak
   ./launch.sh clean        remove dist/, logs/, build artefacts
   ./launch.sh help         this text
 Env: GERANIUM_PORT overrides the default port.
@@ -68,21 +68,63 @@ EOF
       echo "gates: no gates registered yet (G1 lands with the P0 constants step)"
       exit 0
     fi
+    ran=0
     for g in "${gates[@]}"; do
+      # G10 is the 10-minute heap-soak perf gate (§3.3): it is dispatched by
+      # ./launch.sh perf on the real iGPU, not run inside the quick suite.
+      # Skipped here with a printed note — never silently.
+      case "$g" in
+        */g10_perf.mjs)
+          echo "== $g — SKIPPED in the suite (10-min soak; run ./launch.sh perf)"
+          continue
+          ;;
+      esac
       echo "== $g"
       node "$g" || { echo "gates: RED at $g" >&2; exit 1; }
+      ran=$((ran + 1))
     done
-    echo "gates: ALL GREEN (${#gates[@]})"
+    echo "gates: ALL GREEN ($ran)"
     ;;
   perf)
-    echo "GERANIUM: perf harness lands with P8 (§3.3): p99 ≤ 16.7 ms @1080p," >&2
-    echo "≤ 260 draw calls, ≤ 12 night lights, zero steady-state heap growth." >&2
-    exit 1
+    # §3.3 G10: p99 ≤ 16.7 ms @1080p on this box's iGPU (ANGLE-Vulkan → RADV),
+    # ≤ 260 draw calls, ≤ 12 night lights, zero steady-state heap growth over
+    # 10 min. No || echo masking here: a red perf gate MUST fail this command.
+    node tools/gates/g10_perf.mjs
     ;;
   release)
-    echo "GERANIUM: --release lands with P8. The site is static ES modules;" >&2
-    echo "a production build is a minified copy into dist/ — not wired yet." >&2
-    exit 1
+    scaffold_check
+    # §1.1 production build: the static ES-module site → minified copy in dist/.
+    # Only the runtime tree ships (index.html + src/ + vendor/ + the manifest
+    # and the GLB models); renders/reviews/blends/tools are presentation and
+    # dev artefacts and stay out. Minify with esbuild when one is reachable —
+    # never ship an unminified "build" silently.
+    ESBUILD=""
+    for cand in esbuild ./node_modules/.bin/esbuild /home/neo/gamedev/void-cartel/node_modules/.bin/esbuild; do
+      if command -v "$cand" >/dev/null 2>&1; then ESBUILD="$cand"; break; fi
+    done
+    [ -n "$ESBUILD" ] || {
+      echo "GERANIUM: --release needs esbuild (not on PATH, not in ./node_modules)." >&2
+      echo "Install one (npm i -D esbuild) or run where one exists — refusing to" >&2
+      echo "emit an unminified dist/ as a 'production build'." >&2
+      exit 1
+    }
+    rm -rf dist
+    mkdir -p dist/src
+    cp index.html dist/
+    cp -r vendor dist/vendor
+    mkdir -p dist/assets
+    cp assets/MANIFEST.json dist/assets/
+    cp -r assets/models dist/assets/models
+    cp -r data dist/data # the generated island the runtime fetches (§1.4)
+    # Minify each module in place, preserving the directory structure (no
+    # bundling: the site is a flat ES-module graph served as-is).
+    ( cd src && find . -name '*.js' -print0 | while IFS= read -r -d '' f; do
+        mkdir -p "../dist/src/$(dirname "$f")"
+        "$ESBUILD" "$f" --minify --outfile="../dist/src/$f" --log-level=error
+      done )
+    n=$(find dist/src -name '*.js' | wc -l)
+    echo "release: dist/ built — $n minified modules + vendor/three + MANIFEST + models"
+    echo "  serve it: python3 -m http.server 8080 --directory dist"
     ;;
   clean)
     rm -rf dist logs
