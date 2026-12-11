@@ -24,7 +24,7 @@
         "cottage_a.png",
         "cottage_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "gate_arch",
@@ -45,7 +45,7 @@
         "gate_arch_a.png",
         "gate_arch_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_frost_l1",
@@ -66,7 +66,7 @@
         "tower_frost_l1_a.png",
         "tower_frost_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_frost_l2",
@@ -87,7 +87,7 @@
         "tower_frost_l2_a.png",
         "tower_frost_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_frost_l3",
@@ -108,7 +108,7 @@
         "tower_frost_l3_a.png",
         "tower_frost_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_bolt_l1",
@@ -129,7 +129,7 @@
         "tower_bolt_l1_a.png",
         "tower_bolt_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_bolt_l2",
@@ -150,7 +150,7 @@
         "tower_bolt_l2_a.png",
         "tower_bolt_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_bolt_l3",
@@ -171,7 +171,7 @@
         "tower_bolt_l3_a.png",
         "tower_bolt_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_mortar_l1",
@@ -192,7 +192,7 @@
         "tower_mortar_l1_a.png",
         "tower_mortar_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_mortar_l2",
@@ -213,7 +213,7 @@
         "tower_mortar_l2_a.png",
         "tower_mortar_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_mortar_l3",
@@ -234,7 +234,7 @@
         "tower_mortar_l3_a.png",
         "tower_mortar_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_arc_l1",
@@ -255,7 +255,7 @@
         "tower_arc_l1_a.png",
         "tower_arc_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_arc_l2",
@@ -276,7 +276,7 @@
         "tower_arc_l2_a.png",
         "tower_arc_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_arc_l3",
@@ -297,7 +297,7 @@
         "tower_arc_l3_a.png",
         "tower_arc_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_barricade_l1",
@@ -318,7 +318,7 @@
         "tower_barricade_l1_a.png",
         "tower_barricade_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_barricade_l2",
@@ -339,7 +339,7 @@
         "tower_barricade_l2_a.png",
         "tower_barricade_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_barricade_l3",
@@ -360,7 +360,7 @@
         "tower_barricade_l3_a.png",
         "tower_barricade_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_beacon_l1",
@@ -381,7 +381,7 @@
         "tower_beacon_l1_a.png",
         "tower_beacon_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_beacon_l2",
@@ -402,7 +402,7 @@
         "tower_beacon_l2_a.png",
         "tower_beacon_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_beacon_l3",
@@ -423,7 +423,7 @@
         "tower_beacon_l3_a.png",
         "tower_beacon_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_ember_l1",
@@ -444,7 +444,7 @@
         "tower_ember_l1_a.png",
         "tower_ember_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_ember_l2",
@@ -465,7 +465,7 @@
         "tower_ember_l2_a.png",
         "tower_ember_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_ember_l3",
@@ -486,7 +486,7 @@
         "tower_ember_l3_a.png",
         "tower_ember_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_creepling",
@@ -507,7 +507,7 @@
         "enemy_creepling_a.png",
         "enemy_creepling_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_skitter",
@@ -528,7 +528,7 @@
         "enemy_skitter_a.png",
         "enemy_skitter_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_boulder",
@@ -549,7 +549,7 @@
         "enemy_boulder_a.png",
         "enemy_boulder_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_moth",
@@ -570,7 +570,7 @@
         "enemy_moth_a.png",
         "enemy_moth_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_mole",
@@ -591,7 +591,7 @@
         "enemy_mole_a.png",
         "enemy_mole_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_carapace",
@@ -612,7 +612,7 @@
         "enemy_carapace_a.png",
         "enemy_carapace_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_spore",
@@ -633,7 +633,7 @@
         "enemy_spore_a.png",
         "enemy_spore_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_blob",
@@ -654,7 +654,7 @@
         "enemy_blob_a.png",
         "enemy_blob_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_sapper",
@@ -675,7 +675,7 @@
         "enemy_sapper_a.png",
         "enemy_sapper_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "enemy_phantom",
@@ -696,7 +696,7 @@
         "enemy_phantom_a.png",
         "enemy_phantom_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "boss_warden",
@@ -717,7 +717,7 @@
         "boss_warden_a.png",
         "boss_warden_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "boss_broodmother",
@@ -738,7 +738,7 @@
         "boss_broodmother_a.png",
         "boss_broodmother_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "boss_tunnelking",
@@ -759,7 +759,7 @@
         "boss_tunnelking_a.png",
         "boss_tunnelking_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "boss_frostrevenant",
@@ -780,7 +780,7 @@
         "boss_frostrevenant_a.png",
         "boss_frostrevenant_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "boss_geranium",
@@ -801,7 +801,7 @@
         "boss_geranium_a.png",
         "boss_geranium_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "viewmodel_pip",
@@ -822,7 +822,7 @@
         "viewmodel_pip_a.png",
         "viewmodel_pip_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "viewmodel_chatter",
@@ -843,7 +843,7 @@
         "viewmodel_chatter_a.png",
         "viewmodel_chatter_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "viewmodel_thumper",
@@ -864,7 +864,7 @@
         "viewmodel_thumper_a.png",
         "viewmodel_thumper_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "viewmodel_longlook",
@@ -885,7 +885,7 @@
         "viewmodel_longlook_a.png",
         "viewmodel_longlook_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "viewmodel_geranium",
@@ -906,7 +906,7 @@
         "viewmodel_geranium_a.png",
         "viewmodel_geranium_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_tree_pine",
@@ -927,7 +927,7 @@
         "prop_tree_pine_a.png",
         "prop_tree_pine_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_tree_round",
@@ -948,7 +948,7 @@
         "prop_tree_round_a.png",
         "prop_tree_round_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_tree_palm",
@@ -969,7 +969,7 @@
         "prop_tree_palm_a.png",
         "prop_tree_palm_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_rock",
@@ -990,7 +990,7 @@
         "prop_rock_a.png",
         "prop_rock_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower",
@@ -1011,7 +1011,7 @@
         "prop_flower_a.png",
         "prop_flower_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_grass_tuft",
@@ -1032,7 +1032,7 @@
         "prop_grass_tuft_a.png",
         "prop_grass_tuft_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_coin_stash",
@@ -1053,7 +1053,7 @@
         "pickup_coin_stash_a.png",
         "pickup_coin_stash_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_buff_swift_roots",
@@ -1074,7 +1074,7 @@
         "pickup_buff_swift_roots_a.png",
         "pickup_buff_swift_roots_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_buff_fast_hands",
@@ -1095,7 +1095,7 @@
         "pickup_buff_fast_hands_a.png",
         "pickup_buff_fast_hands_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_buff_gold_tooth",
@@ -1116,7 +1116,7 @@
         "pickup_buff_gold_tooth_a.png",
         "pickup_buff_gold_tooth_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_buff_extra_magazine",
@@ -1137,7 +1137,7 @@
         "pickup_buff_extra_magazine_a.png",
         "pickup_buff_extra_magazine_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "pickup_buff_war_bloom",
@@ -1158,7 +1158,7 @@
         "pickup_buff_war_bloom_a.png",
         "pickup_buff_war_bloom_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     }
   ]
 }

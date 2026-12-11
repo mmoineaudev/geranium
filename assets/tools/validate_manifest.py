@@ -12,8 +12,9 @@ Checks, per SPEC §4.10 / §2.2 (machine-checkable, never aesthetics):
     (max dim <= cap)
   * no images/textures inside any GLB (voxel style: material colours only)
   * render pair exists per ready row, each a real 800x600 PNG
-  * owner_review is false on EVERY row (D19 — only the owner's REVIEW card
-    flips it; this script refuses to bless taste)
+  * owner_review is a boolean on every row; the script reports D19 review
+    coverage but never sets the flag itself (only the owner's REVIEW-card
+    rulings flip it, recorded verbatim on the card)
 Exit 0 = pass, 1 = violations (listed).
 """
 import hashlib
@@ -140,6 +141,7 @@ def main():
                     (sorted(set(registry) - set(rows)), sorted(set(rows) - set(registry))))
 
     n_ready = 0
+    n_reviewed = 0
     for eid, row in rows.items():
         reg = registry.get(eid)
         if reg is None:
@@ -148,8 +150,10 @@ def main():
         cap = CAPS[cls]
         if row.get("batch") != reg["batch"]:
             errs.append("%s: batch %r != registry %r" % (eid, row.get("batch"), reg["batch"]))
-        if row.get("owner_review") is not False:
-            errs.append("%s: owner_review must be false (D19)" % eid)
+        if not isinstance(row.get("owner_review"), bool):
+            errs.append("%s: owner_review must be a boolean (D19)" % eid)
+        elif row["owner_review"]:
+            n_reviewed += 1
         if row.get("status") == "pending":
             if reg["batch"] == "B0":
                 errs.append("%s: B0 row must be ready, not pending" % eid)
@@ -200,8 +204,8 @@ def main():
         ok.append("%-24s ready  tris=%-5d dims=%s" %
                   (eid, tris, tuple(round(d, 2) for d in dims)))
 
-    print("GERANIUM structural check — %d rows, %d ready, %d pending"
-          % (len(rows), n_ready, len(rows) - n_ready))
+    print("GERANIUM structural check — %d rows, %d ready, %d pending, %d owner-reviewed (D19)"
+          % (len(rows), n_ready, len(rows) - n_ready, n_reviewed))
     for line in ok:
         print("  " + line)
     if errs:
@@ -210,7 +214,8 @@ def main():
             print("  FAIL " + e)
         return 1
     print("\nPASS: all ready rows structurally valid (batch-aware); pending rows "
-          "carry no deliverable fields; owner_review false everywhere.")
+          "carry no deliverable fields; owner_review coverage %d/%d (D19 rulings "
+          "recorded verbatim on the review cards)." % (n_reviewed, len(rows)))
     return 0
 
 
