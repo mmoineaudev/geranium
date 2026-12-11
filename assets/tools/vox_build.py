@@ -54,6 +54,9 @@ PALETTE = {
     "warn_crimson":  "#ff2d55",
     "warn_magenta":  "#e14dff",
     "warn_ice":      "#6fe3ff",
+    # B2 additions: bright prop/pickup palette (§4.9 material colours only).
+    "gold":          "#ffd23f",
+    "gold_dark":     "#c9932a",
 }
 
 
