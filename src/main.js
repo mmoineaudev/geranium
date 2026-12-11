@@ -35,6 +35,8 @@ import {
   PICKUP_COLLECT_R,
   ROCK_MINE_R,
   SHOP_INTERACT_R,
+  ENEMIES,
+  BOSSES,
 } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
@@ -51,7 +53,7 @@ import { snapTile, tileCenter } from './build/ghost.js';
 import { createCorridor } from './enemies/corridor.js';
 import { createWaveDirector } from './enemies/waves.js';
 import { createCottage } from './enemies/cottage.js';
-import { createEnemySkin } from './enemies/skin.js';
+import { createEnemySkin, enemyModelId, bossModelId } from './enemies/skin.js';
 import { createStructureWorld } from './towers/structures.js';
 import { createTowerCombat } from './towers/combat.js';
 import { createTowerFx } from './towers/fx.js';
@@ -63,6 +65,10 @@ import { createViewModelLayer } from './player/viewmodel.js';
 import { createShop } from './economy/shop.js';
 import { createDayCycle } from './economy/day.js';
 import { createPickupMeshes } from './view/pickups.js';
+// P8 mesh integration (§2.3, §4.9/§4.10): the B2 prop kit scatters the
+// island's propZones as instanced meshes and owns the builder's propAt
+// occupancy (reserved since P4).
+import { createProps } from './world/props.js';
 // P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
 // homestead catalog, localStorage with corruption fallback, and the run
 // lifecycle (pause / homestead / run end / restart). G9 gates the cores.
@@ -125,6 +131,9 @@ let towerFx = null; // P6: the §4.9 visible-projectile layer
 // approval gate (integrateRow throws on owner_review=false — G12).
 let modelLoader = null;
 let assetManifest = null;
+// P8 prop kit (§2.3): island-level scenery — created once in bootIsland,
+// never rebuilt by restartRun (§4.11: runs are ephemeral, the island is not).
+let props = null;
 // P7 systems (§2.3 P7): the weapons core + viewmodel layer, the cottage shop,
 // the day cycle and the pickup mesh skin. Created in bootIsland; the gates
 // (G8 weapons section, G9) drive the three-free cores headless.
@@ -821,15 +830,21 @@ async function bootIsland() {
     for (const id of WEAPON_ORDER) wanted.push(`viewmodel_${id}`);
     wanted.push('pickup_coin_stash', 'prop_rock');
     for (const b of BUFF_ORDER) wanted.push(`pickup_buff_${b}`);
+    // P8 mesh integration (§2.3): the B1 enemy/boss models + the B2 prop kit.
+    // Ids DERIVED from the enemy/boss catalogs and the island's own
+    // propZones — never a hardcoded file list (same law as the P6 block).
+    for (const type of Object.keys(ENEMIES)) wanted.push(enemyModelId(type));
+    for (const bossId of Object.keys(BOSSES)) wanted.push(bossModelId(bossId));
+    for (const kind of new Set((island.propZones ?? []).map((z) => z.kind))) wanted.push(kind);
     const loaded = await Promise.allSettled(wanted.map((id) => modelLoader.load(id)));
     for (let i = 0; i < loaded.length; i++) {
       if (loaded[i].status === 'rejected') {
-        // Loud, never silent: a refused/missing B0 row is a bug — the
-        // silhouette fallback keeps the game playable meanwhile.
+        // Loud, never silent: a refused/missing row is a bug — the
+        // silhouette/placeholder fallback keeps the game playable meanwhile.
         console.error(`[P6] model ${wanted[i]} failed to load:`, loaded[i].reason);
       }
     }
-    console.log(`GERANIUM: ${modelLoader.loadedIds().length}/${wanted.length} B0 models loaded via the manifest`);
+    console.log(`GERANIUM: ${modelLoader.loadedIds().length}/${wanted.length} manifest models loaded (B0 towers + landmarks, B1 enemies, B2 props/viewmodels/pickups)`);
 
     const t0 = performance.now();
     chunkMeshes = meshAllChunks(island);
@@ -856,16 +871,28 @@ async function bootIsland() {
       island,
     });
     addLandmarkMeshes();
+    // The prop kit (§2.3): island-level scenery, built once — deterministic
+    // scatter (fixed seed), instanced per kind × material group, and the
+    // real propAt occupancy for the builder (reserved since P4).
+    props = createProps({ scene, island, modelLoader });
     // The run-level systems (§1.5 build, §2.3 waves/economy, P7 weapons/day,
     // P8 meta effects) — created here on first boot and by restartRun() on
     // every later run (§4.11: runs are ephemeral, only meta survives).
     startRun();
+    // §3.3 G10 stress scene (dev/test hook): ?setup=wave15 boots straight
+    // into the wave-15 stress state through the REAL game APIs — setup
+    // funds, a full tower kit on legal tiles near the corridor, and the
+    // wave-15 spawn. Gates and smokes drive it; the player path never
+    // reads this parameter.
+    if (new URLSearchParams(location.search).get('setup') === 'wave15') {
+      setupWave15Scene();
+    }
     readyFlag = true;
     if (bootOverlay) bootOverlay.remove();
     console.log(
       `GERANIUM: island ready — ${chunkMeshes.length} chunks, ` +
         `${chunkMeshes.reduce((a, c) => a + c.triCount, 0).toLocaleString()} tris, ` +
-        `meshed in ${meshMs} ms`,
+        `meshed in ${meshMs} ms, ${props ? props.total : 0} props placed`,
     );
   } catch (err) {
     readyFlag = false;
@@ -893,6 +920,7 @@ function startRun() {
     island,
     coins: startingCoins(metaState),
     costMul: towerCostMul(metaState),
+    propAt: props ? props.propAt : null, // P8: trees block their tile (§1.5)
   });
   updateBuildHud();
   // The P5 wave sim (§2.3): the fixed corridor over the committed centerline
@@ -973,7 +1001,7 @@ function startRun() {
   viewModel = createViewModelLayer({ scene, camera, modelLoader });
   viewModel.setWeapon(weaponCore.current);
   pickupMeshes = createPickupMeshes({ scene, island, modelLoader });
-  enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights() });
+  enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights(), modelLoader });
   // P6 tower combat (§2.3): the three-free core emits one event per shot
   // (§4.3 stats, D14 destruction via the structure world); the FX layer
   // turns events into the §4.9 visible meshes (D20). Combat runs BEFORE
@@ -1052,6 +1080,80 @@ function restartRun() {
   if (pauseEl) pauseEl.hidden = true;
   if (homesteadEl) homesteadEl.hidden = true;
   if (runoverEl) runoverEl.hidden = true;
+}
+
+// --- §3.3 G10 stress scene (dev/test hook, ?setup=wave15) --------------------
+// Boots straight into the wave-15 stress state through the REAL game APIs:
+// setup funds on the ledger, the full 7-family tower kit on legal tiles
+// around the corridor midpoint, then director.startWave(15). Nothing here
+// fakes a state the game cannot reach — the perf gate measures real frames
+// of a real (extreme) run. rearmStressWave() lets a long soak re-arm the
+// wave after the kit clears it; it drives the same public APIs.
+let setupInfo = null;
+// Tiles the stress scene has placed on. builder.place() on a PATH tile never
+// sees the occupied check (classifyTile classifies 'path' before 'overlap', a
+// pre-existing D8-legality quirk), so a second road tower would silently
+// overwrite the first in the placed registry. The setup tracks its own tiles
+// so the kit is always 7 DISTINCT structures. (The underlying path-tile
+// overwrite is a separate, pre-existing bug — reported, not fixed here.)
+const setupUsedTiles = new Set();
+
+function findTowerSpot(family, sx, sz, maxR = 24) {
+  // Ring-spiral outward from the seed; place() is atomic, so failed
+  // candidates mutate nothing and the first ok wins.
+  for (let r = 0; r <= maxR; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const x = Math.floor(sx) + dx;
+        const z = Math.floor(sz) + dz;
+        const key = `${x},${z}`;
+        if (setupUsedTiles.has(key)) continue; // one tower per tile, always
+        const res = builder.place(family, x, z);
+        if (res.ok) {
+          setupUsedTiles.add(key);
+          return { x, z, cost: res.cost };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function setupWave15Scene() {
+  if (!builder || !director || !corridor) return;
+  setupUsedTiles.clear();
+  setupInfo = { armed: true, wave: 15, towersPlaced: [], towersFailed: [] };
+  builder.credit(100000, 'setup:wave15'); // test funds — the ledger stays conserved
+  const mid = corridor.positionAt(corridor.lengthM * 0.5);
+  for (const family of TOWER_ORDER) {
+    const spot = findTowerSpot(family, mid.x, mid.z);
+    if (spot) setupInfo.towersPlaced.push({ family, ...spot });
+    else setupInfo.towersFailed.push(family);
+  }
+  director.startWave(15);
+  updateWaveHud();
+  updateBuildHud();
+  console.log(
+    `[setup] wave-15 stress scene: ${setupInfo.towersPlaced.length}/7 towers, wave running`,
+  );
+}
+
+/** G10 soak re-arm: re-spawn wave 15 (+ a fresh run if the cottage fell).
+ *  Harness-only surface — drives the same public APIs the player path uses. */
+function rearmStressWave() {
+  if (runOver || !director || !cottage || cottage.destroyed) {
+    if (runOver || cottage?.destroyed) {
+      restartRun(); // fresh economy/cottage/director (§4.11 run lifecycle)
+      setupWave15Scene();
+      return true;
+    }
+    return false;
+  }
+  if (director.phase === 'running') return false;
+  cottage.repair(1e9); // top the siege damage up (capped at max HP)
+  director.startWave(15);
+  return true;
 }
 
 /**
@@ -1522,6 +1624,26 @@ window.GERANIUM = {
   get enemyMeshCount() {
     return enemySkin ? enemySkin.meshCount : 0;
   },
+  // P8 mesh-integration probes (read-only; the browser smoke asserts the B1
+  // enemies render as instanced GLBs and the B2 prop kit actually placed).
+  get propsPlaced() {
+    return props ? props.total : 0;
+  },
+  get propsByKind() {
+    return props ? props.byKind() : {};
+  },
+  get instancedEnemyTypes() {
+    return enemySkin ? enemySkin.instancedIds() : [];
+  },
+  // §3.3 G10 stress-scene surface (?setup=wave15): what the hook built, and
+  // the harness-only re-arm for long soaks. Read-only apart from rearmStress,
+  // which drives the real run APIs — see setupWave15Scene's contract.
+  get setupScene() {
+    return setupInfo;
+  },
+  rearmStress() {
+    return rearmStressWave();
+  },
   get cottageHp() {
     return cottage ? cottage.hp : null;
   },
@@ -1721,4 +1843,4 @@ renderer.setAnimationLoop((nowMs) => {
   }
 });
 
-console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves + P7 weapons/economy/day loop + P8 meta/homestead/run lifecycle (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves + P7 weapons/economy/day loop + P8 meta/homestead/run lifecycle + B1/B2 mesh integration (three r${THREE.REVISION})`);

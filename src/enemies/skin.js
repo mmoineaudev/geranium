@@ -1,37 +1,44 @@
-// GERANIUM — enemy + structure browser skin (SPEC §2.3 P5, §4.5, §4.9).
+// GERANIUM — enemy + structure browser skin (SPEC §2.3 P5→P8, §4.5, §4.9).
 //
 // The ONLY module under src/enemies/ that imports three: the gates run the
 // three-free core (corridor/types/waves/cottage) without this file. What
 // lives here is pure presentation + the world adapter the types.js stepper
-// queries:
+// queries.
 //
-//   - placeholder meshes for the 10 enemy types and the 5 bosses. The real
-//     .glb meshes swap in at P8 (B1 manifest); until then every entity is a
-//     dark chassis box + an emissive trim band standing on island.surfaceY,
-//     facing its travel direction.
+// P8 (§2.3): the P5 placeholder boxes are gone — every enemy type and boss
+// now renders its owner-approved B1 manifest model (enemy_*.glb /
+// boss_*.glb), merged per material group (assets/merge.js) and drawn as ONE
+// InstancedMesh per (type × material group): §4.9's perf law, "InstancedMesh
+// per type", is what keeps the G10 ≤260 draw-call budget alive at wave 15.
+// A type whose model failed to load falls back to its old placeholder pair
+// (dark chassis + emissive trim) and logs loudly — §4.10/D16: missing
+// assets never crash the game, and §4.9's readability law survives the
+// fallback because the placeholder hues are the same warning hues.
 //
-//   §4.9 enemy readability law (D20, binding): "dark chassis + emissive trim
-//   in warning hues (red/orange/violet family); never terrain-adjacent hues".
-//   The first placeholder draft broke it — a bright-green creepling rendered
-//   pixel-identical to the grass under the day lights (caught by pixel
-//   evidence in the P5 browser smoke, 2026-12-11). Every placeholder hue
-//   below is a warning hue, nothing sits in the grass/road/rock families, and
-//   the trims are pure emissive (black base + emissive colour) so they read
-//   at full strength at any light angle. Bosses get the law's emissive core:
-//   the same band, larger. Unique silhouettes + real materials land with P8.
+// §4.9 enemy readability law (D20, binding): "dark chassis + emissive trim
+// in warning hues (red/orange/violet family); never terrain-adjacent hues".
+// The B1 models carry that law in their baked materials (owner-reviewed,
+// t_0fd4c168 ruling); the fallback trims keep it as pure emissive bands.
+// Bosses get the law's emissive core via their models' trim groups.
+//
+// Render rules that outlive the placeholders (§4.2 behaviour-linked):
+//   - the Moth hovers (fly height), the Mole sinks while burrowed,
+//   - Blob fragments render at 0.6 scale (generation > 0),
+//   - Phantoms obey §4.5 night visibility + the §1.12 Scout's-Eyes shimmer
+//     — they render as individual meshes (per-entity opacity is impossible
+//     on a shared InstancedMesh material, and ≤4 phantoms ever walk).
 //
 //   - createStructureWorld: moved to src/towers/structures.js at P6 (the
 //     world adapter the enemy core AND the tower combat core drive, gated
-//     three-free by G8). Re-exported at the bottom of this file. Destruction
-//     semantics landed with P6 (D14): 0 HP → builder ruins map (rebuild
-//     voucher) + mesh hidden.
+//     three-free by G8). Re-exported at the bottom of this file.
 
 import * as THREE from 'three';
 import { phantomVisible, phantomShimmers } from './types.js';
+import { mergeGroupByMaterial } from '../assets/merge.js';
+import { ENEMIES, BOSSES } from '../constants.js';
 
-// §4.9 warning-hue trims — one distinct hue per type, red/orange/violet
-// families + the §4.9 accents (amber light #ffb347, geranium pink #ff4fa3).
-// fly = hover height, burrow = the Mole sinks into the column underground.
+// Fallback placeholder visuals (§4.9 warning hues) — used only when a B1
+// model is missing. fly = hover height, burrow = the Mole sinks underground.
 export const ENEMY_VISUALS = Object.freeze({
   creepling: Object.freeze({ trim: 0xff4838, w: 0.5, h: 0.8, d: 0.5 }), // red
   skitter: Object.freeze({ trim: 0xffb347, w: 0.4, h: 0.5, d: 0.7 }), // amber
@@ -45,7 +52,9 @@ export const ENEMY_VISUALS = Object.freeze({
   phantom: Object.freeze({ trim: 0xb04aff, w: 0.5, h: 0.9, d: 0.5, opacity: 0.55 }), // violet, spectral
 });
 
-// §4.6 bosses — dark chassis, emissive core band in the boss's signature hue.
+// §4.6 bosses — the fallback chassis/core pair. The B1 boss models are
+// metre-scaled (dims_m 4.5–6.4 m), so the instanced path draws them at
+// scale 1; `scale` here only feeds the 1 m placeholder box.
 export const BOSS_VISUALS = Object.freeze({
   warden: Object.freeze({ core: 0x4affd8, w: 1.0, h: 1.4, d: 1.0, scale: 2.2 }),
   brood_mother: Object.freeze({ core: 0xff4fa3, w: 1.0, h: 1.2, d: 1.0, scale: 2.0 }),
@@ -55,20 +64,129 @@ export const BOSS_VISUALS = Object.freeze({
 });
 
 const CHASSIS_COLOR = 0x262a33; // §4.9 "dark chassis" — every type shares it
-const TRIM_H_FRAC = 0.3; // trim band height as a fraction of the chassis
-const BOSS_CORE_FRAC = 0.45; // the boss core band is larger (§4.9 emissive core)
+const TRIM_H_FRAC = 0.3; // fallback trim band height fraction
+const BOSS_CORE_FRAC = 0.45; // the boss core band is larger (§4.9)
 const PHANTOM_FAINT_OPACITY = 0.16; // Scout's Eyes shimmer (§1.12) — a whisper
+const PHANTOM_OPACITY = 0.55; // §4.5 spectral baseline
+const BURLY_SINK_FRAC = 0.25; // the burrowed Mole sinks this fraction of its height
+const BLOB_SPLIT_SCALE = 0.6; // §4.2 Blob fragments (generation > 0)
+const INSTANCE_CAP = 96; // §4.2 wave tables cap live enemies far below this;
+// the cap is 3× headroom — an overflow entity is skipped (never crashes).
 
-const skinBox = new THREE.BoxGeometry(1, 1, 1);
+// Merged template cache: modelId → { groups, height }. Module-level and
+// never disposed: the merged geometries are shared by every skin instance
+// across every run restart, which is exactly what keeps G11's geometry
+// count flat over three restart cycles.
+const mergedCache = new Map();
+
+const skinBox = new THREE.BoxGeometry(1, 1, 1); // fallback placeholder box
+
+// Per-frame scratch (§3.3: zero steady-state allocations in the render loop).
+const _m4 = new THREE.Matrix4();
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _scl = new THREE.Vector3();
+
+/** modelId for an enemy type / boss id (B1 manifest ids). */
+export function enemyModelId(type) {
+  return `enemy_${type}`;
+}
+export function bossModelId(bossId) {
+  return `boss_${bossId.replace(/_/g, '')}`; // brood_mother → boss_broodmother
+}
+
+function mergedFor(modelId, template) {
+  let entry = mergedCache.get(modelId);
+  if (!entry) {
+    const groups = mergeGroupByMaterial(template);
+    // Foot offset + height from the merged bounds: models are metre-scaled
+    // exports whose origin may not sit at the feet — the instance y places
+    // bbox.min.y exactly on the surface whatever the origin convention.
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const { geometry } of groups) {
+      geometry.computeBoundingBox();
+      minY = Math.min(minY, geometry.boundingBox.min.y);
+      maxY = Math.max(maxY, geometry.boundingBox.max.y);
+    }
+    entry = { groups, minY, height: maxY - minY };
+    mergedCache.set(modelId, entry);
+  }
+  return entry;
+}
 
 /**
- * createEnemySkin — the placeholder mesh pool. sync(director, viewMode)
- * creates/updates/removes one chassis + trim pair per live entity; call it
- * once per frame after director.update().
+ * createEnemySkin — the P8 instanced skin. sync(director, viewMode, opts)
+ * updates every live entity once per frame after director.update().
+ *
+ * @param {object} o
+ * @param {THREE.Scene} o.scene
+ * @param {object} o.island the decoded island (surfaceY queries)
+ * @param {() => Array} [o.lightsProvider] night-light field for §4.5 phantoms
+ * @param {{ template(id): THREE.Group|null }} [o.modelLoader] B1 manifest
+ *   templates; without it every type renders the placeholder fallback.
  */
-export function createEnemySkin({ scene, island, lightsProvider = null }) {
-  const pool = new Map(); // entity uid → { chassis, trim }
-  const matCache = new Map(); // material key → material
+export function createEnemySkin({ scene, island, lightsProvider = null, modelLoader = null }) {
+  // --- per-kind instanced meshes (B1 models) -------------------------------
+  // key → { groups, minY, height, meshes: [InstancedMesh], writes }
+  const instanced = new Map();
+  const fallbackPool = new Map(); // uid → { chassis, trim, matKey } (no model)
+  const phantomPool = new Map(); // uid → { meshes: [Mesh], matKey }
+  const matCache = new Map(); // fallback material key → material
+  let lastLive = 0;
+
+  function kindKey(e) {
+    return e.boss ? `boss:${e.bossId}` : e.type;
+  }
+
+  function buildInstanced(key, modelId) {
+    const template = modelLoader ? modelLoader.template(modelId) : null;
+    if (!template) return null;
+    const merged = mergedFor(modelId, template);
+    const meshes = merged.groups.map(({ geometry, material }) => {
+      const im = new THREE.InstancedMesh(geometry, material, INSTANCE_CAP);
+      im.count = 0;
+      im.visible = false;
+      im.frustumCulled = false; // instances span the island; bounds are per-geometry
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.userData.isEnemy = true; // probe/gate counting (type-level tag)
+      im.userData.enemyType = key;
+      im.userData.instanced = true;
+      scene.add(im);
+      return im;
+    });
+    const rec = { ...merged, meshes, writes: 0 };
+    instanced.set(key, rec);
+    return rec;
+  }
+
+  // Eager build for every catalogued type + boss (models load at boot).
+  for (const type of Object.keys(ENEMIES)) {
+    if (type !== 'phantom') buildInstanced(type, enemyModelId(type));
+  }
+  buildInstanced('phantom', enemyModelId('phantom')); // geometry cache; drawn per-entity
+  for (const bossId of Object.keys(BOSSES)) buildInstanced(`boss:${bossId}`, bossModelId(bossId));
+
+  // Phantom material variants: the §4.5 spectral baseline + the §1.12 faint
+  // shimmer. Cloned from the template materials so the shared instanced/
+  // fallback materials stay opaque.
+  const phantomMats = new Map(); // matKey → [material per merged group]
+  function phantomMaterials(matKey, opacity) {
+    let set = phantomMats.get(matKey);
+    if (!set) {
+      const rec = instanced.get('phantom');
+      set = rec.groups.map(({ material }) => {
+        const m = material.clone();
+        m.transparent = true;
+        m.opacity = opacity;
+        m.depthWrite = false; // spectral: never occlude what's behind it
+        return m;
+      });
+      phantomMats.set(matKey, set);
+    }
+    return set;
+  }
 
   function chassisMat(key, opacity) {
     let m = matCache.get(key);
@@ -99,105 +217,176 @@ export function createEnemySkin({ scene, island, lightsProvider = null }) {
     // the day cycle and the persisted meta state. Defaults keep the P5/P6
     // call sites (and the G7 browser smoke) behaviour-identical.
     const { isNight = false, scout = false } = opts;
+    for (const rec of instanced.values()) rec.writes = 0;
     const live = new Set();
+    let liveCount = 0;
+
     for (const e of director.enemies) {
       live.add(e.uid);
+      liveCount++;
+      const key = kindKey(e);
+      const rec = instanced.get(key);
       const vis = e.boss ? BOSS_VISUALS[e.bossId] : ENEMY_VISUALS[e.type];
+      const scale = e.boss ? 1 : e.generation > 0 ? BLOB_SPLIT_SCALE : 1; // GLB metre-scale
+      // The island loader is tile-indexed (integer coordinates only — the
+      // same contract collision.js and the TD rig follow); a fractional
+      // query returns undefined and NaNs the mesh altitude (the P3 camera
+      // bug's twin — caught here by pixel evidence, not by mesh counts).
+      const surfY = island.surfaceY(Math.floor(e.x), Math.floor(e.z));
+
+      // --- Phantom: §4.5 visibility + §1.12 shimmer, individual meshes ----
+      if (e.type === 'phantom') {
+        const lights = lightsProvider ? lightsProvider() : [];
+        let visible = phantomVisible(e, { viewMode, isNight, lights });
+        let faint = false;
+        if (!visible && rec) {
+          faint = phantomShimmers(e, { viewMode, isNight, lights, scout });
+          if (faint) visible = true;
+        }
+        const matKey = faint ? 'phantomFaint' : 'phantom';
+        let pm = phantomPool.get(e.uid);
+        if (!pm && rec) {
+          const opacity = faint ? PHANTOM_FAINT_OPACITY : PHANTOM_OPACITY;
+          const mats = phantomMaterials(matKey, opacity);
+          const meshes = rec.groups.map(({ geometry }, gi) => {
+            const mesh = new THREE.Mesh(geometry, mats[gi]);
+            mesh.userData.isEnemy = true;
+            mesh.userData.enemyType = 'phantom';
+            mesh.visible = visible;
+            scene.add(mesh);
+            return mesh;
+          });
+          pm = { meshes, matKey };
+          phantomPool.set(e.uid, pm);
+        }
+        if (pm) {
+          if (pm.matKey !== matKey) {
+            // state flip (lit ↔ unlit × scout): swap the shared material set
+            pm.matKey = matKey;
+            const mats = phantomMaterials(matKey, matKey === 'phantomFaint' ? PHANTOM_FAINT_OPACITY : PHANTOM_OPACITY);
+            pm.meshes.forEach((mesh, gi) => { mesh.material = mats[gi]; });
+          }
+          const y = surfY - rec.minY + (vis?.fly ?? 0);
+          const rotY = Math.atan2(e.dirX, e.dirZ);
+          for (const mesh of pm.meshes) {
+            mesh.visible = visible;
+            mesh.position.set(e.x, y, e.z);
+            mesh.rotation.set(0, rotY, 0);
+            mesh.scale.setScalar(scale);
+          }
+        }
+        continue;
+      }
+
+      // --- Instanced path (every B1 type with a loaded model) --------------
+      if (rec && rec.writes < INSTANCE_CAP) {
+        const i = rec.writes++;
+        let y = surfY - rec.minY; // foot-at-surface whatever the model origin
+        if (vis?.fly) y = surfY + vis.fly;
+        if (e.state === 'burrow' && vis?.burrow) y = surfY - rec.height * BURLY_SINK_FRAC;
+        _pos.set(e.x, y, e.z);
+        _euler.set(0, Math.atan2(e.dirX, e.dirZ), 0);
+        _quat.setFromEuler(_euler);
+        _scl.setScalar(scale);
+        _m4.compose(_pos, _quat, _scl);
+        for (const mesh of rec.meshes) mesh.setMatrixAt(i, _m4);
+        continue;
+      }
+
+      // --- Fallback placeholder (model missing — loud, never silent) -------
       const hue = e.boss ? vis.core : vis.trim;
-      const scale = e.boss ? vis.scale : e.generation > 0 ? 0.6 : 1; // Blob fragments
-      let pair = pool.get(e.uid);
+      let pair = fallbackPool.get(e.uid);
       if (!pair) {
-        const chassis = new THREE.Mesh(
-          skinBox,
-          chassisMat(e.type === 'phantom' ? 'phantom' : e.boss ? 'boss' : 'chassis', vis.opacity),
-        );
+        const chassis = new THREE.Mesh(skinBox, chassisMat(e.type === 'phantom' ? 'phantom' : e.boss ? 'boss' : 'chassis', vis.opacity));
         chassis.userData.isEnemy = true; // probe/gate counting (chassis only)
         chassis.userData.enemyType = e.boss ? `boss:${e.bossId}` : e.type;
         const trim = new THREE.Mesh(skinBox, trimMat(hue));
         trim.userData.isEnemyTrim = true;
         scene.add(chassis);
         scene.add(trim);
-        pair = {
-          chassis,
-          trim,
-          matKey: e.type === 'phantom' ? 'phantom' : e.boss ? 'boss' : 'chassis',
-        };
-        pool.set(e.uid, pair);
+        pair = { chassis, trim, matKey: e.boss ? 'boss' : 'chassis' };
+        fallbackPool.set(e.uid, pair);
       }
-      // Phantom visibility (§4.5): TD always; the FPS-night rule is a pure
-      // function of lights — P6 feeds it the Beacon lights (structures.js
-      // lights()). Scout's Eyes (§1.12) adds the faint shimmer: an unlit
-      // phantom the base rule hides reads as a spectral whisper instead of
-      // vanishing — visible-but-faint, never fully invisible while upgraded.
-      let visible = true;
-      let faint = false;
-      if (e.type === 'phantom') {
-        const lights = lightsProvider ? lightsProvider() : [];
-        visible = phantomVisible(e, { viewMode, isNight, lights });
-        faint = !visible && phantomShimmers(e, { viewMode, isNight, lights, scout });
-        if (faint) visible = true;
-        const wantKey = faint ? 'phantomFaint' : 'phantom';
-        if (pair.matKey !== wantKey) {
-          pair.matKey = wantKey;
-          pair.chassis.material = chassisMat(
-            wantKey,
-            wantKey === 'phantomFaint' ? PHANTOM_FAINT_OPACITY : vis.opacity,
-          );
-        }
-      }
-      pair.chassis.visible = visible;
-      pair.trim.visible = visible;
-      // The island loader is tile-indexed (integer coordinates only — the
-      // same contract collision.js and the TD rig follow); a fractional
-      // query returns undefined and NaNs the mesh altitude (the P3 camera
-      // bug's twin — caught here by pixel evidence, not by mesh counts).
-      const surfY = island.surfaceY(Math.floor(e.x), Math.floor(e.z));
+      pair.chassis.visible = true;
+      pair.trim.visible = true;
       const w = vis.w * scale;
       const h = vis.h * scale;
       const d = vis.d * scale;
       let y = surfY + h / 2;
       if (vis.fly) y = surfY + vis.fly + h / 2;
-      const burrowed = e.state === 'burrow' && vis.burrow;
-      if (burrowed) y = surfY - h * 0.25; // mostly sunk — the dig reads through
-      const rotY = Math.atan2(e.dirX, e.dirZ); // face the travel direction
-      const { chassis, trim } = pair;
-      chassis.scale.set(w, h, d);
-      chassis.position.set(e.x, y, e.z);
-      chassis.rotation.y = rotY;
-      // Emissive band on top: the regular trim, or the boss's larger core.
+      if (e.state === 'burrow' && vis.burrow) y = surfY - h * 0.25;
+      const rotY = Math.atan2(e.dirX, e.dirZ);
+      pair.chassis.scale.set(w, h, d);
+      pair.chassis.position.set(e.x, y, e.z);
+      pair.chassis.rotation.y = rotY;
       const th = h * (e.boss ? BOSS_CORE_FRAC : TRIM_H_FRAC);
       const tw = e.boss ? w * 0.75 : w * 0.7;
       const td = e.boss ? d * 0.75 : d * 0.7;
-      trim.scale.set(tw, th, td);
-      trim.position.set(e.x, y + h / 2 - th / 2 + 0.01, e.z);
-      trim.rotation.y = rotY;
+      pair.trim.scale.set(tw, th, td);
+      pair.trim.position.set(e.x, y + h / 2 - th / 2 + 0.01, e.z);
+      pair.trim.rotation.y = rotY;
     }
-    for (const [uid, pair] of pool) {
+
+    // Commit the instance counts; an empty type draws nothing.
+    for (const rec of instanced.values()) {
+      if (rec.meshes.length === 0 || rec === instanced.get('phantom')) continue;
+      for (const mesh of rec.meshes) {
+        mesh.count = rec.writes;
+        mesh.visible = rec.writes > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    // Retire dead entities.
+    for (const [uid, pair] of fallbackPool) {
       if (!live.has(uid)) {
         scene.remove(pair.chassis);
         scene.remove(pair.trim);
-        pool.delete(uid);
+        fallbackPool.delete(uid);
       }
     }
+    for (const [uid, pm] of phantomPool) {
+      if (!live.has(uid)) {
+        for (const mesh of pm.meshes) scene.remove(mesh);
+        phantomPool.delete(uid);
+      }
+    }
+    lastLive = liveCount;
   }
 
   return {
     sync,
     /**
-     * Tear down for a run restart (P8 §2.3): every chassis/trim leaves the
-     * scene and the pools clear. Geometry is the shared module box and the
-     * materials die with the instance — nothing to dispose, G11-stable.
+     * Tear down for a run restart (P8 §2.3): every instanced/phantom/
+     * fallback mesh leaves the scene and the pools clear. The merged
+     * geometries live in the module-level cache shared across runs — not
+     * disposed here (that is what keeps G11's geometry count flat); the
+     * per-skin fallback materials are disposed with the instance.
      */
     destroy() {
-      for (const [, pair] of pool) {
+      for (const rec of instanced.values()) {
+        for (const mesh of rec.meshes) scene.remove(mesh);
+      }
+      for (const [, pair] of fallbackPool) {
         scene.remove(pair.chassis);
         scene.remove(pair.trim);
       }
-      pool.clear();
+      for (const [, pm] of phantomPool) {
+        for (const mesh of pm.meshes) scene.remove(mesh);
+      }
+      for (const m of matCache.values()) m.dispose();
+      instanced.clear();
+      fallbackPool.clear();
+      phantomPool.clear();
       matCache.clear();
     },
     get meshCount() {
-      return pool.size; // one entry per entity (chassis + trim pair)
+      return lastLive; // one entry per live entity
+    },
+    /** Instanced meshes currently drawn (probe/gate introspection). */
+    instancedIds() {
+      return [...instanced.entries()]
+        .filter(([k, r]) => k !== 'phantom' && r.writes > 0)
+        .map(([k]) => k);
     },
   };
 }

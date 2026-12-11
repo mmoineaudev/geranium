@@ -1,0 +1,174 @@
+// GERANIUM — the B2 prop kit on the island (SPEC §2.3 P8, §4.10, D19).
+//
+// data/island.json ships 137 propZones (5 kinds × 64×64-tile quadrants,
+// 2 624 instances total). This module scatters them deterministically and
+// draws them as ONE InstancedMesh per (kind × material group) — the same
+// merge-per-material trick as the enemy skin (§4.9 perf law): the whole kit
+// costs ≤ 10 draw calls no matter how many tufts are on screen.
+//
+// Determinism is a contract, not a nicety: a fixed seed (PROPS_SEED) +
+// file-order zones + rejection sampling produce the SAME layout on every
+// boot and every restart. Props are island-level scenery — they are built
+// once in bootIsland and never rebuilt by restartRun, so G11's restart
+// cycles see a flat geometry count by construction.
+//
+// Occupancy (§1.5/D8): trees block building on their tile — the builder's
+// propAt hook (reserved since P4) becomes the real predicate here. Grass
+// tufts and flowers are walkable decoration and never block.
+//
+// Missing-model behaviour (§4.10/D16): a kind whose B2 row failed to load
+// is skipped with a loud console.error — the rest of the kit still places.
+
+import * as THREE from 'three';
+import { mergeGroupByMaterial } from '../assets/merge.js';
+import { tileCenter } from '../build/ghost.js';
+
+const PROPS_SEED = 0x9E3779B9; // golden-ratio constant — fixed, documented
+const ATTEMPTS_PER_INSTANCE = 24; // rejection-sampling budget per zone
+const TREE_SPACING_CELLS = 1; // no two trees within this Chebyshev radius
+const COTTAGE_CLEAR_R = 6; // tiles kept clear around the cottage (§4.1 yard)
+const GATE_CLEAR_R = 4; // tiles kept clear around the gate arch
+
+/** mulberry32 — tiny deterministic PRNG (same family as the sim's). */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Kinds that block building on their tile; grass/flowers are decoration.
+const BLOCKING_KINDS = new Set(['prop_tree_pine', 'prop_tree_round', 'prop_tree_palm']);
+
+/**
+ * createProps — scatter + instanced render of the island prop kit.
+ *
+ * @param {object} o
+ * @param {THREE.Scene} o.scene
+ * @param {object} o.island the decoded island (masks, height field, zones)
+ * @param {{ template(id): THREE.Group|null }} o.modelLoader B2 manifest loader
+ */
+export function createProps({ scene, island, modelLoader }) {
+  const rnd = mulberry32(PROPS_SEED);
+  const zones = island.propZones ?? [];
+  const cot = island.meta.cottage;
+  const gate = island.meta.gate;
+
+  const occupied = new Map(); // kind → Set("x,z")
+  const treeCells = new Set(); // "x,z" of every placed tree (spacing + propAt)
+  const byKind = new Map(); // kind → placement count
+  const placements = []; // { kind, x, z, y, rotY, scale }
+
+  const nearLandmark = (x, z) =>
+    Math.max(Math.abs(x - cot.x), Math.abs(z - cot.z)) <= COTTAGE_CLEAR_R ||
+    Math.max(Math.abs(x - gate.x), Math.abs(z - gate.z)) <= GATE_CLEAR_R;
+  const treeNear = (x, z) => {
+    for (let dx = -TREE_SPACING_CELLS; dx <= TREE_SPACING_CELLS; dx++) {
+      for (let dz = -TREE_SPACING_CELLS; dz <= TREE_SPACING_CELLS; dz++) {
+        if (treeCells.has(`${x + dx},${z + dz}`)) return true;
+      }
+    }
+    return false;
+  };
+
+  // --- scatter (deterministic: fixed seed, file-order zones) ----------------
+  for (const zone of zones) {
+    const kind = zone.kind;
+    if (!occupied.has(kind)) occupied.set(kind, new Set());
+    const taken = occupied.get(kind);
+    let placed = 0;
+    const attempts = zone.count * ATTEMPTS_PER_INSTANCE;
+    for (let a = 0; a < attempts && placed < zone.count; a++) {
+      const x = zone.x0 + Math.floor(rnd() * (zone.x1 - zone.x0 + 1));
+      const z = zone.z0 + Math.floor(rnd() * (zone.z1 - zone.z0 + 1));
+      const key = `${x},${z}`;
+      if (taken.has(key)) continue;
+      if (island.isPath(x, z) || island.isWater(x, z)) continue; // never on the road/sea
+      if (island.heightAt(x, z) <= 0) continue; // sea void
+      if (nearLandmark(x, z)) continue; // keep the yard + gate clear
+      const blocking = BLOCKING_KINDS.has(kind);
+      if (blocking && treeNear(x, z)) continue; // trees breathe
+      taken.add(key);
+      if (blocking) treeCells.add(key);
+      const c = tileCenter(x, z);
+      placements.push({
+        kind,
+        x: c.x,
+        z: c.z,
+        y: island.surfaceY(x, z), // walker surface — same field enemies stand on
+        rotY: rnd() * Math.PI * 2,
+        scale: 0.85 + rnd() * 0.3, // organic jitter around the manifest dims
+      });
+      placed++;
+      byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+    }
+  }
+
+  // --- instanced render (one InstancedMesh per kind × material group) ------
+  const meshes = [];
+  const _m4 = new THREE.Matrix4();
+  const _pos = new THREE.Vector3();
+  const _quat = new THREE.Quaternion();
+  const _euler = new THREE.Euler();
+  const _scl = new THREE.Vector3();
+
+  for (const kind of byKind.keys()) {
+    const template = modelLoader ? modelLoader.template(kind) : null;
+    if (!template) {
+      console.error(`[P8] prop ${kind} has no loaded model — ${byKind.get(kind)} instances skipped`);
+      continue;
+    }
+    const groups = mergeGroupByMaterial(template);
+    let minY = Infinity;
+    for (const { geometry } of groups) {
+      geometry.computeBoundingBox();
+      minY = Math.min(minY, geometry.boundingBox.min.y);
+    }
+    const list = placements.filter((p) => p.kind === kind);
+    const blocking = BLOCKING_KINDS.has(kind);
+    groups.forEach(({ geometry, material }, gi) => {
+      const im = new THREE.InstancedMesh(geometry, material, list.length);
+      im.userData.isProp = true;
+      im.userData.propKind = kind;
+      im.userData.propGroup = gi;
+      list.forEach((p, i) => {
+        _pos.set(p.x, p.y - minY, p.z); // foot-at-surface, origin-proof
+        _euler.set(0, p.rotY, 0);
+        _quat.setFromEuler(_euler);
+        _scl.setScalar(p.scale);
+        _m4.compose(_pos, _quat, _scl);
+        im.setMatrixAt(i, _m4);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere(); // instance-aware → frustum culling works
+      im.castShadow = blocking; // trees cast; grass/flowers never (G10 budget)
+      im.receiveShadow = false;
+      scene.add(im);
+      meshes.push(im);
+    });
+  }
+
+  /** §1.5 occupancy: true when a tree occupies the tile (builder propAt). */
+  function propAt(x, z) {
+    return treeCells.has(`${x},${z}`);
+  }
+
+  return {
+    propAt,
+    get total() {
+      return placements.length;
+    },
+    byKind: () => Object.fromEntries(byKind),
+    get meshCount() {
+      return meshes.length;
+    },
+    /** Island-level scenery: built once, survives restarts. Nothing to tear down. */
+    destroy() {
+      /* no-op by design — props outlive runs (§4.11) */
+    },
+  };
+}
