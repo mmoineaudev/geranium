@@ -1,10 +1,10 @@
-// GERANIUM gate G6 — build system: legality (SPEC §3.1, lands with P4).
+// GERANIUM gate G6 — build system: legality, cost conservation, D13 (SPEC §3.1, lands with P4).
 //
 //   node tools/gates/g6_build.mjs
 //
 // Pure Node (no browser): drives the game's own build core
-// (src/build/ghost.js — the exact module main.js runs) against the COMMITTED
-// island.json and recomputes the published laws:
+// (src/build/ghost.js + src/build/place.js — the exact modules main.js runs)
+// against the COMMITTED island.json and recomputes the published laws:
 //   [1] contract: the build core stays three-free; the §4.3 tower catalog
 //       diffs cell-by-cell against constants.js (costs + HP + palette order
 //       + the D8 road pair vs meta.roadPlaceable + the ≈1.7×/≈2.8× upgrade
@@ -15,9 +15,21 @@
 //   [2] the full 7×6 legality matrix (§2.3 P4: tower × path / buildable /
 //       water / prop / slope / overlap) against the committed masks — 42
 //       cells, D8: the road accepts exactly Barricade + Ember Vent
-//
-// (The placement half of G6 — cost conservation, time-stop placement, the
-//  D13 no-cap stress — lands with src/build/place.js in the second P4 commit.)
+//   [3] cost conservation: the coin ledger is invariant across 1 000
+//       simulated operations (place / upgrade / cancel / blocked attempts) —
+//       coins == start − Σ successful spends after EVERY op; failed ops move
+//       nothing; cancels are coin-neutral; the funds boundary is exact
+//       (§1.5/§1.2/§4.3)
+//   [4] time stop (D11): placement + upgrades + cancel succeed while the sim
+//       clock is stopped, tick invariant across the window — the builder
+//       never reads the clock (§1.10: building stays live through the stop)
+//   [5] view-agnostic core: the same tile placed from two different aim
+//       geometries (TD cursor ray vs FPS forward ray landing points) lands
+//       identically — the core takes tiles, never views; main.js feeds both
+//       through the same place()
+//   [6] no tower cap (D13): 300+ funded placements on the real island ALL
+//       succeed (incl. 150 of one family and the D8 pair on the road) — the
+//       economy is the only limit; plus the build-source cap scan
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G5: numbered checks,
 // loud failure, no silent passes.
@@ -32,6 +44,7 @@ import {
   BUILD_SNAP_M,
   BUILD_SLOPE_MAX_STEP,
   TOWER_REBUILD_FRACTION,
+  START_COINS,
 } from '../../src/constants.js';
 import {
   createGhostState,
@@ -44,6 +57,8 @@ import {
   armTooltip,
   hammerTooltip,
 } from '../../src/build/ghost.js';
+import { createBuilder, SILHOUETTES, silhouetteFor } from '../../src/build/place.js';
+import { createSimClock } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
 import { decodeIslandData } from '../../src/world/island.js';
 
@@ -71,17 +86,26 @@ function stripComments(src) {
     .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1 ');
 }
 
+/** Deterministic LCG — the gates never depend on Math.random. */
+function makeRng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
 // ---------------------------------------------------------------------------
 // [1] Contract: three-free core + the §4.3/§1.2/§1.5 published values.
 // ---------------------------------------------------------------------------
 {
-  for (const rel of ['src/build/ghost.js']) {
+  for (const rel of ['src/build/ghost.js', 'src/build/place.js']) {
     const src = readFileSync(join(ROOT, rel), 'utf8');
     if (/from\s+['"][^'"]*three|import\s+['"][^'"]*three/.test(src)) {
       fail(`${rel} imports three — it must stay Node-importable (G6 runs it in plain Node)`);
     }
   }
-  ok('build/ghost.js is three-free (plain-Node importable)');
+  ok('build/ghost.js + build/place.js are three-free (plain-Node importable)');
 
   // §4.3 tower catalog — the published table, cell by cell.
   const PUBLISHED = {
@@ -243,8 +267,7 @@ function stripComments(src) {
 
   // D13 (static half): no cap field among the constants exports; no cap
   // logic in the build sources (comments stripped — "no cap" prose is not
-  // logic). The behavioural half (funded placements never hit a cap) lands
-  // with place.js in the second P4 commit.
+  // logic). The behavioural half (funded placements never hit a cap) is [6].
   {
     const constSrc = readFileSync(join(ROOT, 'src', 'constants.js'), 'utf8');
     const exportNames = [...constSrc.matchAll(/export\s+(?:const|function)\s+([A-Za-z0-9_$]+)/g)].map((m) => m[1]);
@@ -255,15 +278,46 @@ function stripComments(src) {
       fail(`D13: constants.js exports tower-cap field(s): ${badExports.join(', ')}`);
     }
     const badLogic = [];
-    for (const rel of ['src/build/ghost.js']) {
+    for (const rel of ['src/build/ghost.js', 'src/build/place.js']) {
       const code = stripComments(readFileSync(join(ROOT, rel), 'utf8'));
       const m = code.match(/\b(towerCap|maxTowers?|towerLimit|TOWER_CAP|MAX_TOWERS?|TOWER_MAX|TOWER_LIMIT|TOWER_COUNT_CAP)\b/i);
       if (m) badLogic.push(`${rel}: ${m[0]}`);
     }
     if (badLogic.length > 0) fail(`D13: cap logic in build sources: ${badLogic.join('; ')}`);
     if (badExports.length === 0 && badLogic.length === 0) {
-      ok('D13 (static): no tower-cap export in constants.js, no cap logic in ghost.js');
+      ok('D13 (static): no tower-cap export in constants.js, no cap logic in build sources');
     }
+  }
+
+  // Ledger defaults: the builder starts on the §4.1 starting coins.
+  {
+    const b = createBuilder({ island });
+    if (b.coins !== START_COINS) {
+      fail(`builder default ledger ${b.coins} ≠ START_COINS ${START_COINS} (§4.1)`);
+    } else {
+      ok(`ledger: fresh builder starts on START_COINS = ${START_COINS} (§4.1)`);
+    }
+  }
+
+  // Silhouette table: every tower has 3 DISTINCT tags + positive dims
+  // (§1.5: "Every level changes the silhouette").
+  {
+    const bad = [];
+    for (const id of TOWER_ORDER) {
+      const list = SILHOUETTES[id];
+      if (!list || list.length !== HAMMER_MAX_LEVEL) {
+        bad.push(`${id}: ${list ? list.length : 0} silhouettes`);
+        continue;
+      }
+      const tags = list.map((s) => s.tag);
+      if (new Set(tags).size !== HAMMER_MAX_LEVEL) bad.push(`${id}: tags not distinct`);
+      for (const s of list) {
+        if (!(s.w > 0 && s.h > 0 && s.d > 0)) bad.push(`${id}: non-positive dims`);
+        if (silhouetteFor(id, tags.indexOf(s.tag) + 1) !== s) bad.push(`${id}: silhouetteFor mismatch`);
+      }
+    }
+    if (bad.length > 0) fail(`§1.5 silhouettes: ${bad.join('; ')}`);
+    else ok('§1.5 silhouettes: 7 towers × 3 distinct tags + positive dims; silhouetteFor(level) stable');
   }
 }
 
@@ -407,11 +461,357 @@ function stripComments(src) {
 }
 
 // ---------------------------------------------------------------------------
+// [3] Cost conservation — the coin ledger across 1 000 simulated operations.
+//     Invariant after EVERY op: coins == start − Σ successful spends, spent
+//     tracked independently of the module; failed ops move nothing; cancels
+//     are coin-neutral (§1.5 LMB place / RMB cancel, §1.2).
+// ---------------------------------------------------------------------------
+{
+  const rng = makeRng(20261211); // committed seed — deterministic ops
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+
+  // Tile pools from the committed island: buildable ground, road, water.
+  const groundTiles = [];
+  const roadTiles = [];
+  const waterTiles = [];
+  for (let z = 1; z < grid - 1; z += 2) {
+    for (let x = 1; x < grid - 1; x += 2) {
+      if (island.isPath(x, z)) roadTiles.push([x, z]);
+      else if (island.isWater(x, z)) waterTiles.push([x, z]);
+      else if (island.isBuildable(x, z) && tileSlopeOk(island, x, z)) groundTiles.push([x, z]);
+    }
+  }
+  if (groundTiles.length < 400 || roadTiles.length < 20 || waterTiles.length < 4) {
+    fail(`tile pools too small: ground ${groundTiles.length}, road ${roadTiles.length}, water ${waterTiles.length}`);
+  }
+
+  const START = 500_000; // funded test ledger — conservation, not economy
+  const b = createBuilder({ island, coins: START });
+  let expected = START; // independent ledger, tracked op by op
+  let expectedSpent = 0;
+  const counts = { placeOk: 0, placeBlocked: 0, upgradeOk: 0, upgradeBlocked: 0, cancel: 0 };
+  let ledgerBad = 0;
+  const firstLedgerBad = [];
+
+  /** Assert the invariant after one op; returns true when it holds. */
+  const audit = (op) => {
+    if (b.coins !== expected || b.spent !== expectedSpent) {
+      ledgerBad++;
+      if (firstLedgerBad.length < 5) {
+        firstLedgerBad.push(`${op}: coins=${b.coins} spent=${b.spent}, want ${expected}/${expectedSpent}`);
+      }
+      return false;
+    }
+    if (b.coins < 0) {
+      ledgerBad++;
+      if (firstLedgerBad.length < 5) firstLedgerBad.push(`${op}: negative coins ${b.coins}`);
+      return false;
+    }
+    return true;
+  };
+
+  const KNOWN_BLOCK = new Set([
+    'road_restricted', 'water', 'prop', 'slope', 'occupied',
+    'not_buildable', 'oob', 'insufficient_coins', 'no_tower', 'max_level',
+    'unknown_tower',
+  ]);
+
+  for (let op = 0; op < 1000; op++) {
+    const roll = rng();
+    if (roll < 0.55) {
+      // --- placement attempt (legal pool, road pool, or an illegal tile) ---
+      const towerId = pick(TOWER_ORDER);
+      const poolRoll = rng();
+      let tile;
+      if (poolRoll < 0.6) tile = pick(groundTiles);
+      else if (poolRoll < 0.8) tile = pick(roadTiles); // D8 pair may legally land here
+      else tile = pick(waterTiles); // always blocked
+      const [x, z] = tile;
+      const r = b.place(towerId, x, z);
+      const legal = b.validityAt(towerId, x, z).valid; // pre-check mirror
+      if (r.ok) {
+        counts.placeOk++;
+        expected -= r.cost;
+        expectedSpent += r.cost;
+        // cost must be exactly the §4.3 L1 cost; registry must hold the record
+        if (r.cost !== TOWERS[towerId].costs[0]) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`place ${towerId}: charged ${r.cost}, §4.3 says ${TOWERS[towerId].costs[0]}`);
+        }
+        const rec = b.towerAt(x, z);
+        if (!rec || rec.towerId !== towerId || rec.level !== 1) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`place ${towerId}@(${x},${z}): registry record wrong`);
+        }
+      } else {
+        counts.placeBlocked++;
+        if (!KNOWN_BLOCK.has(r.reason)) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`place: unknown failure reason "${r.reason}"`);
+        }
+        if (legal && r.reason !== 'insufficient_coins') {
+          // a legal, funded tile must never fail for a legality reason
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`place ${towerId}@(${x},${z}): legal tile blocked by "${r.reason}"`);
+        }
+      }
+      audit(`place#${op} ${towerId}@(${x},${z})`);
+    } else if (roll < 0.85) {
+      // --- hammer upgrade on a random placed tower ---
+      const keys = [...b.placedRegistry().keys()];
+      if (keys.length === 0) {
+        // nothing placed yet — the no-tower failure must be coin-neutral
+        const k = pick(groundTiles);
+        const r = b.upgrade(k[0], k[1]);
+        counts.upgradeBlocked++;
+        if (r.ok || r.reason !== 'no_tower') {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade on empty tile: got ${JSON.stringify(r)}`);
+        }
+        audit(`upgrade#${op} empty`);
+        continue;
+      }
+      const key = pick(keys);
+      const [x, z] = key.split(',').map(Number);
+      // Capture level/id BEFORE the call: towerAt() hands out the live
+      // record and upgrade() mutates it in place.
+      const beforeRec = b.towerAt(x, z);
+      const beforeId = beforeRec.towerId;
+      const beforeLevel = beforeRec.level;
+      const r = b.upgrade(x, z);
+      if (r.ok) {
+        counts.upgradeOk++;
+        expected -= r.cost;
+        expectedSpent += r.cost;
+        // cost must be the §4.3 incremental cost of the level just bought
+        const wantCost = TOWERS[beforeId].costs[beforeLevel];
+        if (r.cost !== wantCost) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade ${beforeId}: charged ${r.cost}, §4.3 says ${wantCost}`);
+        }
+        if (r.level !== beforeLevel + 1) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade: level ${r.level} ≠ ${beforeLevel + 1}`);
+        }
+        const after = b.towerAt(x, z);
+        if (!after || after.level !== r.level || after.silhouette.tag !== `${after.towerId}_l${after.level}`) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade ${after?.towerId}: silhouette tag did not swap`);
+        }
+      } else {
+        counts.upgradeBlocked++;
+        if (!KNOWN_BLOCK.has(r.reason)) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade: unknown failure reason "${r.reason}"`);
+        }
+        if (r.reason === 'max_level' && beforeLevel !== HAMMER_MAX_LEVEL) {
+          ledgerBad++;
+          if (firstLedgerBad.length < 5) firstLedgerBad.push(`upgrade: max_level at L${beforeLevel}`);
+        }
+      }
+      audit(`upgrade#${op} ${key}`);
+    } else {
+      // --- right-click cancel: ghost/hammer disarm, never moves coins ---
+      if (rng() < 0.5) b.arm(pick(TOWER_ORDER));
+      else b.toggleHammer();
+      const coinsBefore = b.coins;
+      const r = b.cancel();
+      counts.cancel++;
+      if (!r.ok || r.coins !== coinsBefore || b.ghost.engaged) {
+        ledgerBad++;
+        if (firstLedgerBad.length < 5) firstLedgerBad.push(`cancel#${op}: ${JSON.stringify(r)} engaged=${b.ghost.engaged}`);
+      }
+      audit(`cancel#${op}`);
+    }
+  }
+
+  if (ledgerBad > 0) {
+    fail(`cost conservation: ${ledgerBad} ledger violation(s) — ${firstLedgerBad.join(' | ')}`);
+  } else if (counts.placeOk < 100) {
+    fail(`cost conservation: only ${counts.placeOk} successful placements in 1000 ops — the run proves too little`);
+  } else {
+    ok(
+      `cost conservation: 1000 ops (${counts.placeOk} placed, ${counts.placeBlocked} blocked placements, ` +
+        `${counts.upgradeOk} upgraded, ${counts.upgradeBlocked} blocked upgrades, ${counts.cancel} cancels) — ` +
+        `ledger invariant after every op: coins == start − Σ spends (${START} → ${b.coins}, spent ${expectedSpent})`,
+    );
+  }
+
+  // Funds boundary: exact — one coin short blocks, one coin over allows.
+  {
+    const [x, z] = groundTiles[0];
+    const b2 = createBuilder({ island, coins: TOWERS.barricade.costs[0] - 1 });
+    const poor = b2.place('barricade', x, z);
+    if (poor.ok || poor.reason !== 'insufficient_coins' || b2.coins !== TOWERS.barricade.costs[0] - 1 || b2.towerCount !== 0) {
+      fail(`funds boundary: 1 coin short allowed/wrongly-charged: ${JSON.stringify(poor)}`);
+    } else {
+      b2.credit(1);
+      const rich = b2.place('barricade', x, z);
+      if (!rich.ok || rich.cost !== TOWERS.barricade.costs[0] || b2.coins !== 0 || b2.towerCount !== 1) {
+        fail(`funds boundary: exact funds failed: ${JSON.stringify(rich)} coins=${b2.coins}`);
+      } else {
+        ok(`funds boundary: ${TOWERS.barricade.costs[0] - 1} coins blocks, +1 credit places for exactly ${TOWERS.barricade.costs[0]} (ledger to 0)`);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [4] Time stop (D11): the builder never reads the sim clock — placement,
+//     upgrades and cancel succeed while time is stopped, tick invariant.
+// ---------------------------------------------------------------------------
+{
+  const clock = createSimClock();
+  const b = createBuilder({ island, coins: 5000 });
+  // find a valid ground tile + a road tile for the D8 pair
+  let gTile = null;
+  let rTile = null;
+  for (let z = 1; z < grid - 1 && (!gTile || !rTile); z++) {
+    for (let x = 1; x < grid - 1; x++) {
+      if (!gTile && island.isBuildable(x, z) && tileSlopeOk(island, x, z)) gTile = [x, z];
+      if (!rTile && island.isPath(x, z)) rTile = [x, z];
+    }
+  }
+  if (!gTile || !rTile) {
+    fail('time stop: no ground/road tile found');
+  } else {
+    clock.stop();
+    const tick0 = clock.tick;
+    const bad = [];
+    const r1 = b.place('frost_spire', gTile[0], gTile[1]);
+    if (!r1.ok) bad.push(`place during stop failed: ${r1.reason}`);
+    const r2 = b.upgrade(gTile[0], gTile[1]);
+    if (!r2.ok || r2.level !== 2) bad.push(`upgrade during stop failed: ${r2.reason ?? r2.level}`);
+    const r3 = b.place('barricade', rTile[0], rTile[1]);
+    if (!r3.ok) bad.push(`road placement during stop failed: ${r3.reason}`);
+    b.arm('mortar');
+    const r4 = b.cancel();
+    if (!r4.ok) bad.push('cancel during stop failed');
+    // 5 s of stopped frames: step() returns 0, tick frozen — and the build
+    // state simply stays where the player left it (nothing integrates).
+    let steps = 0;
+    for (let i = 0; i < 300; i++) {
+      if (clock.step(1 / 60) === 0) steps++;
+    }
+    if (steps !== 300 || clock.tick !== tick0) bad.push(`tick not invariant: +${clock.tick - tick0} ticks, ${300 - steps} nonzero steps`);
+    if (b.towerCount !== 2) bad.push(`registry lost towers during stop: ${b.towerCount}`);
+    clock.start();
+    if (clock.step(1 / 60) === 0) bad.push('tick did not resume after start()');
+    if (bad.length > 0) fail(`time stop (D11): ${bad.join('; ')}`);
+    else ok('time stop (D11): place + upgrade + road place + cancel all succeed while stopped; 300 frames tick-invariant; tick resumes — the builder never reads the clock');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [5] View-agnostic core: two aim geometries (TD cursor ray vs FPS forward
+//     ray) resolving to the same tile must land identically — the core takes
+//     tiles, never views; main.js feeds both through the same place().
+// ---------------------------------------------------------------------------
+{
+  // Collect ground tiles for the two runs.
+  const ground = [];
+  for (let z = 2; z < grid - 2 && ground.length < 40; z += 3) {
+    for (let x = 2; x < grid - 2 && ground.length < 40; x += 3) {
+      if (island.isBuildable(x, z) && tileSlopeOk(island, x, z)) ground.push([x, z]);
+    }
+  }
+  const bad = [];
+  for (let i = 0; i < 20; i++) {
+    const [x, z] = ground[i];
+    // TD-style aim: the cursor ray lands mid-tile.
+    const tdPoint = { x: x + 0.5, z: z + 0.5 };
+    // FPS-style aim: the forward ray lands near the tile's far corner —
+    // a different world point, the same snapped tile.
+    const fpsPoint = { x: x + 0.05, z: z + 0.95 };
+    const tdTile = snapTile(tdPoint.x, tdPoint.z);
+    const fpsTile = snapTile(fpsPoint.x, fpsPoint.z);
+    if (tdTile.x !== x || tdTile.z !== z || fpsTile.x !== x || fpsTile.z !== z) {
+      bad.push(`tile ${x},${z}: TD→${JSON.stringify(tdTile)} FPS→${JSON.stringify(fpsTile)}`);
+      continue;
+    }
+    const bTd = createBuilder({ island, coins: 10_000 });
+    const bFps = createBuilder({ island, coins: 10_000 });
+    const rTd = bTd.place('mortar', tdTile.x, tdTile.z);
+    const rFps = bFps.place('mortar', fpsTile.x, fpsTile.z);
+    if (!rTd.ok || !rFps.ok || rTd.cost !== rFps.cost || rTd.y !== rFps.y || rTd.coins !== rFps.coins) {
+      bad.push(`tile ${x},${z}: TD ${JSON.stringify(rTd)} vs FPS ${JSON.stringify(rFps)}`);
+    }
+  }
+  // The core must not know about views at all (code, not comments).
+  const code = stripComments(readFileSync(join(ROOT, 'src', 'build', 'place.js'), 'utf8'));
+  const viewRefs = code.match(/\b(viewMode|viewManager|fpsView|tdView|isFps|isTd)\b/g);
+  if (viewRefs) bad.push(`place.js references views: ${[...new Set(viewRefs)].join(', ')}`);
+  if (bad.length > 0) fail(`view-agnostic core: ${bad.slice(0, 5).join(' | ')}`);
+  else ok('view-agnostic: TD-cursor and FPS-forward aim geometries snap to the same tile and place identically (core has zero view references)');
+}
+
+// ---------------------------------------------------------------------------
+// [6] No tower cap (D13) — behavioural: 300+ funded placements on the real
+//     island ALL succeed, including 150 of one family and the D8 pair on the
+//     road. The economy is the only limit.
+// ---------------------------------------------------------------------------
+{
+  const b = createBuilder({ island, coins: 1_000_000_000 });
+  // Distinct buildable ground tiles (no props in P4) + two road tiles.
+  const ground = [];
+  const seen = new Set();
+  for (let z = 1; z < grid - 1 && ground.length < 300; z++) {
+    for (let x = 1; x < grid - 1 && ground.length < 300; x++) {
+      const k = tileKey(x, z);
+      if (seen.has(k)) continue;
+      if (island.isBuildable(x, z) && tileSlopeOk(island, x, z) && !island.isPath(x, z) && !island.isWater(x, z)) {
+        seen.add(k);
+        ground.push([x, z]);
+      }
+    }
+  }
+  let road = [];
+  for (let z = 1; z < grid - 1 && road.length < 2; z++) {
+    for (let x = 1; x < grid - 1 && road.length < 2; x++) {
+      if (island.isPath(x, z)) road.push([x, z]);
+    }
+  }
+  if (ground.length < 300 || road.length < 2) {
+    fail(`D13 stress: tile supply too small (ground ${ground.length}, road ${road.length})`);
+  } else {
+    const bad = [];
+    let spentExpect = 0;
+    // 150 frost spires — no per-family limit may exist.
+    for (let i = 0; i < 150; i++) {
+      const [x, z] = ground[i];
+      const r = b.place('frost_spire', x, z);
+      spentExpect += TOWERS.frost_spire.costs[0];
+      if (!r.ok) bad.push(`frost_spire #${i}@(${x},${z}): ${r.reason}`);
+      if (/cap/i.test(r.reason ?? '')) bad.push(`cap-like failure reason: ${r.reason}`);
+    }
+    // the rest: mixed families, incl. the D8 pair on the road.
+    for (let i = 150; i < 300; i++) {
+      const [x, z] = ground[i];
+      const id = TOWER_ORDER[i % TOWER_ORDER.length];
+      const r = b.place(id, x, z);
+      spentExpect += TOWERS[id].costs[0];
+      if (!r.ok) bad.push(`${id} #${i}@(${x},${z}): ${r.reason}`);
+    }
+    for (const [id, [x, z]] of [['barricade', road[0]], ['ember_vent', road[1]]]) {
+      const r = b.place(id, x, z);
+      spentExpect += TOWERS[id].costs[0];
+      if (!r.ok) bad.push(`D8 pair ${id} on road: ${r.reason}`);
+    }
+    if (b.towerCount !== 302) bad.push(`towerCount ${b.towerCount} ≠ 302`);
+    if (b.spent !== spentExpect) bad.push(`spent ${b.spent} ≠ Σ costs ${spentExpect}`);
+    if (bad.length > 0) fail(`D13 stress: ${bad.length} failure(s) — ${bad.slice(0, 5).join(' | ')}`);
+    else {
+      ok(`D13 (behavioural): 302 funded placements all succeed (150× one family, mixed 150, D8 pair on the road) — spent ${b.spent.toLocaleString()} coins, no cap anywhere; the economy is the only limit`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG6 BUILD: RED — ${failures} failure(s).`);
   process.exit(1);
 }
 console.log(
-  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, build laws + §1.2 bindings bound, ghost state + tooltips, no cap field (D13 static).',
+  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13).',
 );
 process.exit(0);
