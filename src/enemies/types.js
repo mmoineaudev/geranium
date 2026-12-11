@@ -333,6 +333,25 @@ export function phantomVisible(e, { viewMode = 'td', isNight = false, lights = [
   return false;
 }
 
+/**
+ * Scout's Eyes (§1.12 meta upgrade, cap 1): "Phantoms shimmer faintly even
+ * unlit" — an unlit phantom in FPS at night reads as a faint spectral
+ * outline instead of being fully invisible. A capability, not a stat stick:
+ * inside Beacon light the phantom is FULLY visible and shootable as usual
+ * (§4.5), and the shimmer only ever applies where the base rule hides it.
+ * True = the skin renders the phantom faint (low opacity), not hidden.
+ */
+export function phantomShimmers(e, { viewMode = 'td', isNight = false, lights = [], scout = false } = {}) {
+  if (!scout || e.boss || e.type !== 'phantom') return false;
+  if (viewMode !== 'fps' || !isNight) return false; // TD sees them; day is no rule
+  for (const L of lights) {
+    const dx = e.x - L.x;
+    const dz = e.z - L.z;
+    if (dx * dx + dz * dz <= L.r * L.r) return false; // lit: no shimmer needed
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Per-type stepping
 // ---------------------------------------------------------------------------

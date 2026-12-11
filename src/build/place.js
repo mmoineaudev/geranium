@@ -86,14 +86,27 @@ export function silhouetteFor(towerId, level) {
  * Create the builder.
  * opts = {
  *   island:  decoded island (world/island.js) — required
- *   coins:   starting ledger (default START_COINS, §4.1)
+ *   coins:   starting ledger (default START_COINS, §4.1; the meta purse
+ *            upgrade raises it — §1.12, main.js passes startingCoins)
  *   propAt:  optional (x, z) => boolean — prop instance occupancy; null in
  *            P4 (props scatter with the render phase), G6 drives a stub
+ *   costMul: optional tower-cost multiplier (default 1 — the base catalog;
+ *            the Green Thumb meta upgrade lands it at 0.95/0.90, §1.12)
  * }
  */
 export function createBuilder(opts = {}) {
-  const { island, coins: startCoins = START_COINS, propAt = null } = opts;
+  const {
+    island,
+    coins: startCoins = START_COINS,
+    propAt = null,
+    costMul = 1,
+  } = opts;
   if (!island) throw new Error('createBuilder: island required');
+  const mul = Number.isFinite(costMul) && costMul > 0 ? costMul : 1;
+  // §1.12 Green Thumb: every tower price reads through the multiplier once,
+  // here — place/upgrade/rebuild/tooltips all agree, the ledger stays
+  // conserved on the ACTUAL cost (G6/G9 replay what was deducted).
+  const priced = (c) => Math.round(c * mul);
   const ghost = createGhostState();
   let coins = startCoins;
   let spent = 0; // ledger: total coins deducted (place + upgrade + rebuild + shop) — G6/G9 audit
@@ -127,8 +140,9 @@ export function createBuilder(opts = {}) {
     const key = tileKey(x, z);
     const ruin = ruins.get(key);
     // §4.3/D14: rebuilding the SAME type on its ruin = 50 % of the base cost;
-    // a different type pays full price and still consumes the voucher.
-    let cost = tower.costs[0];
+    // a different type pays full price and still consumes the voucher. The
+    // Green Thumb multiplier (§1.12) reads through both paths.
+    let cost = priced(tower.costs[0]);
     const rebuilt = Boolean(ruin) && ruin.towerId === towerId;
     if (rebuilt) cost = Math.round(cost * TOWER_REBUILD_FRACTION);
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
@@ -187,9 +201,9 @@ export function createBuilder(opts = {}) {
     if (!tower) return null;
     const ruin = ruins.get(tileKey(x, z));
     if (ruin && ruin.towerId === towerId) {
-      return Math.round(tower.costs[0] * TOWER_REBUILD_FRACTION);
+      return Math.round(priced(tower.costs[0]) * TOWER_REBUILD_FRACTION);
     }
-    return tower.costs[0];
+    return priced(tower.costs[0]);
   }
 
   /** The ruin (rebuild voucher) on a tile, or null. */
@@ -208,7 +222,7 @@ export function createBuilder(opts = {}) {
     if (rec.level >= HAMMER_MAX_LEVEL) {
       return { ok: false, reason: 'max_level', level: rec.level };
     }
-    const cost = TOWERS[rec.towerId].costs[rec.level];
+    const cost = priced(TOWERS[rec.towerId].costs[rec.level]);
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
     coins -= cost;
     spent += cost;

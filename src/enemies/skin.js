@@ -27,7 +27,7 @@
 //     voucher) + mesh hidden.
 
 import * as THREE from 'three';
-import { phantomVisible } from './types.js';
+import { phantomVisible, phantomShimmers } from './types.js';
 
 // §4.9 warning-hue trims — one distinct hue per type, red/orange/violet
 // families + the §4.9 accents (amber light #ffb347, geranium pink #ff4fa3).
@@ -57,6 +57,7 @@ export const BOSS_VISUALS = Object.freeze({
 const CHASSIS_COLOR = 0x262a33; // §4.9 "dark chassis" — every type shares it
 const TRIM_H_FRAC = 0.3; // trim band height as a fraction of the chassis
 const BOSS_CORE_FRAC = 0.45; // the boss core band is larger (§4.9 emissive core)
+const PHANTOM_FAINT_OPACITY = 0.16; // Scout's Eyes shimmer (§1.12) — a whisper
 
 const skinBox = new THREE.BoxGeometry(1, 1, 1);
 
@@ -93,7 +94,11 @@ export function createEnemySkin({ scene, island, lightsProvider = null }) {
     return m;
   }
 
-  function sync(director, viewMode = 'td') {
+  function sync(director, viewMode = 'td', opts = {}) {
+    // P8 (§1.12): the night + Scout's Eyes context — main.js feeds it from
+    // the day cycle and the persisted meta state. Defaults keep the P5/P6
+    // call sites (and the G7 browser smoke) behaviour-identical.
+    const { isNight = false, scout = false } = opts;
     const live = new Set();
     for (const e of director.enemies) {
       live.add(e.uid);
@@ -112,20 +117,34 @@ export function createEnemySkin({ scene, island, lightsProvider = null }) {
         trim.userData.isEnemyTrim = true;
         scene.add(chassis);
         scene.add(trim);
-        pair = { chassis, trim };
+        pair = {
+          chassis,
+          trim,
+          matKey: e.type === 'phantom' ? 'phantom' : e.boss ? 'boss' : 'chassis',
+        };
         pool.set(e.uid, pair);
       }
       // Phantom visibility (§4.5): TD always; the FPS-night rule is a pure
       // function of lights — P6 feeds it the Beacon lights (structures.js
-      // lights()); isNight stays false until the P7 night pass.
-      const visible =
-        e.type === 'phantom'
-          ? phantomVisible(e, {
-              viewMode,
-              isNight: false,
-              lights: lightsProvider ? lightsProvider() : [],
-            })
-          : true;
+      // lights()). Scout's Eyes (§1.12) adds the faint shimmer: an unlit
+      // phantom the base rule hides reads as a spectral whisper instead of
+      // vanishing — visible-but-faint, never fully invisible while upgraded.
+      let visible = true;
+      let faint = false;
+      if (e.type === 'phantom') {
+        const lights = lightsProvider ? lightsProvider() : [];
+        visible = phantomVisible(e, { viewMode, isNight, lights });
+        faint = !visible && phantomShimmers(e, { viewMode, isNight, lights, scout });
+        if (faint) visible = true;
+        const wantKey = faint ? 'phantomFaint' : 'phantom';
+        if (pair.matKey !== wantKey) {
+          pair.matKey = wantKey;
+          pair.chassis.material = chassisMat(
+            wantKey,
+            wantKey === 'phantomFaint' ? PHANTOM_FAINT_OPACITY : vis.opacity,
+          );
+        }
+      }
       pair.chassis.visible = visible;
       pair.trim.visible = visible;
       // The island loader is tile-indexed (integer coordinates only — the
@@ -164,6 +183,19 @@ export function createEnemySkin({ scene, island, lightsProvider = null }) {
 
   return {
     sync,
+    /**
+     * Tear down for a run restart (P8 §2.3): every chassis/trim leaves the
+     * scene and the pools clear. Geometry is the shared module box and the
+     * materials die with the instance — nothing to dispose, G11-stable.
+     */
+    destroy() {
+      for (const [, pair] of pool) {
+        scene.remove(pair.chassis);
+        scene.remove(pair.trim);
+      }
+      pool.clear();
+      matCache.clear();
+    },
     get meshCount() {
       return pool.size; // one entry per entity (chassis + trim pair)
     },

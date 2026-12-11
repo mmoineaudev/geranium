@@ -1,5 +1,5 @@
-// GERANIUM — P5 boot + view manager + build system + waves (SPEC §2.1,
-// §2.3 P3/P4/P5, §1.5, §4.1/§4.2/§4.5).
+// GERANIUM — P5 boot + view manager + build system + waves + P8 meta (SPEC
+// §2.1, §2.3 P3/P4/P5/P8, §1.5, §4.1/§4.2/§4.5, §1.11/§1.12, §4.11).
 //
 // The page boots straight into the game's view model: the TD command view —
 // a top-down rig over the island centre at max zoom (§1.10) — with Tab flying
@@ -63,6 +63,25 @@ import { createViewModelLayer } from './player/viewmodel.js';
 import { createShop } from './economy/shop.js';
 import { createDayCycle } from './economy/day.js';
 import { createPickupMeshes } from './view/pickups.js';
+// P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
+// homestead catalog, localStorage with corruption fallback, and the run
+// lifecycle (pause / homestead / run end / restart). G9 gates the cores.
+import {
+  META_UPGRADES,
+  META_ORDER,
+} from './constants.js';
+import {
+  loadMeta,
+  saveMeta,
+  buyUpgrade,
+  nextCost,
+  endRun,
+  startingCoins,
+  dawnRegenHp,
+  towerCostMul,
+  duskLengthS,
+  scoutShimmer,
+} from './economy/meta.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -118,6 +137,24 @@ let fireHeld = false; // LMB held in FPS view — automatic fire while held
 let scoped = false; // Longlook 4× scope held (RMB, FPS only)
 const BASE_FOV = 60; // camera's authored fov (§4.4 scope divides it)
 let shopOpen = false;
+
+// --- P8 meta + UI state (§2.3 P8, §1.11/§1.12, §4.11) -----------------------
+// The meta state is the ONLY persisted thing (§4.11: run state is ephemeral).
+// It loads once at boot — corrupt storage falls back to defaults + warn, the
+// game never crashes on it (G9 [9g]). uiMode is the overlay state machine:
+// 'game' | 'pause' | 'homestead' | 'runover' — anything but 'game' freezes
+// the sim clock and swallows game input (the pause menu, §1.2 Esc row).
+let metaState = null;
+try {
+  metaState = loadMeta(typeof localStorage !== 'undefined' ? localStorage : null);
+} catch (err) {
+  console.warn('GERANIUM: meta load failed outright — defaults', err);
+  metaState = { schema: 1, seeds: 0, upgrades: { purse: 0, roots: 0, hands: 0, thumb: 0, bell: 0, scout: 0 }, best: { wave: 0, coins: 0 }, runs: 0 };
+}
+let uiMode = 'game';
+let homesteadFrom = 'pause'; // where the homestead's Back button returns to
+let runOver = false; // the current run has ended (cottage fell / quit)
+let lastRun = null; // { seeds, total, best, runs, cause } of the run just banked
 
 // View manager (§2.3 P3): boots on the TD command view, island-centred at
 // max zoom. The pan target never leaves the island; altitude follows the
@@ -818,106 +855,11 @@ async function bootIsland() {
       dom: renderer.domElement,
       island,
     });
-    // The build system (§1.5, P4): coin ledger on START_COINS; building
-    // works in both views and while time is stopped (D11) — the core never
-    // reads the sim clock. Props block tiles once the prop system lands
-    // (propAt hook); P4 ships without prop instances.
-    builder = createBuilder({ island, coins: START_COINS });
-    updateBuildHud();
-    // The P5 wave sim (§2.3): the fixed corridor over the committed centerline
-    // (D8), the wave director on the §4.1 laws, the cottage as the leak
-    // target, and the structure world adapter over the builder registry.
-    // Bounties land on builder.credit() — the coin-credit integration point
-    // P4 reserved (§1.11).
-    corridor = createCorridor(island);
-    cottage = createCottage();
-    structWorld = createStructureWorld({
-      island,
-      corridor,
-      builder,
-      onStructureGone: (key) => {
-        const m = towerMeshes.get(key);
-        if (m) m.visible = false; // destroyed: hidden; the builder keeps a ruin voucher (D14)
-      },
-    });
-    director = createWaveDirector({
-      corridor,
-      world: structWorld,
-      onCoin: (n) => {
-        builder.credit(n, 'bounty'); // §1.11 economy feed (P4 hook)
-        updateBuildHud();
-      },
-      onLeak: (_e, _dmg) => {
-        cottage.applySiege(_dmg);
-        updateWaveHud();
-      },
-      onWaveEnd: () => {
-        // Dawn (§1.3): bounties already landed per kill; the Beacon income +
-        // Barricade repairs are counted here, then the day cycle repopulates
-        // the island and advances the counter. A destroyed cottage ends the
-        // run — no dawn after it.
-        if (!cottage.destroyed && dayCycle) {
-          const beaconIncome = structWorld.dawn();
-          if (beaconIncome > 0) {
-            builder.credit(beaconIncome, 'dawn:beacon');
-            updateBuildHud();
-          }
-          dayCycle.dawn(beaconIncome);
-        }
-        updateWaveHud();
-      },
-    });
-    // --- P7 systems (§2.3 P7, §4.4, §4.7, D10/D15) --------------------------
-    // The weapons core is three-free (G8 gates it); the browser skin feeds it
-    // the eye pose + the director's field and consumes its shot events.
-    weaponCore = createWeaponCore({
-      terrainY: (x, z) => island.surfaceY(x, z),
-      corridor,
-    });
-    shop = createShop({ builder, weapons: weaponCore });
-    dayCycle = createDayCycle({
-      island,
-      builder,
-      onEvent: (ev) => {
-        if (ev.kind === 'stash' || ev.kind === 'rock') {
-          updateBuildHud(); // coins moved through the ledger
-          if (ev.kind === 'rock') flashTip(`Mined — +${ev.coins} coins`);
-        } else if (ev.kind === 'buff') {
-          applyBuff(ev.buffId, true);
-        } else if (ev.kind === 'buff_expired') {
-          applyBuff(ev.buffId, false);
-        } else if (ev.kind === 'dusk_ended') {
-          // D12: dusk over → the wave pours in (wave n = day n).
-          if (!cottage.destroyed && director.phase !== 'running') {
-            director.startWave(ev.day);
-          }
-        }
-      },
-    });
-    viewModel = createViewModelLayer({ scene, camera, modelLoader });
-    viewModel.setWeapon(weaponCore.current);
-    pickupMeshes = createPickupMeshes({ scene, island, modelLoader });
-    enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights() });
-    // P6 tower combat (§2.3): the three-free core emits one event per shot
-    // (§4.3 stats, D14 destruction via the structure world); the FX layer
-    // turns events into the §4.9 visible meshes (D20). Combat runs BEFORE
-    // the director so kills resolve on the same tick.
-    towerFx = createTowerFx({ scene, island, structures: structWorld });
-    towerCombat = createTowerCombat({
-      structures: structWorld,
-      onEvent: (ev) => towerFx.onEvent(ev),
-      // §4.7 War Bloom: towers within 4 tiles of the cottage +15 % damage for
-      // one night (day.js owns the state; default null keeps G8's bare DPS).
-      dmgMulAt: (x, z) => {
-        if (!dayCycle || !dayCycle.activeBuffs.war_bloom) return 1;
-        const cot = island.meta.cottage;
-        return Math.hypot(x - cot.x, z - cot.z) <= BUFFS.war_bloom.radiusM
-          ? BUFFS.war_bloom.mul
-          : 1;
-      },
-    });
     addLandmarkMeshes();
-    updateWaveHud();
+    // The run-level systems (§1.5 build, §2.3 waves/economy, P7 weapons/day,
+    // P8 meta effects) — created here on first boot and by restartRun() on
+    // every later run (§4.11: runs are ephemeral, only meta survives).
+    startRun();
     readyFlag = true;
     if (bootOverlay) bootOverlay.remove();
     console.log(
@@ -933,6 +875,345 @@ async function bootIsland() {
     console.error('GERANIUM: island boot failed', err);
   }
 }
+
+// --- P8 run lifecycle (§2.3 P8, §1.11/§1.12, §4.11) --------------------------
+// startRun creates every run-level system; destroyRun tears them down;
+// restartRun is the "New run" path from the run-over/homestead screens. The
+// island-level scene (terrain, water, landmarks, the prop kit, the sky rig)
+// persists across runs — only the run systems rebuild, and every view layer
+// releases its scene ownership on the way out (shared geometry throughout,
+// so G11's three restart cycles hold memory within ±2 %).
+
+function startRun() {
+  // §1.12 meta effects that apply at run start: the purse raises the starting
+  // ledger, Green Thumb discounts every tower price, Bell Ringer lengthens
+  // the dusk window. Deep Roots and Scout's Eyes read the live state instead
+  // (every dawn / every frame) — buying them mid-homestead applies at once.
+  builder = createBuilder({
+    island,
+    coins: startingCoins(metaState),
+    costMul: towerCostMul(metaState),
+  });
+  updateBuildHud();
+  // The P5 wave sim (§2.3): the fixed corridor over the committed centerline
+  // (D8), the wave director on the §4.1 laws, the cottage as the leak
+  // target, and the structure world adapter over the builder registry.
+  // Bounties land on builder.credit() — the coin-credit integration point
+  // P4 reserved (§1.11).
+  corridor = createCorridor(island);
+  cottage = createCottage();
+  structWorld = createStructureWorld({
+    island,
+    corridor,
+    builder,
+    onStructureGone: (key) => {
+      const m = towerMeshes.get(key);
+      if (m) m.visible = false; // destroyed: hidden; the builder keeps a ruin voucher (D14)
+    },
+  });
+  director = createWaveDirector({
+    corridor,
+    world: structWorld,
+    onCoin: (n) => {
+      builder.credit(n, 'bounty'); // §1.11 economy feed (P4 hook)
+      updateBuildHud();
+    },
+    onLeak: (_e, _dmg) => {
+      cottage.applySiege(_dmg);
+      updateWaveHud();
+    },
+    onWaveEnd: () => {
+      // Dawn (§1.3): bounties already landed per kill; the Beacon income +
+      // Barricade repairs are counted here, then the day cycle repopulates
+      // the island and advances the counter. A destroyed cottage ends the
+      // run — no dawn after it.
+      if (!cottage.destroyed && dayCycle) {
+        const beaconIncome = structWorld.dawn();
+        if (beaconIncome > 0) {
+          builder.credit(beaconIncome, 'dawn:beacon');
+          updateBuildHud();
+        }
+        dayCycle.dawn(beaconIncome);
+        // Deep Roots (§1.12): the cottage self-repairs at every dawn — the
+        // one repair path §4.1 allows, and only with the meta upgrade.
+        const healed = cottage.repair(dawnRegenHp(metaState));
+        if (healed > 0) flashTip(`Deep Roots — cottage +${healed} HP`);
+      }
+      updateWaveHud();
+    },
+  });
+  // --- P7 systems (§2.3 P7, §4.4, §4.7, D10/D15) --------------------------
+  // The weapons core is three-free (G8 gates it); the browser skin feeds it
+  // the eye pose + the director's field and consumes its shot events.
+  weaponCore = createWeaponCore({
+    terrainY: (x, z) => island.surfaceY(x, z),
+    corridor,
+  });
+  shop = createShop({ builder, weapons: weaponCore });
+  dayCycle = createDayCycle({
+    island,
+    builder,
+    duskLengthS: duskLengthS(metaState), // Bell Ringer (§1.12): 60/75/90 s
+    onEvent: (ev) => {
+      if (ev.kind === 'stash' || ev.kind === 'rock') {
+        updateBuildHud(); // coins moved through the ledger
+        if (ev.kind === 'rock') flashTip(`Mined — +${ev.coins} coins`);
+      } else if (ev.kind === 'buff') {
+        applyBuff(ev.buffId, true);
+      } else if (ev.kind === 'buff_expired') {
+        applyBuff(ev.buffId, false);
+      } else if (ev.kind === 'dusk_ended') {
+        // D12: dusk over → the wave pours in (wave n = day n).
+        if (!cottage.destroyed && director.phase !== 'running') {
+          director.startWave(ev.day);
+        }
+      }
+    },
+  });
+  viewModel = createViewModelLayer({ scene, camera, modelLoader });
+  viewModel.setWeapon(weaponCore.current);
+  pickupMeshes = createPickupMeshes({ scene, island, modelLoader });
+  enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights() });
+  // P6 tower combat (§2.3): the three-free core emits one event per shot
+  // (§4.3 stats, D14 destruction via the structure world); the FX layer
+  // turns events into the §4.9 visible meshes (D20). Combat runs BEFORE
+  // the director so kills resolve on the same tick.
+  towerFx = createTowerFx({ scene, island, structures: structWorld });
+  towerCombat = createTowerCombat({
+    structures: structWorld,
+    onEvent: (ev) => towerFx.onEvent(ev),
+    // §4.7 War Bloom: towers within 4 tiles of the cottage +15 % damage for
+    // one night (day.js owns the state; default null keeps G8's bare DPS).
+    dmgMulAt: (x, z) => {
+      if (!dayCycle || !dayCycle.activeBuffs.war_bloom) return 1;
+      const cot = island.meta.cottage;
+      return Math.hypot(x - cot.x, z - cot.z) <= BUFFS.war_bloom.radiusM
+        ? BUFFS.war_bloom.mul
+        : 1;
+    },
+  });
+  // Fresh HUD signatures — every chip re-renders from the new run.
+  lastBuildHud = '';
+  lastWaveHud = '';
+  lastWeaponHud = '';
+  lastDayHud = '';
+  lastShopSig = '';
+  runOver = false;
+  lastRun = null;
+  simClock.start(); // a new run never inherits the last one's time stop
+  if (timeStopChip) timeStopChip.hidden = true;
+  updateWaveHud();
+  updateWeaponHud();
+  updateDayHud();
+}
+
+/**
+ * Tear the run down: tower meshes leave the scene (template clones — shared
+ * geometry, no dispose), every view layer releases its pools/meshes, and the
+ * run systems null out. The island-level scene persists.
+ */
+function destroyRun() {
+  for (const m of towerMeshes.values()) scene.remove(m);
+  towerMeshes.clear();
+  if (enemySkin) enemySkin.destroy();
+  if (pickupMeshes) pickupMeshes.destroy();
+  if (viewModel) viewModel.destroy();
+  if (towerFx) towerFx.destroy();
+  enemySkin = null;
+  pickupMeshes = null;
+  viewModel = null;
+  towerFx = null;
+  // Input + aim state resets with the run.
+  fireHeld = false;
+  setScope(false);
+  toggleShop(false);
+  releaseTipLock();
+  setTip(null);
+  aimTile = null;
+  aimValid = null;
+  aimTower = null;
+  ghostMesh.visible = false;
+  structWorld = null;
+  towerCombat = null;
+  director = null;
+  cottage = null;
+  corridor = null;
+  builder = null;
+  weaponCore = null;
+  shop = null;
+  dayCycle = null;
+}
+
+/** The "New run" path (§4.11: runs are ephemeral) — full teardown + rebuild. */
+function restartRun() {
+  destroyRun();
+  startRun();
+  uiMode = 'game';
+  if (pauseEl) pauseEl.hidden = true;
+  if (homesteadEl) homesteadEl.hidden = true;
+  if (runoverEl) runoverEl.hidden = true;
+}
+
+/**
+ * Bank a finished run (§1.11/§1.12): Seeds = waves×10 + coins//100 land on
+ * the persisted balance, the run-over screen takes over. Called when the
+ * cottage falls (the loop watches for it) and when the player quits from the
+ * pause menu — both end the run, both bank what was earned.
+ */
+function endRunNow(cause) {
+  if (runOver) return;
+  runOver = true;
+  // The run-over screen owns the screen from here: the sim freezes and game
+  // input is swallowed exactly like the pause menu (§1.10 "pause freezes the
+  // world" — the run IS paused, permanently, until the player chooses).
+  uiMode = 'runover';
+  if (pauseEl) pauseEl.hidden = true;
+  if (homesteadEl) homesteadEl.hidden = true;
+  const waves = director ? director.cleared : 0;
+  const coins = builder ? builder.earned : 0;
+  const banked = endRun(metaState, { wavesSurvived: waves, coinsEarned: coins });
+  lastRun = { ...banked, cause, waves, coins };
+  saveMeta(typeof localStorage !== 'undefined' ? localStorage : null, metaState);
+  showRunOver();
+}
+
+// --- P8 overlay UI (§1.2 Esc row, §1.12 homestead) ---------------------------
+const pauseEl = document.getElementById('pause');
+const pauseResumeEl = document.getElementById('pauseresume');
+const pauseHomeEl = document.getElementById('pausehome');
+const pauseQuitEl = document.getElementById('pausequit');
+const homesteadEl = document.getElementById('homestead');
+const homeSeedsEl = document.getElementById('homeseeds');
+const homeBestEl = document.getElementById('homebest');
+const homeRowsEl = document.getElementById('homerows');
+const homeMsgEl = document.getElementById('homemsg');
+const homeBackEl = document.getElementById('homeback');
+const homeNewRunEl = document.getElementById('homenewrun');
+const runoverEl = document.getElementById('runover');
+const runoverTitleEl = document.getElementById('runovertitle');
+const runoverScoreEl = document.getElementById('runoverscore');
+const runoverHomeEl = document.getElementById('runoverhome');
+const runoverNewEl = document.getElementById('runovernew');
+
+/**
+ * Esc (§1.2): the pause menu — resume, homestead, quit run. Opening it takes
+ * the mouse and freezes the world (the loop gives the sim 0 dt while any
+ * overlay owns the screen); closing hands everything back.
+ */
+function togglePause(force) {
+  const want = force != null ? force : uiMode === 'game';
+  if (want && uiMode !== 'game') return; // an overlay already owns the screen
+  if (!want && uiMode !== 'pause') return;
+  uiMode = want ? 'pause' : 'game';
+  if (pauseEl) pauseEl.hidden = !want;
+  if (want) {
+    fireHeld = false;
+    setScope(false);
+    toggleShop(false);
+    if (document.pointerLockElement && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
+  }
+}
+
+/** Rebuild the homestead rows from the live meta state (§1.12 catalog). */
+function renderHomestead() {
+  if (!homesteadEl) return;
+  homeSeedsEl.textContent = `${metaState.seeds} Seeds`;
+  homeBestEl.textContent =
+    `best — wave ${metaState.best.wave} · ${metaState.best.coins} coins` +
+    ` · ${metaState.runs} run${metaState.runs === 1 ? '' : 's'}`;
+  const rows = [];
+  for (const id of META_ORDER) {
+    const u = META_UPGRADES[id];
+    const lv = metaState.upgrades[id] ?? 0;
+    const maxed = lv >= u.cap;
+    const cost = maxed ? null : u.costs[lv];
+    const pips = '●'.repeat(lv) + '○'.repeat(u.cap - lv);
+    const afford = cost != null && metaState.seeds >= cost;
+    rows.push(
+      `<div class="shoprow">` +
+        `<div class="shopname">${u.name} <span class="shoplvl">${pips}</span></div>` +
+        `<div class="shopstats">${u.text}</div>` +
+        `<div class="shopactions">${
+          maxed
+            ? '<span class="shopmax">maxed</span>'
+            : `<button data-buy="${id}"${afford ? '' : ' disabled'}>Buy — ${cost} Seeds</button>`
+        }</div>` +
+        `</div>`,
+    );
+  }
+  homeRowsEl.innerHTML = rows.join('');
+  // "New run" only between runs — mid-run the exit is the pause menu's Quit.
+  if (homeNewRunEl) homeNewRunEl.hidden = !runOver;
+}
+
+function homeSay(text) {
+  if (homeMsgEl) homeMsgEl.textContent = text;
+}
+
+function openHomestead() {
+  homesteadFrom = uiMode === 'runover' ? 'runover' : 'pause';
+  uiMode = 'homestead';
+  if (pauseEl) pauseEl.hidden = true;
+  if (runoverEl) runoverEl.hidden = true;
+  renderHomestead();
+  homeSay('');
+  if (homesteadEl) homesteadEl.hidden = false;
+}
+
+function closeHomestead() {
+  if (homesteadEl) homesteadEl.hidden = true;
+  uiMode = homesteadFrom;
+  if (uiMode === 'pause') {
+    if (pauseEl) pauseEl.hidden = false;
+  } else if (uiMode === 'runover') {
+    showRunOver(); // the run-over screen re-takes the screen
+  }
+}
+
+function showRunOver() {
+  if (!runoverEl || !lastRun) return;
+  runoverTitleEl.textContent = lastRun.cause === 'quit' ? 'Run abandoned' : 'The cottage fell';
+  runoverScoreEl.textContent =
+    `wave ${lastRun.waves} · ${lastRun.coins} coins earned · +${lastRun.seeds} Seeds` +
+    ` (balance ${lastRun.total})`;
+  runoverEl.hidden = false;
+}
+
+// Overlay buttons — every action goes through the lifecycle functions above.
+if (pauseResumeEl) pauseResumeEl.addEventListener('click', () => togglePause(false));
+if (pauseHomeEl) pauseHomeEl.addEventListener('click', openHomestead);
+if (pauseQuitEl) {
+  pauseQuitEl.addEventListener('click', () => {
+    togglePause(false);
+    endRunNow('quit');
+  });
+}
+if (homeRowsEl) {
+  homeRowsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-buy]');
+    if (!btn || btn.disabled) return;
+    const id = btn.dataset.buy;
+    const r = buyUpgrade(metaState, id);
+    if (r.ok) {
+      saveMeta(typeof localStorage !== 'undefined' ? localStorage : null, metaState);
+      homeSay(`${META_UPGRADES[id].name} → L${r.level} — ${r.cost} Seeds`);
+      renderHomestead();
+    } else {
+      homeSay(
+        r.reason === 'insufficient_seeds' ? 'not enough Seeds'
+        : r.reason === 'maxed' ? 'maxed'
+        : r.reason,
+      );
+    }
+  });
+}
+if (homeBackEl) homeBackEl.addEventListener('click', closeHomestead);
+if (homeNewRunEl) homeNewRunEl.addEventListener('click', () => restartRun());
+if (runoverHomeEl) runoverHomeEl.addEventListener('click', openHomestead);
+if (runoverNewEl) runoverNewEl.addEventListener('click', () => restartRun());
+
 bootIsland();
 
 window.addEventListener('resize', () => {
@@ -957,6 +1238,18 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
+  if (action === 'pause') {
+    // §1.2 Esc: the pause menu — resume, homestead, quit run. Esc also backs
+    // out of the homestead; the run-over screen owns its own choice.
+    e.preventDefault();
+    if (uiMode === 'homestead') closeHomestead();
+    else if (uiMode === 'pause') togglePause(false);
+    else if (uiMode === 'game') togglePause(true);
+    return;
+  }
+  // P8: an overlay owns the screen — pause, homestead and run-over swallow
+  // every game key (the world is frozen behind them; §1.2 Esc row).
+  if (uiMode !== 'game') return;
   if (action === 'toggleView') {
     e.preventDefault();
     // P7: leaving/entering FPS drops the scope + held trigger; the shop is a
@@ -1021,6 +1314,7 @@ window.addEventListener('keydown', (e) => {
 renderer.domElement.addEventListener(
   'wheel',
   (e) => {
+    if (uiMode !== 'game') return; // P8: overlays own the screen
     if (viewManager.mode === 'td') {
       e.preventDefault();
       viewManager.wheel(e.deltaY / 100);
@@ -1056,6 +1350,7 @@ let dragging = false;
 let lastX = 0;
 let lastY = 0;
 renderer.domElement.addEventListener('mousedown', (e) => {
+  if (uiMode !== 'game') return; // P8: overlays own the screen — no fire/drag/build
   if (e.button === 0) {
     if (builder && builder.ghost.engaged) {
       doBuildAction();
@@ -1117,7 +1412,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P7',
+  phase: 'P8',
   get ready() {
     return readyFlag;
   },
@@ -1302,6 +1597,28 @@ window.GERANIUM = {
   get earned() {
     return builder ? builder.earned : 0;
   },
+  // P8 meta/run-lifecycle probes (read-only; G9 [9i] asserts the wiring and
+  // G11 drives the restart cycles through the real overlay buttons).
+  get metaState() {
+    return metaState
+      ? { ...metaState, upgrades: { ...metaState.upgrades }, best: { ...metaState.best } }
+      : null;
+  },
+  get seedsBanked() {
+    return metaState ? metaState.seeds : 0;
+  },
+  get uiMode() {
+    return uiMode;
+  },
+  get runOver() {
+    return runOver;
+  },
+  get lastRun() {
+    return lastRun;
+  },
+  get cottage() {
+    return cottage;
+  },
 };
 
 // --- main loop ---------------------------------------------------------------
@@ -1312,10 +1629,10 @@ renderer.setAnimationLoop((nowMs) => {
   lastMs = nowMs;
   frames++;
 
-  // The simulation clock: 0 while time is stopped (§1.10). The P5 wave sim
-  // consumes this — the field freezes through the stop while camera/UI/build
-  // stay on real dt ("pause freezes the world but not the builder").
-  const simDt = simClock.step(dt);
+  // The simulation clock: 0 while time is stopped (§1.10) OR while an
+  // overlay owns the screen (P8 pause/homestead/run-over — the world freezes
+  // behind it). Camera, UI and build stay on real dt (§1.10).
+  const simDt = uiMode === 'game' ? simClock.step(dt) : 0;
 
   // TD pan from the held WASD keys (§1.2: WASD pans in TD view).
   if (viewManager.mode === 'td' && player) {
@@ -1364,8 +1681,17 @@ renderer.setAnimationLoop((nowMs) => {
     syncTowerAims(); // §4.3 traverse made visible (per-frame yaw read)
     director.update(simDt);
     towerFx.sync(simDt);
-    enemySkin.sync(director, viewManager.mode);
+    // P8 (§1.12): the skin reads the night + Scout's Eyes context — phantoms
+    // hide at night unless lit, and shimmer faintly with the meta upgrade.
+    enemySkin.sync(director, viewManager.mode, {
+      isNight: Boolean(dayCycle && dayCycle.phase === 'night'),
+      scout: scoutShimmer(metaState),
+    });
     updateWaveHud();
+    // §1.11 run end (P8): the cottage falling ends the run — bank the Seeds
+    // and freeze the world behind the run-over screen (the loop is the only
+    // watcher; the pause menu's Quit banks through the same path).
+    if (!runOver && cottage.destroyed) endRunNow('cottage');
   }
 
   // P7 (§2.3): weapons + day loop + shop. The weapon core runs on the sim
@@ -1395,4 +1721,4 @@ renderer.setAnimationLoop((nowMs) => {
   }
 });
 
-console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves + P7 weapons/economy/day loop (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves + P7 weapons/economy/day loop + P8 meta/homestead/run lifecycle (three r${THREE.REVISION})`);

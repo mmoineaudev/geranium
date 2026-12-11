@@ -10,10 +10,11 @@
 // bindings (Digit1–7 → arm1–arm7 palette slots, KeyH → hammer); P5 adds
 // the §1.2 wave call (Enter → callWave, "ring the wave from anywhere");
 // P7 adds the §1.2 weapon/interact bindings (KeyR → reload, KeyQ →
-// cycleWeapon, KeyF → interact — cottage shop / mine rock). One physical-
-// code map, never a second (D17).
+// cycleWeapon, KeyF → interact — cottage shop / mine rock); P8 adds the
+// §1.2 pause menu (Escape → pause — resume, homestead, quit run). One
+// physical-code map, never a second (D17).
 
-/** event.code → action, for every binding that exists so far (P7). */
+/** event.code → action, for every binding that exists so far (P8). */
 export const KEY_BINDINGS = Object.freeze({
   KeyW: 'forward',
   KeyA: 'left',
@@ -33,9 +34,10 @@ export const KEY_BINDINGS = Object.freeze({
   Digit7: 'arm7',
   KeyH: 'hammer', // §1.2: hammer mode — aim at a placed tower to upgrade (§1.5)
   Enter: 'callWave', // §1.2: ring the wave from anywhere (P5; dusk flow = P7, D12)
-  KeyR: 'reload', // §1.2: reload (P7 — draws from the reserve, D15)
-  KeyQ: 'cycleWeapon', // §1.2: Q / wheel cycle owned weapons (P7)
-  KeyF: 'interact', // §1.2: F interact — cottage shop / mine rock (P7, §4.7)
+  KeyR: 'reload', // §1.2 (P7): reload (P7 — draws from the reserve, D15)
+  KeyQ: 'cycleWeapon', // §1.2 (P7): Q / wheel cycle owned weapons (P7)
+  KeyF: 'interact', // §1.2 (P7): F interact — cottage shop / mine rock (P7, §4.7)
+  Escape: 'pause', // §1.2 (P8): pause menu — resume, homestead, quit run
 });
 
 /** Fresh input state; all actions false. */
@@ -61,6 +63,7 @@ export function createKeyState() {
     reload: false,
     cycleWeapon: false,
     interact: false,
+    pause: false,
   };
 }
 

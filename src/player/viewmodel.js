@@ -191,5 +191,21 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
     return n;
   }
 
-  return { setWeapon, kick, shotFx, setScoped, setVisible, sync, meshCount };
+  /**
+   * Tear down for a run restart (P8 §2.3): the viewmodel root leaves the
+   * camera and the FX pool leaves the scene. Geometry is the shared module
+   * box/sphere and the three emissive materials die with the instance —
+   * nothing to dispose, G11-stable. The camera itself stays in the scene
+   * (main.js owns it); a fresh layer re-attaches.
+   */
+  function destroy() {
+    for (const a of pool) scene.remove(a.mesh);
+    pool.length = 0;
+    if (group) root.remove(group);
+    group = null;
+    currentId = null;
+    camera.remove(root);
+  }
+
+  return { setWeapon, kick, shotFx, setScoped, setVisible, sync, meshCount, destroy };
 }

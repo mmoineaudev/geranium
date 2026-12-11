@@ -83,5 +83,15 @@ export function createPickupMeshes({ scene, island, modelLoader }) {
     return meshes.size;
   }
 
-  return { sync, meshCount, BUFF_ORDER };
+  /**
+   * Tear down for a run restart (P8 §2.3): every pickup mesh leaves the
+   * scene. Clones share the template geometry + materials — nothing to
+   * dispose, G11-stable.
+   */
+  function destroy() {
+    for (const m of meshes.values()) scene.remove(m);
+    meshes.clear();
+  }
+
+  return { sync, meshCount, destroy, BUFF_ORDER };
 }

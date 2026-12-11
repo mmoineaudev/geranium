@@ -47,5 +47,16 @@ export function createCottage(opts = {}) {
       leaks = 0;
       siegeTaken = 0;
     },
+    /**
+     * Dawn self-repair (meta upgrade Deep Roots, §1.12 — the ONE repair path
+     * §4.1 "no base-game repair" allows: a meta capability, not a base rule).
+     * Capped at max HP; returns the HP actually restored.
+     */
+    repair(n) {
+      if (!(n > 0) || hp <= 0) return 0;
+      const applied = Math.min(n, maxHp - hp);
+      hp += applied;
+      return applied;
+    },
   };
 }

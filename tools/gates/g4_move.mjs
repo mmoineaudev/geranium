@@ -597,6 +597,7 @@ const island = decodeIslandData(
     KeyR: 'reload', // P7 (§1.2): reload — draws from the reserve (D15)
     KeyQ: 'cycleWeapon', // P7 (§1.2): Q / wheel cycle owned weapons
     KeyF: 'interact', // P7 (§1.2): F interact — cottage shop / mine rock (§4.7)
+    Escape: 'pause', // P8 (§1.2): pause menu — resume, homestead, quit run
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
@@ -609,7 +610,7 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F (21 codes → 20 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F + Escape (22 codes → 21 actions)`);
   }
 
   // AZERTY safety (D17): the MOVEMENT cluster must be bound by physical

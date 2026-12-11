@@ -63,9 +63,12 @@ export function daySeed(day) {
  *   onEvent(ev) — dusk_started | dusk_ended | dawn | stash | rock | buff |
  *                 buff_faded | buff_expired | day_started
  */
-export function createDayCycle({ island, builder, onEvent = null }) {
+export function createDayCycle({ island, builder, onEvent = null, duskLengthS = DUSK_LENGTH_S }) {
   if (!island) throw new Error('createDayCycle: island required');
   if (!builder) throw new Error('createDayCycle: builder required');
+  // Bell Ringer (§1.12): the dusk window is 60 s base, 75/90 s upgraded —
+  // the length is fixed when the run's cycle is built.
+  const duskS = Number.isFinite(duskLengthS) && duskLengthS > 0 ? duskLengthS : DUSK_LENGTH_S;
   const emit = (ev) => {
     if (onEvent) onEvent(ev);
   };
@@ -217,11 +220,11 @@ export function createDayCycle({ island, builder, onEvent = null }) {
     return { ok: true, coins };
   }
 
-  /** Bell/Enter (§1.2/D12): day → the 60 s dusk. Uncollected buffs fade. */
+  /** Bell/Enter (§1.2/D12): day → the dusk window. Uncollected buffs fade. */
   function ringBell() {
     if (phase !== 'day') return { ok: false, reason: 'not_day', phase };
     phase = 'dusk';
-    duskT = DUSK_LENGTH_S;
+    duskT = duskS;
     let faded = 0;
     for (const p of buffs) {
       if (p.state === 'fresh') {
@@ -238,7 +241,7 @@ export function createDayCycle({ island, builder, onEvent = null }) {
       }
     }
     emit({ kind: 'dusk_started', day, faded });
-    return { ok: true, duskS: DUSK_LENGTH_S, faded };
+    return { ok: true, duskS, faded };
   }
 
   /** Advance the loop by dt sim-seconds; playerPos drives the forage radius. */
@@ -315,6 +318,10 @@ export function createDayCycle({ island, builder, onEvent = null }) {
     },
     get duskT() {
       return duskT;
+    },
+    /** The dusk window this cycle runs (§1.12 Bell Ringer: 60/75/90 s). */
+    get duskLengthS() {
+      return duskS;
     },
     get activeBuffs() {
       return { ...active, goldToothActive: goldToothActive() };

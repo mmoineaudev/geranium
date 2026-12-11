@@ -129,6 +129,39 @@
   .shopactions button:hover { background: rgba(255, 210, 122, .25); }
   .shopmax { color: #8fa39b; font-size: 12px; align-self: center; }
   #shopmsg { min-height: 16px; margin-top: 8px; color: #ffb347; font-size: 12px; }
+  /* §1.2 Esc pause menu + §1.12 homestead + run-over screen (P8). Same
+     panel language as the shop: dark card, amber title, ghost buttons. */
+  .overlay {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #e8f2e8; font: 600 13px/1.45 system-ui, sans-serif;
+    background: rgba(12, 15, 20, .94); border: 1px solid rgba(255, 210, 122, .5);
+    border-radius: 10px; padding: 16px 18px; z-index: 30;
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h1 {
+    margin: 0 0 4px; color: #ffd27a; font-size: 15px; font-weight: 700;
+    letter-spacing: .1em; text-transform: uppercase;
+  }
+  .overlay .sub { color: #8fa39b; font-size: 12px; margin-bottom: 10px; }
+  .overlay .btnrow { display: flex; gap: 8px; margin-top: 12px; }
+  .overlay .btnrow button, .overlay button.wide {
+    background: rgba(255, 210, 122, .12); border: 1px solid rgba(255, 210, 122, .55);
+    color: #ffd27a; border-radius: 6px; font: 700 12px/1 system-ui, sans-serif;
+    padding: 8px 14px; cursor: pointer; letter-spacing: .04em;
+  }
+  .overlay .btnrow button:hover, .overlay button.wide:hover { background: rgba(255, 210, 122, .25); }
+  .overlay button:disabled { opacity: .4; cursor: default; }
+  #pause { width: 240px; text-align: center; }
+  #pause .btnrow { flex-direction: column; }
+  #homestead { width: 430px; max-height: 76vh; overflow-y: auto; }
+  #homesteadhead {
+    display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px;
+  }
+  #homeseeds { color: #ffe08a; font-weight: 700; }
+  #homebest { color: #8fa39b; font-size: 12px; }
+  #homemsg { min-height: 16px; margin-top: 8px; color: #ffb347; font-size: 12px; }
+  #runover { width: 320px; text-align: center; }
+  #runoverscore { color: #ffe08a; margin: 8px 0 2px; }
 </style>
 <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -148,6 +181,39 @@
   <div id="shopmsg"></div>
 </div>
 <div id="buildtip" hidden></div>
+<!-- P8 overlays (§1.2 Esc pause menu, §1.12 homestead, §1.11 run end). -->
+<div id="pause" class="overlay" hidden>
+  <h1>Paused</h1>
+  <div class="sub">the world is frozen — the homestead is not</div>
+  <div class="btnrow">
+    <button id="pauseresume">Resume (Esc)</button>
+    <button id="pausehome">Homestead</button>
+    <button id="pausequit">Quit run</button>
+  </div>
+</div>
+<div id="homestead" class="overlay" hidden>
+  <div id="homesteadhead">
+    <h1>Homestead</h1>
+    <span id="homeseeds"></span>
+  </div>
+  <div id="homebest"></div>
+  <div id="homerows"></div>
+  <div id="homemsg"></div>
+  <div class="sub" style="margin-top:8px">Purse, Quick Hands, Green Thumb &amp; Bell Ringer apply from the next run; Deep Roots &amp; Scout's Eyes apply at once.</div>
+  <div class="btnrow">
+    <button id="homeback">Back (Esc)</button>
+    <button id="homenewrun" hidden>New run</button>
+  </div>
+</div>
+<div id="runover" class="overlay" hidden>
+  <h1 id="runovertitle">The cottage fell</h1>
+  <div id="runoverscore"></div>
+  <div class="sub">Seeds are banked — spend them at the homestead</div>
+  <div class="btnrow">
+    <button id="runoverhome">Homestead</button>
+    <button id="runovernew">New run</button>
+  </div>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

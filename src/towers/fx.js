@@ -300,5 +300,25 @@ export function createTowerFx({ scene, island, structures }) {
     return n;
   }
 
-  return { onEvent, sync, meshCount };
+  /**
+   * Tear down for a run restart (P8 §2.3): every active, field and pooled
+   * mesh leaves the scene. Geometry is shared module-level and materials are
+   * per-mesh (created once, bounded by the pool cap) — nothing to dispose,
+   * G11-stable.
+   */
+  function destroy() {
+    for (const a of active) scene.remove(a.mesh);
+    active.length = 0;
+    for (const f of fields.values()) {
+      if (f.cell) scene.remove(f.cell);
+      if (f.dome) scene.remove(f.dome);
+    }
+    fields.clear();
+    for (const bucket of pool.values()) {
+      for (const m of bucket) scene.remove(m); // pooled meshes sit off-scene; belt-and-braces
+    }
+    pool.clear();
+  }
+
+  return { onEvent, sync, meshCount, destroy };
 }

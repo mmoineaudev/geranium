@@ -576,6 +576,70 @@ export const BUILD_SNAP_M = 1; // §1.5: ghost snaps to the 1 m grid
 export const BUILD_SLOPE_MAX_STEP = 1;
 
 // --------------------------------------------------------------------------
+// Meta — Seeds, the homestead catalog, localStorage (§1.11, §1.12, §4.11,
+// D6/D21; added at P8. G9 diffs the catalog against §1.12 parsed live from
+// SPEC.html — doc↔code drift alarm, the G6/G8 style.)
+//
+// Seeds are the meta currency: earned at run end = waves×10 + coins//100
+// (§1.11/§1.12 — the formula lives in economy/meta.js, single implementation).
+// The catalog is the ADOPTED baseline (D21, §5.4 O4): capabilities and
+// conveniences, not stat sticks; linear costs; hard level caps (D6). Any
+// change lands as a numbered ruling — the gate fails on drift.
+// --------------------------------------------------------------------------
+
+export const META_STORAGE_KEY = 'geranium.meta.v1'; // §4.11 key
+export const META_SCHEMA_VERSION = 1; // §4.11 "schema": 1
+
+/**
+ * §4.11 upgrade state keys — the persisted shape:
+ * { schema, seeds, upgrades: {purse, roots, hands, thumb, bell, scout},
+ *   best: {wave, coins}, runs }
+ */
+export const META_ORDER = Object.freeze(['purse', 'roots', 'hands', 'thumb', 'bell', 'scout']);
+
+/**
+ * §1.12 adopted catalog (D21). perLevel/costs are the published cells:
+ *   purse  +100 starting coins/level        cap 3   150 / 300 / 450
+ *   roots  cottage self-repairs +5 HP/dawn  cap 2   250 / 500
+ *   hands  placement 25 % / 50 % faster     cap 2   250 / 500
+ *   thumb  towers cost 5 % / 10 % less      cap 2   300 / 600
+ *   bell   dusk 60 s → 75 s / 90 s          cap 2   200 / 400
+ *   scout  Phantoms shimmer faintly unlit   cap 1   400
+ * costs[level] = the Seeds price of buying THAT level (linear, §1.12).
+ */
+export const META_UPGRADES = Object.freeze({
+  purse: Object.freeze({
+    name: 'Homestead Purse', effect: 'startCoins', perLevel: 100,
+    cap: 3, costs: Object.freeze([150, 300, 450]),
+    text: '+100 starting coins',
+  }),
+  roots: Object.freeze({
+    name: 'Deep Roots', effect: 'dawnRegen', perLevel: 5,
+    cap: 2, costs: Object.freeze([250, 500]),
+    text: 'cottage self-repairs +5 HP at every dawn',
+  }),
+  hands: Object.freeze({
+    name: 'Quick Hands', effect: 'buildSpeed', perLevel: 0.25,
+    cap: 2, costs: Object.freeze([250, 500]),
+    text: 'build & upgrade placement 25 % / 50 % faster',
+  }),
+  thumb: Object.freeze({
+    name: 'Green Thumb', effect: 'towerCost', perLevel: 0.05,
+    cap: 2, costs: Object.freeze([300, 600]),
+    text: 'towers cost 5 % / 10 % less',
+  }),
+  bell: Object.freeze({
+    name: 'Bell Ringer', effect: 'duskExtend', perLevel: 15,
+    cap: 2, costs: Object.freeze([200, 400]),
+    text: 'dusk window 60 s → 75 s / 90 s',
+  }),
+  scout: Object.freeze({
+    name: "Scout's Eyes", effect: 'phantomShimmer', perLevel: 1,
+    cap: 1, costs: Object.freeze([400]),
+    text: 'Phantoms shimmer faintly even unlit',
+  }),
+});
+
 // Perf budgets (§4.1, §3.3 — G10)
 // --------------------------------------------------------------------------
 
