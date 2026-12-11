@@ -1,0 +1,419 @@
+#!/usr/bin/env node
+// G2 — island gate (SPEC §3.1, lands with P1).
+//
+// Asserts, per the gate registry + D3 verification row:
+//   NODE side (plain Node, no browser):
+//     1. determinism: two fresh generator runs produce byte-identical output,
+//        and the committed data/island.json matches the fresh regeneration
+//        (sha256, three-way)
+//     2. committed data decodes through the game's own loader (island.js) and
+//        obeys the §4.8 laws (grid 384, sea y=0, terrain y∈[1,24], corridor
+//        ≈320 m, D8 road-placeable law)
+//     3. the committed surfaces mask equals the voxel-derived walker surface
+//        on every tile (mask ↔ voxels cannot drift)
+//     4. chunk meshing (chunk-mesher.js, three-free): exactly 144 chunks,
+//        finite geometry, colours in range, indices in range, outward winding
+//        on a deterministic triangle sample, greedy merge efficiency ≤ 50 %
+//        of the naive exposed-face count
+//   BROWSER side (headless chromium, software GL):
+//     5. the page boots with zero console errors / page errors / HTTP ≥ 400
+//        (favicon excluded), the island becomes ready, and the frame is a
+//        real frame (> 50 distinct quantised colours, sane mean luminance)
+//     6. ≤ 1 draw call per visible chunk: renderer.info.render.calls with the
+//        whole island in frustum ≤ CHUNK_COUNT + 2 (144 chunk meshes + water
+//        plane + slack), and ≥ 100 (the island is actually drawn)
+//
+// Playwright resolves from this repo's node_modules or the sibling
+// void-cartel repo (this box's established pattern — the gate must fail
+// loudly, never silently skip, if neither exists).
+// Run: node tools/gates/g2_island.mjs   (exit 0 = green)
+
+import { createRequire } from 'node:module';
+import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import os from 'node:os';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ISLAND_PATH = path.join(ROOT, 'data', 'island.json');
+const GENERATOR = path.join(ROOT, 'tools', 'gen-island.mjs');
+
+const failures = [];
+const fail = (msg) => failures.push(msg);
+const check = (cond, msg) => {
+  if (!cond) fail(msg);
+  return cond;
+};
+
+const sha256 = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
+
+// ---------------------------------------------------------------------------
+// 1. Determinism — two fresh runs + the committed file, three-way sha256
+// ---------------------------------------------------------------------------
+
+const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'geranium-g2-'));
+const runA = path.join(tmpDir, 'run-a.json');
+const runB = path.join(tmpDir, 'run-b.json');
+try {
+  execFileSync(process.execPath, [GENERATOR, '--quiet', '--out', runA], {
+    cwd: ROOT,
+    stdio: 'pipe',
+  });
+  execFileSync(process.execPath, [GENERATOR, '--quiet', '--out', runB], {
+    cwd: ROOT,
+    stdio: 'pipe',
+  });
+} catch (err) {
+  fail(`generator run failed: ${err.message}`);
+}
+
+const hCommitted = sha256(ISLAND_PATH);
+const hA = sha256(runA);
+const hB = sha256(runB);
+check(hA === hB, `generator not deterministic: run A ${hA.slice(0, 16)}… ≠ run B ${hB.slice(0, 16)}…`);
+check(
+  hCommitted === hA,
+  `committed island.json ≠ fresh regeneration: ${hCommitted.slice(0, 16)}… vs ${hA.slice(0, 16)}…`,
+);
+console.log(`  [1] determinism: committed == run A == run B  sha256 ${hCommitted.slice(0, 16)}…`);
+
+// ---------------------------------------------------------------------------
+// 2. Committed data obeys the §4.8 laws (decoded through the game's loader)
+// ---------------------------------------------------------------------------
+
+const { decodeIslandData } = await import(pathToFileURL(path.join(ROOT, 'src/world/island.js')).href);
+const { CHUNK_COUNT, CHUNK_SIZE, ISLAND_GRID, TERRAIN_MAX_Y, CORRIDOR_LENGTH_M } =
+  await import(pathToFileURL(path.join(ROOT, 'src/constants.js')).href);
+const { meshAllChunks } = await import(
+  pathToFileURL(path.join(ROOT, 'src/world/chunk-mesher.js')).href
+);
+
+const island = decodeIslandData(JSON.parse(readFileSync(ISLAND_PATH, 'utf8')));
+const meta = island.meta;
+check(meta.grid === ISLAND_GRID && ISLAND_GRID === 384, `grid: ${meta.grid} ≠ 384`);
+check(meta.seaLevel === 0, `sea level: ${meta.seaLevel} ≠ 0`);
+check(meta.terrainMinY === 1 && meta.terrainMaxY === TERRAIN_MAX_Y, 'terrain law y∈[1,24] broken');
+check(
+  Math.abs(meta.corridorLengthM - CORRIDOR_LENGTH_M) <= CORRIDOR_LENGTH_M * 0.1,
+  `corridor ${meta.corridorLengthM} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`,
+);
+check(
+  Array.isArray(meta.roadPlaceable) &&
+    meta.roadPlaceable.length === 2 &&
+    meta.roadPlaceable.includes('barricade') &&
+    meta.roadPlaceable.includes('ember_vent'),
+  `D8 road-placeable law: got ${JSON.stringify(meta.roadPlaceable)}`,
+);
+check(island.path.nodes.length >= 2, 'path graph has no nodes');
+check(
+  island.landmarks.some((l) => l.kind === 'gate_arch') &&
+    island.landmarks.some((l) => l.kind === 'cottage'),
+  'landmarks: gate_arch + cottage missing',
+);
+console.log(
+  `  [2] laws: grid 384 · sea 0 · terrain 1..${TERRAIN_MAX_Y} · corridor ${meta.corridorLengthM} m · ` +
+    `D8 roadPlaceable ${JSON.stringify(meta.roadPlaceable)}`,
+);
+
+// ---------------------------------------------------------------------------
+// 3. surfaces mask ↔ voxel recompute, every tile
+// ---------------------------------------------------------------------------
+
+let surfMismatch = 0;
+let firstMismatch = null;
+for (let z = 0; z < island.grid && surfMismatch < 5; z++) {
+  for (let x = 0; x < island.grid; x++) {
+    const a = island.surfaceY(x, z);
+    const b = island.surfaceYFromVoxels(x, z);
+    if (a !== b) {
+      surfMismatch++;
+      firstMismatch ??= `(${x},${z}): mask ${a} ≠ voxels ${b}`;
+    }
+  }
+}
+check(surfMismatch === 0, `surfaces mask drifts from voxels on ${surfMismatch} tile(s): ${firstMismatch}`);
+console.log('  [3] surfaces mask == voxel-derived walker surface on all 147 456 tiles');
+
+// ---------------------------------------------------------------------------
+// 4. Chunk meshing — 144 chunks, geometry laws, winding, greedy efficiency
+// ---------------------------------------------------------------------------
+
+const chunks = meshAllChunks(island);
+check(chunks.length === CHUNK_COUNT && CHUNK_COUNT === 144, `chunk count: ${chunks.length} ≠ ${CHUNK_COUNT}`);
+check(CHUNK_SIZE === 32, `chunk size: ${CHUNK_SIZE} ≠ 32`);
+
+let totalTris = 0;
+let geomProblems = 0;
+let firstGeomProblem = null;
+for (const c of chunks) {
+  totalTris += c.triCount;
+  const nVerts = c.positions.length / 3;
+  if (c.positions.length !== c.normals.length || c.positions.length !== c.colors.length) {
+    geomProblems++;
+    firstGeomProblem ??= `chunk ${c.cx},${c.cz}: attribute length mismatch`;
+    continue;
+  }
+  for (let i = 0; i < c.positions.length; i++) {
+    if (!Number.isFinite(c.positions[i]) || !Number.isFinite(c.normals[i])) {
+      geomProblems++;
+      firstGeomProblem ??= `chunk ${c.cx},${c.cz}: non-finite position/normal`;
+      break;
+    }
+  }
+  for (let i = 0; i < c.colors.length; i++) {
+    if (!(c.colors[i] >= 0 && c.colors[i] <= 1.001)) {
+      geomProblems++;
+      firstGeomProblem ??= `chunk ${c.cx},${c.cz}: colour out of [0,1]: ${c.colors[i]}`;
+      break;
+    }
+  }
+  for (let i = 0; i < c.indices.length; i++) {
+    if (c.indices[i] >= nVerts) {
+      geomProblems++;
+      firstGeomProblem ??= `chunk ${c.cx},${c.cz}: index out of range`;
+      break;
+    }
+  }
+}
+check(geomProblems === 0, `chunk geometry problems: ${firstGeomProblem}`);
+check(totalTris > 0, 'island meshed to zero triangles');
+
+// Winding: sampled triangles must wind toward their stored (outward) normal.
+let windingSampled = 0;
+let windingBad = 0;
+for (const c of chunks) {
+  const { positions: p, normals: n, indices: ix } = c;
+  for (let t = 0; t + 2 < ix.length; t += 3 * 97) {
+    const a = ix[t] * 3;
+    const b = ix[t + 1] * 3;
+    const d = ix[t + 2] * 3;
+    const e1 = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+    const e2 = [p[d] - p[a], p[d + 1] - p[a + 1], p[d + 2] - p[a + 2]];
+    const cx = e1[1] * e2[2] - e1[2] * e2[1];
+    const cy = e1[2] * e2[0] - e1[0] * e2[2];
+    const cz = e1[0] * e2[1] - e1[1] * e2[0];
+    const len = Math.hypot(cx, cy, cz) || 1;
+    const dot = (cx * n[a] + cy * n[a + 1] + cz * n[a + 2]) / len;
+    windingSampled++;
+    if (dot < 0.99) windingBad++;
+  }
+}
+check(windingBad === 0, `inward-wound triangles: ${windingBad}/${windingSampled} sampled`);
+
+// Greedy efficiency: merged quads must be a small fraction of naive faces.
+let naiveFaces = 0;
+{
+  const { grid, maxY, matAt } = island;
+  for (let z = 0; z < grid; z++) {
+    for (let x = 0; x < grid; x++) {
+      for (let y = 0; y < maxY; y++) {
+        if (matAt(x, y, z) === 0) continue;
+        const neigh = [
+          [x + 1, y, z], [x - 1, y, z], [x, y + 1, z],
+          [x, y, z + 1], [x, y, z - 1],
+        ]; // y-1 (underside) skipped by design
+        for (const [nx, ny, nz] of neigh) {
+          if (nx < 0 || nx >= grid || ny >= maxY || nz < 0 || nz >= grid || matAt(nx, ny, nz) === 0) {
+            naiveFaces++;
+          }
+        }
+      }
+    }
+  }
+}
+const totalQuads = chunks.reduce((a, c) => a + c.quads, 0);
+const mergePct = (100 * totalQuads) / naiveFaces;
+check(
+  mergePct <= 50,
+  `greedy merge ineffective: ${totalQuads} quads = ${mergePct.toFixed(1)} % of ${naiveFaces} naive faces`,
+);
+console.log(
+  `  [4] meshing: ${chunks.length} chunks · ${totalTris.toLocaleString()} tris · ` +
+    `greedy ${mergePct.toFixed(1)} % of ${naiveFaces.toLocaleString()} naive faces · ` +
+    `winding ${windingBad}/${windingSampled} bad`,
+);
+
+// ---------------------------------------------------------------------------
+// 5+6. Browser: boot clean, island ready, ≤ 1 draw per visible chunk
+// ---------------------------------------------------------------------------
+
+const require_ = createRequire(import.meta.url);
+const PW_CANDIDATES = [
+  path.join(ROOT, 'node_modules', 'playwright'),
+  '/home/neo/gamedev/void-cartel/node_modules/playwright',
+];
+let playwright = null;
+let pwFrom = null;
+for (const cand of PW_CANDIDATES) {
+  try {
+    playwright = require_(cand);
+    pwFrom = cand;
+    break;
+  } catch {
+    /* try next */
+  }
+}
+if (!check(playwright !== null, 'playwright not resolvable (checked repo node_modules + void-cartel)')) {
+  console.error(`\nG2 ISLAND: RED — ${failures.length} failure(s):`);
+  for (const f of failures) console.error(`  ✗ ${f}`);
+  rmSync(tmpDir, { recursive: true, force: true });
+  process.exit(1);
+}
+
+const port = await (async () => {
+  for (let p = 8247; p <= 8266; p++) {
+    const free = await new Promise((resolve) => {
+      const s = net.createServer();
+      s.once('error', () => resolve(false));
+      s.once('listening', () => s.close(() => resolve(true)));
+      s.listen(p, '127.0.0.1');
+    });
+    if (free) return p;
+  }
+  throw new Error('no free port in 8247..8266');
+})();
+
+const server = spawn(
+  'python3',
+  ['-m', 'http.server', String(port), '--bind', '127.0.0.1'],
+  { cwd: ROOT, stdio: 'ignore' },
+);
+
+let browser = null;
+let stats = null;
+try {
+  // server readiness (never poll blindly — bounded probe loop)
+  let served = false;
+  for (let i = 0; i < 40 && !served; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/index.html`);
+      served = res.ok;
+    } catch {
+      /* not up yet */
+    }
+  }
+  check(served, 'dev server never came up');
+  if (!served) throw new Error('server down');
+
+  browser = await playwright.chromium.launch({
+    headless: true,
+    args: [
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
+      '--no-sandbox',
+    ],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+
+  const consoleErrors = [];
+  const pageErrors = [];
+  const httpErrors = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  page.on('response', (r) => {
+    if (r.status() >= 400 && !r.url().includes('favicon')) httpErrors.push(`${r.status()} ${r.url()}`);
+  });
+
+  await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction('window.GERANIUM && window.GERANIUM.ready === true', null, {
+    timeout: 180_000,
+  });
+  // let a few real frames render (rAF runs in headless playwright)
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let n = 0;
+        const loop = () => (++n >= 4 ? resolve() : requestAnimationFrame(loop));
+        requestAnimationFrame(loop);
+      }),
+  );
+
+  // scene structure + draw calls
+  stats = await page.evaluate(() => {
+    const G = window.GERANIUM;
+    let chunkMeshes = 0;
+    let waterMeshes = 0;
+    G.scene.traverse((o) => {
+      if (o.userData?.isChunkMesh) chunkMeshes++;
+      if (o.userData?.isWater) waterMeshes++;
+    });
+    return {
+      chunkMeshes,
+      waterMeshes,
+      calls: G.renderer.info.render.calls,
+      phase: G.phase,
+    };
+  });
+  check(stats.chunkMeshes === CHUNK_COUNT, `scene chunk meshes: ${stats.chunkMeshes} ≠ ${CHUNK_COUNT}`);
+  check(stats.waterMeshes === 1, `water meshes: ${stats.waterMeshes} ≠ 1`);
+  check(
+    stats.calls >= 100 && stats.calls <= CHUNK_COUNT + 2,
+    `draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 100`,
+  );
+
+  // real-frame check: render + readback in ONE task (no preserveDrawingBuffer)
+  const frame = await page.evaluate(() => {
+    const G = window.GERANIUM;
+    G.renderer.render(G.scene, G.camera);
+    const cv = G.renderer.domElement;
+    const c2 = document.createElement('canvas');
+    c2.width = cv.width;
+    c2.height = cv.height;
+    const ctx = c2.getContext('2d');
+    ctx.drawImage(cv, 0, 0);
+    const d = ctx.getImageData(0, 0, c2.width, c2.height).data;
+    const colors = new Set();
+    let lum = 0;
+    let n = 0;
+    const step = 4 * 97;
+    for (let i = 0; i < d.length; i += step) {
+      colors.add(((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4));
+      lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      n++;
+    }
+    return { distinct: colors.size, meanLum: lum / n, samples: n };
+  });
+  check(frame.distinct > 50, `frame looks blank: only ${frame.distinct} distinct quantised colours`);
+  check(
+    frame.meanLum > 8 && frame.meanLum < 248,
+    `frame mean luminance out of sane range: ${frame.meanLum.toFixed(1)}`,
+  );
+
+  check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
+  check(pageErrors.length === 0, `page errors: ${pageErrors.join(' | ')}`);
+  check(httpErrors.length === 0, `HTTP ≥ 400: ${httpErrors.join(' | ')}`);
+
+  console.log(
+    `  [5] browser: boot clean (0 console/page/HTTP errors) · real frame ` +
+      `(${frame.distinct} colours, mean L ${frame.meanLum.toFixed(0)})`,
+  );
+  console.log(
+    `  [6] draws: ${stats.calls} calls for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} water ` +
+      `(≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
+  );
+} catch (err) {
+  fail(`browser side crashed: ${err.message}`);
+} finally {
+  if (browser) await browser.close().catch(() => {});
+  server.kill('SIGTERM');
+  rmSync(tmpDir, { recursive: true, force: true });
+}
+
+if (failures.length > 0) {
+  console.error(`\nG2 ISLAND: RED — ${failures.length} failure(s):`);
+  for (const f of failures) console.error(`  ✗ ${f}`);
+  process.exit(1);
+}
+console.log(
+  `\nG2 ISLAND: GREEN — generator hash-stable (committed == 2 fresh runs), ` +
+    `${CHUNK_COUNT} chunks greedy-meshed (${mergePct.toFixed(1)} % of naive faces), ` +
+    `${stats.calls} draw calls ≤ 1 per visible chunk, island renders clean.`,
+);
+process.exit(0);
