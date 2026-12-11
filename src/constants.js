@@ -286,3 +286,4 @@ export const SPRINT_SPEED_MPS = 6.0; // sprint speed (Shift) <amber>
 export const JUMP_VELOCITY_MPS = 5.0; // jump v₀; apex = v₀²/2g (G4) <amber>
 export const MOVE_ACCEL_MPS2 = 40; // acceleration while input is held <amber>
 export const MOVE_FRICTION_MPS2 = 12; // coast deceleration with no input <amber>
+export const GRAVITY_MPS2 = 9.8; // jump/fall gravity; apex = v₀²/2g (G4) <amber> — added at P2 (§4.1 updated in the same commit)

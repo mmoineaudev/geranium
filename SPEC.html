@@ -739,7 +739,7 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">adopted (D21)</span></td></tr>
-<tr><td>Movement <span class="tag t-prop">proposed</span></td><td>walk 4.0 m/s · sprint 6.0 m/s · jump v₀ 5.0 m/s · accel 40 m/s² · friction 12 m/s²</td><td>added at P0 for the FPS controller; G4 asserts the accel/coast laws and jump apex = v₀²/2g; amber provenance, revisable by ruling</td></tr>
+<tr><td>Movement <span class="tag t-prop">proposed</span></td><td>walk 4.0 m/s · sprint 6.0 m/s · jump v₀ 5.0 m/s · accel 40 m/s² · friction 12 m/s² · gravity 9.8 m/s²</td><td>added at P0 for the FPS controller; gravity added at P2 (the apex law v₀²/2g needs g); G4 asserts the accel/coast laws and jump apex = v₀²/2g; amber provenance, revisable by ruling</td></tr>
 <tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10</td></tr>
 </table>
 

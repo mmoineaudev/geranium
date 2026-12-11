@@ -7,8 +7,11 @@
 // pond + open sea render as one water plane at y ≈ 1 (§4.9 water #5cc8ff);
 // the water *mask* stays a committed gameplay mask, not render geometry.
 //
-// P2 (player), P3 (TD/FPS views, time stop) and P5+ (waves) build on this;
-// this file becomes the view manager in P3 (§2.1).
+// P2 adds the FPS player controller (player/controller.js): the page still
+// boots on the overview camera; the first click activates the FPS view
+// (pointer lock) and the island becomes roamable on foot. P3 (TD/FPS views,
+// time stop) and P5+ (waves) build on this; this file becomes the view
+// manager in P3 (§2.1).
 //
 // Budgets honoured (§3.3): DPR ≤ 1.5, Δt ≤ 0.1 s, ≤ 260 draws.
 
@@ -16,6 +19,7 @@ import * as THREE from 'three';
 import { DPR_CAP, FRAME_DELTA_CAP_S } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
+import { createPlayerController } from './player/controller.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -60,6 +64,7 @@ const terrainMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 let island = null;
 let chunkMeshes = [];
+let player = null;
 let readyFlag = false;
 let meshMs = 0;
 
@@ -86,6 +91,13 @@ async function bootIsland() {
       mesh.userData.chunk = [chunk.cx, chunk.cz];
       scene.add(mesh);
     }
+    // P2: the FPS controller — inert until the first click activates it
+    // (pointer lock needs a user gesture); the overview camera holds until then.
+    player = createPlayerController({
+      camera,
+      dom: renderer.domElement,
+      island,
+    });
     readyFlag = true;
     if (bootOverlay) bootOverlay.remove();
     console.log(
@@ -115,7 +127,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P1-island',
+  phase: 'P2-player',
   get ready() {
     return readyFlag;
   },
@@ -128,6 +140,9 @@ window.GERANIUM = {
   get meshMs() {
     return meshMs;
   },
+  get player() {
+    return player;
+  },
 };
 
 let lastMs = performance.now();
@@ -135,7 +150,7 @@ let frames = 0;
 renderer.setAnimationLoop((nowMs) => {
   const dt = Math.min((nowMs - lastMs) / 1000, FRAME_DELTA_CAP_S);
   lastMs = nowMs;
-  void dt; // P2+: the player controller consumes Δt
+  if (player) player.update(dt); // P2: the player controller consumes Δt
   renderer.render(scene, camera);
   if (++frames === 1) {
     const overlay = document.getElementById('boot');
