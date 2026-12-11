@@ -1,4 +1,5 @@
-// GERANIUM — P4 boot + view manager + build system (SPEC §2.1, §2.3 P3/P4, §1.5).
+// GERANIUM — P5 boot + view manager + build system + waves (SPEC §2.1,
+// §2.3 P3/P4/P5, §1.5, §4.1/§4.2/§4.5).
 //
 // The page boots straight into the game's view model: the TD command view —
 // a top-down rig over the island centre at max zoom (§1.10) — with Tab flying
@@ -9,10 +10,12 @@
 // FPS — pointer-lock mouse look (the lock rides the Tab keydown gesture);
 // P — time stop (§1.10): the sim clock (view/sim-clock.js) freezes while
 // camera, UI and the builder stay live; 1–7 arm tower ghosts, H toggles the
-// hammer, LMB places/upgrades, RMB cancels (§1.5, P4 — G6 gates the
-// three-free core in build/ghost.js + build/place.js, which is the exact
-// code that runs). The P1 overview boot camera and the P2 click-to-activate
-// seam are replaced by the view manager.
+// hammer, LMB places/upgrades, RMB cancels (§1.5, P4); Enter rings the wave
+// (§1.2: "ring the wave from anywhere" — P5 wires it to the wave director;
+// the 60 s dusk → night flow of D12 lands with P7). G7 gates the three-free
+// enemy core in enemies/ (corridor/types/waves/cottage + the skin adapter).
+// The P1 overview boot camera and the P2 click-to-activate seam are replaced
+// by the view manager.
 //
 // Budgets honoured (§3.3): DPR ≤ 1.5, Δt ≤ 0.1 s, ≤ 260 draws.
 
@@ -37,6 +40,10 @@ import { createSimClock } from './view/sim-clock.js';
 import { KEY_BINDINGS } from './player/keys.js';
 import { createBuilder, silhouetteFor } from './build/place.js';
 import { snapTile, tileCenter } from './build/ghost.js';
+import { createCorridor } from './enemies/corridor.js';
+import { createWaveDirector } from './enemies/waves.js';
+import { createCottage } from './enemies/cottage.js';
+import { createEnemySkin, createStructureWorld } from './enemies/skin.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -66,6 +73,13 @@ let player = null;
 let readyFlag = false;
 let meshMs = 0;
 let builder = null; // §1.5 build system — created when the island is ready
+// P5 wave sim (§2.3): the fixed corridor, the wave director, the cottage and
+// the browser skin — all created when the island is ready.
+let corridor = null;
+let director = null;
+let cottage = null;
+let enemySkin = null;
+let structWorld = null;
 
 // View manager (§2.3 P3): boots on the TD command view, island-centred at
 // max zoom. The pan target never leaves the island; altitude follows the
@@ -212,6 +226,35 @@ function updateBuildHud() {
   buildCountEl.textContent = `${n} tower${n === 1 ? '' : 's'}`;
 }
 
+// --- P5 wave HUD (§4.1/§4.2) -------------------------------------------------
+// Top-right chip: wave state + field count, cottage HP, dawn Seeds. Written
+// only when the text changes (the loop calls it every frame).
+const waveHud = document.getElementById('wavehud');
+const waveInfoEl = document.getElementById('waveinfo');
+const cottageHpEl = document.getElementById('cottagehp');
+const seedsEl = document.getElementById('seedshud');
+let lastWaveHud = '';
+
+function updateWaveHud() {
+  if (!director || !cottage || !waveHud) return;
+  waveHud.hidden = false;
+  let waveText;
+  if (director.wave === 0) waveText = 'Enter — ring the wave';
+  else if (director.phase === 'running') {
+    waveText = `Wave ${director.wave} — ${director.enemies.length + director.queue.length} left`;
+  } else waveText = `Wave ${director.wave} cleared`;
+  const cotText = cottage.destroyed
+    ? 'Cottage destroyed'
+    : `Cottage ${cottage.hp}`;
+  const seedText = `Seeds ${director.seedsAtDawn()}`;
+  const sig = `${waveText}|${cotText}|${seedText}`;
+  if (sig === lastWaveHud) return;
+  lastWaveHud = sig;
+  waveInfoEl.textContent = waveText;
+  cottageHpEl.textContent = cotText;
+  seedsEl.textContent = seedText;
+}
+
 /** One mesh per placed tower; scale = the level's silhouette (§1.5). */
 function syncTowerMeshes() {
   const reg = builder.placedRegistry();
@@ -325,6 +368,44 @@ function doBuildAction() {
   }
 }
 
+/**
+ * Placeholder landmark meshes (P5): the two committed landmarks
+ * (island.landmarks) — the gate arch the corridor starts at and the cottage
+ * it ends at. The real prop .glb meshes swap in at P8 (B1 manifest); until
+ * then boxes mark the ends of the fight.
+ */
+function addLandmarkMeshes() {
+  const gate = island.meta.gate;
+  const cot = island.meta.cottage;
+  const gc = tileCenter(gate.x, gate.z);
+  const gateMesh = new THREE.Mesh(
+    unitBox,
+    new THREE.MeshLambertMaterial({ color: 0x8a6a4a }),
+  );
+  gateMesh.scale.set(3, 4, 1);
+  gateMesh.position.set(gc.x, island.surfaceY(gate.x, gate.z) + 2, gc.z);
+  gateMesh.userData.isLandmark = true;
+  scene.add(gateMesh);
+
+  const cc = tileCenter(cot.x, cot.z);
+  const cotBase = new THREE.Mesh(
+    unitBox,
+    new THREE.MeshLambertMaterial({ color: 0xe8d8b8 }),
+  );
+  cotBase.scale.set(4, 2.5, 4);
+  cotBase.position.set(cc.x, island.surfaceY(cot.x, cot.z) + 1.25, cc.z);
+  cotBase.userData.isLandmark = true;
+  scene.add(cotBase);
+  const cotRoof = new THREE.Mesh(
+    unitBox,
+    new THREE.MeshLambertMaterial({ color: 0xff4fa3 }), // geranium pink (§4.9)
+  );
+  cotRoof.scale.set(4.6, 1.2, 4.6);
+  cotRoof.position.set(cc.x, island.surfaceY(cot.x, cot.z) + 3.1, cc.z);
+  cotRoof.userData.isLandmark = true;
+  scene.add(cotRoof);
+}
+
 async function bootIsland() {
   const bootOverlay = document.getElementById('boot');
   try {
@@ -363,6 +444,38 @@ async function bootIsland() {
     // (propAt hook); P4 ships without prop instances.
     builder = createBuilder({ island, coins: START_COINS });
     updateBuildHud();
+    // The P5 wave sim (§2.3): the fixed corridor over the committed centerline
+    // (D8), the wave director on the §4.1 laws, the cottage as the leak
+    // target, and the structure world adapter over the builder registry.
+    // Bounties land on builder.credit() — the coin-credit integration point
+    // P4 reserved (§1.11).
+    corridor = createCorridor(island);
+    cottage = createCottage();
+    structWorld = createStructureWorld({
+      island,
+      corridor,
+      builder,
+      onStructureGone: (key) => {
+        const m = towerMeshes.get(key);
+        if (m) m.visible = false; // destroyed: hidden; registry stays (P6)
+      },
+    });
+    director = createWaveDirector({
+      corridor,
+      world: structWorld,
+      onCoin: (n) => {
+        builder.credit(n); // §1.11 economy feed (P4 hook)
+        updateBuildHud();
+      },
+      onLeak: (_e, _dmg) => {
+        cottage.applySiege(_dmg);
+        updateWaveHud();
+      },
+      onWaveEnd: () => updateWaveHud(),
+    });
+    enemySkin = createEnemySkin({ scene, island });
+    addLandmarkMeshes();
+    updateWaveHud();
     readyFlag = true;
     if (bootOverlay) bootOverlay.remove();
     console.log(
@@ -428,6 +541,14 @@ window.addEventListener('keydown', (e) => {
       releaseTipLock();
       builder.toggleHammer();
       updateBuildHud();
+    }
+  } else if (action === 'callWave') {
+    // §1.2: Enter rings the wave from anywhere. P5: the director starts the
+    // next wave immediately; the 60 s dusk → night flow of D12 lands with P7.
+    e.preventDefault();
+    if (director && director.phase === 'idle' && !cottage.destroyed) {
+      director.startWave(director.wave + 1);
+      updateWaveHud();
     }
   }
 });
@@ -504,7 +625,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P4',
+  phase: 'P5',
   get ready() {
     return readyFlag;
   },
@@ -572,6 +693,50 @@ window.GERANIUM = {
   get ghostMesh() {
     return ghostMesh;
   },
+  // P5 wave-sim probes (read-only; browser gates assert these).
+  get director() {
+    return director;
+  },
+  get corridor() {
+    return corridor;
+  },
+  get wave() {
+    return director ? director.wave : 0;
+  },
+  get wavePhase() {
+    return director ? director.phase : 'idle';
+  },
+  get enemiesAlive() {
+    return director ? director.enemies.length : 0;
+  },
+  get enemySnapshot() {
+    return director
+      ? director.enemies.map((e) => ({
+          uid: e.uid,
+          type: e.boss ? `boss:${e.bossId}` : e.type,
+          x: e.x,
+          z: e.z,
+          dist: e.dist,
+          hp: e.hp,
+          state: e.state,
+        }))
+      : [];
+  },
+  get enemyMeshCount() {
+    return enemySkin ? enemySkin.meshCount : 0;
+  },
+  get cottageHp() {
+    return cottage ? cottage.hp : null;
+  },
+  get cottageDestroyed() {
+    return cottage ? cottage.destroyed : null;
+  },
+  get seeds() {
+    return director ? director.seedsAtDawn() : 0;
+  },
+  get structures() {
+    return structWorld ? structWorld.structures() : [];
+  },
 };
 
 // --- main loop ---------------------------------------------------------------
@@ -582,11 +747,10 @@ renderer.setAnimationLoop((nowMs) => {
   lastMs = nowMs;
   frames++;
 
-  // The simulation clock: 0 while time is stopped (§1.10). The world systems
-  // that consume this (enemies, towers, day/night) land with P5+; the camera,
-  // UI and the builder stay on real dt — "pause freezes the world but not
-  // the builder" (§2.3 P3 exit).
-  simClock.step(dt);
+  // The simulation clock: 0 while time is stopped (§1.10). The P5 wave sim
+  // consumes this — the field freezes through the stop while camera/UI/build
+  // stay on real dt ("pause freezes the world but not the builder").
+  const simDt = simClock.step(dt);
 
   // TD pan from the held WASD keys (§1.2: WASD pans in TD view).
   if (viewManager.mode === 'td' && player) {
@@ -620,6 +784,16 @@ renderer.setAnimationLoop((nowMs) => {
   // TD cursor or FPS crosshair — through time stop included (D11).
   updateBuildAim();
 
+  // The P5 wave sim (§2.3): structures sync from the builder registry, the
+  // director integrates the field on the sim clock (frozen = 0 dt), then the
+  // skin mirrors entity state into placeholder meshes.
+  if (director) {
+    structWorld.sync();
+    director.update(simDt);
+    enemySkin.sync(director, viewManager.mode);
+    updateWaveHud();
+  }
+
   renderer.render(scene, camera);
   if (frames === 1) {
     const overlay = document.getElementById('boot');
@@ -627,4 +801,4 @@ renderer.setAnimationLoop((nowMs) => {
   }
 });
 
-console.log(`GERANIUM: boot OK — P4 views + time stop + build system (three r${THREE.REVISION})`);
+console.log(`GERANIUM: boot OK — P5 views + time stop + build + waves (three r${THREE.REVISION})`);

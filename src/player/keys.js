@@ -7,10 +7,11 @@
 //
 // P2 binds the FPS movement subset; P3 adds the §1.2 view bindings
 // (Tab → toggleView, KeyP → toggleTimeStop); P4 adds the §1.2 build
-// bindings (Digit1–7 → arm1–arm7 palette slots, KeyH → hammer).
-// R/Q/F/Esc land with P5+ phases — one physical-code map, never a second.
+// bindings (Digit1–7 → arm1–arm7 palette slots, KeyH → hammer); P5 adds
+// the §1.2 wave call (Enter → callWave, "ring the wave from anywhere").
+// R/Q/F/Esc land with later phases — one physical-code map, never a second.
 
-/** event.code → action, for every binding that exists so far (P4). */
+/** event.code → action, for every binding that exists so far (P5). */
 export const KEY_BINDINGS = Object.freeze({
   KeyW: 'forward',
   KeyA: 'left',
@@ -29,6 +30,7 @@ export const KEY_BINDINGS = Object.freeze({
   Digit6: 'arm6',
   Digit7: 'arm7',
   KeyH: 'hammer', // §1.2: hammer mode — aim at a placed tower to upgrade (§1.5)
+  Enter: 'callWave', // §1.2: ring the wave from anywhere (P5; dusk flow = P7, D12)
 });
 
 /** Fresh input state; all actions false. */
@@ -50,6 +52,7 @@ export function createKeyState() {
     arm6: false,
     arm7: false,
     hammer: false,
+    callWave: false,
   };
 }
 

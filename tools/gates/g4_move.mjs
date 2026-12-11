@@ -592,6 +592,7 @@ const island = decodeIslandData(
     Digit6: 'arm6',
     Digit7: 'arm7',
     KeyH: 'hammer', // P4 (§1.2): hammer mode — upgrade placed towers (§1.5)
+    Enter: 'callWave', // P5 (§1.2): ring the wave from anywhere (D12 dusk flow = P7)
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
@@ -604,7 +605,7 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH (17 codes → 16 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter (18 codes → 17 actions)`);
   }
 
   // AZERTY safety (D17): the WASD cluster must be bound by physical position

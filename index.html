@@ -48,6 +48,17 @@
     white-space: nowrap;
   }
   #buildtip[hidden] { display: none; }
+  /* §4.1 wave chip (P5 slice): wave state + field count, cottage HP, dawn
+     Seeds. Top-right, opposite the economy chip. */
+  #wavehud {
+    position: fixed; top: 14px; right: 14px;
+    display: flex; gap: 14px;
+    color: #ffb3c7; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(255, 120, 160, .5);
+    border-radius: 999px; padding: 8px 16px; pointer-events: none;
+  }
+  #wavehud[hidden] { display: none; }
 </style>
 <script type="importmap">
   { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -57,6 +68,7 @@
 <div id="boot">GERANIUM — booting…</div>
 <div id="timestop" hidden>TIME STOPPED — building live</div>
 <div id="buildhud" hidden><span id="buildcoins"></span><span id="buildcount"></span></div>
+<div id="wavehud" hidden><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
 <div id="buildtip" hidden></div>
 <script type="module" src="./src/main.js"></script>
 </body>
