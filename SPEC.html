@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.0</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.1</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.0 · owner-approved<br>2026-12-10 · owner rulings D1–D22 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.1 · owner-approved<br>2026-12-10 · owner rulings D1–D23 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.0 — owner-approved 2026-12-10 (D21)</span>
+  <span class="badge b-new">SPEC v1.1 — owner-approved 2026-12-10 (D21) · D23 ratified 2026-12-11</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -628,7 +628,7 @@ frame shows ≥ 2 light sources when Beacons exist.<br>
 <li>Perf pass on the real island: G10 (p99, draw calls, lights, heap) and G11 (3 restart cycles,
 no growth).<br>
 <span class="verify">Verify:</span> <code>./launch.sh perf</code> prints p99 ≤ 16.7 ms at 1080p on
-this box's iGPU, ≤ 260 draw calls, ≤ 12 night lights, zero steady-state heap growth.<br>
+this box's iGPU (headless measurement per D23, §3.3), ≤ 260 draw calls, ≤ 12 night lights, zero steady-state heap growth.<br>
 <span class="commit">Commit: "P8: perf gates green (G10, G11)"</span></li>
 </ol>
 <div class="box exit"><strong>P8 exit:</strong> G10 + G11 green; the §3.4 manual playtest checklist
@@ -656,7 +656,7 @@ commits never edit <code>assets/</code>.</li>
 <tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type</td><td>silent balance drift, boss order bugs, one-shot cottage</td><td>P5</td></tr>
 <tr><td><strong>G8</strong> combat</td><td><code>node tools/gates/g8_combat.mjs</code></td><td>visible mesh per shot; tower DPS ±5 % of catalog; 5 tower-killers destroy + rebuild fraction; weapon DPS/spread/knockback/headshot; Geranium petal 15 %/100 %; Phantom light rule</td><td>invisible fire, stat drift, invincible towers, unkillable Phantoms</td><td>P6–P7</td></tr>
 <tr><td><strong>G9</strong> economy</td><td><code>node tools/gates/g9_econ.mjs</code></td><td>coin ledger conservation; paid-ammo caps (D15); day-income band 90–160 over 20 sim days; buff dusk expiry; Seeds formula; corrupt-storage fallback; meta caps</td><td>infinite money, ammo exploits, meta save corruption</td><td>P7–P8</td></tr>
-<tr><td><strong>G10</strong> perf</td><td><code>./launch.sh perf</code></td><td>p99 ≤ 16.7 ms @1080p (this box's iGPU); ≤ 260 draw calls; ≤ 12 night lights; zero steady-state heap growth (§3.3)</td><td>frame-rate collapse on the target hardware</td><td>P8</td></tr>
+<tr><td><strong>G10</strong> perf</td><td><code>./launch.sh perf</code></td><td>p99 ≤ 16.7 ms @1080p budget asserted per D23 (§3.3): 0 frames &gt; 33.4 ms, p99 ≤ same-run blank-page floor + 1.5 ms, ≤ 20.9 ms absolute ceiling, floor self-measured every run; ≤ 260 draw calls; ≤ 12 night lights; zero steady-state heap growth (§3.3)</td><td>frame-rate collapse on the target hardware</td><td>P8</td></tr>
 <tr><td><strong>G11</strong> leak</td><td><code>node tools/gates/g11_leak.mjs</code></td><td>3 full restart cycles: geometry/texture/material/listener counts return to baseline ±2 %</td><td>restart leaks, zombie audio nodes</td><td>P8</td></tr>
 <tr><td><strong>G12</strong> manifest</td><td><code>node tools/gates/g12_manifest.mjs</code></td><td>every asset row: file exists, sha256 matches, tris ≤ cap, dims ≤ cap, render pair exists, owner-review flag; gates read the manifest only — no hardcoded lists</td><td>tampered/stale assets, silent scope creep, partial-batch confusion</td><td>P6+</td></tr>
 </table>
@@ -687,6 +687,13 @@ the perf contract is measured here, never assumed from a discrete card.</li>
 <li><strong>Sampling:</strong> 600 frames after 120 discarded warm-up frames; report <strong>p99</strong>
 frame time, never the mean. Wave-15 scene (boss + 30 regulars + full tower kit) is the stress
 scene; the day scene (boids + props) is the ambient scene. Both must pass.</li>
+<li><strong>Headless floor (D23):</strong> the literal p99 ≤ 16.7 ms budget is
+unmeetable on the headless harness — a blank page measures p99 16.8–17.4 ms (the BeginFrame
+scheduler floor sits above budget), so a literal assertion is red on an empty page. G10 therefore
+self-measures the blank-page floor every run and asserts the collapse signal the budget exists
+for: 0 frames &gt; 33.4 ms (no vsync misses), p99 ≤ same-run floor + 1.5 ms, p99 ≤ 20.9 ms absolute
+ceiling. The spec-literal number is published next to the floor every run, never hidden. Measured
+game overhead −0.1…+0.9 ms vs floor; p50 exactly 16.70 (vsync-locked); 0 dropped frames in every run.</li>
 <li><strong>Draw calls:</strong> read from <code>renderer.info.render.calls</code> every frame;
 budget ≤ 260 (144 chunks worst case + props + entities + UI passes).</li>
 <li><strong>Lights:</strong> ≤ 12 dynamic lights at night (Beacon/tower glows carry visibility —
@@ -742,7 +749,7 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower kit &amp; build laws</td><td>7 towers — §4.3 costs/HP, palette slots 1–7; hammer L1→L3; snap 1 m; build slope law maxdh ≤ 1 (= §4.8 30° discretized); no tower cap</td><td>added at P4; G6 diffs the §4.3 table, runs the 7×6 legality matrix and the coin ledger; D8/D11/D13</td></tr>
 <tr><td>Movement <span class="tag t-prop">proposed</span></td><td>walk 4.0 m/s · sprint 6.0 m/s · jump v₀ 5.0 m/s · accel 40 m/s² · friction 12 m/s² · gravity 9.8 m/s²</td><td>added at P0 for the FPS controller; gravity added at P2 (the apex law v₀²/2g needs g); G4 asserts the accel/coast laws and jump apex = v₀²/2g; amber provenance, revisable by ruling</td></tr>
-<tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10</td></tr>
+<tr><td>Perf budgets</td><td>p99 ≤ 16.7 ms @1080p · ≤ 260 draws · ≤ 12 night lights · DPR ≤ 1.5 · Δt ≤ 0.1 s</td><td>§3.3, G10, D23</td></tr>
 </table>
 
 <h2 id="wavestable">4.2 Wave table</h2>
@@ -967,7 +974,7 @@ for file existence, digest, caps, render pair, review flag; partial batches stay
 bell 2, scout 1 — §1.12).</li>
 </ul>
 
-<h2 id="decisions">5.1 Decision log — owner rulings, 2026-12-10</h2>
+<h2 id="decisions">5.1 Decision log — owner rulings, 2026-12-10/11</h2>
 <table>
 <tr><th>ID</th><th>Ruling</th><th>Rationale</th><th>Sections</th><th>Verification</th></tr>
 <tr><td><strong>D1</strong></td><td>The boss does not self-arbitrate open points; every open point goes to the owner as a question before the spec is final.</td><td>Owner retired the skill's "arbitrate by ease" rule as outdated.</td><td>whole process</td><td>§5.4 lists every derived number; no unmarked defaults in prose.</td></tr>
@@ -992,6 +999,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D20</strong></td><td>Visual mandate: bright colors, light effects, visible projectiles, animated towers; the §4.9 readability laws are binding acceptance criteria.</td><td>Owner's verbatim mandate: "visually pleasing models, bright colors… they need lights effects, projectiles visibles, towers animated".</td><td>§1.6, §4.9</td><td>G8 visible-mesh-per-shot assertion; §3.4 checklist items 13 + taste review.</td></tr>
 <tr><td><strong>D21</strong></td><td>Owner reviewed SPEC v0.1 in full including the §5.4 proposed values and ruled: "Seems good" — proceed; all clusters O1–O11 are adopted as the working baseline; the work is split onto the dedicated kanban board <code>geranium</code> (assignees: boss / blender / gamedev); final state = game implemented and tested. Spec bumped v0.1 → v1.0. Individual clusters remain revisable by future numbered rulings.</td><td>Owner approval, 2026-12-10, verbatim: "Seems good, now i'd like you to split this in a new kanban board dedicated to this projects."</td><td>§4.1–§4.7, §5.4, version strings; §4.10 landmark cap class added (spec maintenance, no behaviour change)</td><td>G1/G7 recompute §4.2 from constants.js; §5.4 marked ruled.</td></tr>
 <tr><td><strong>D22</strong></td><td>Owner directed, 2026-12-10: "there should be no more open points in the spec, please fix on your own." The boss closed every residual open-point phrasing on his own authority: §5.4 retitled from an open-points list to the D21 ruling record; all live "proposed / owner rules / awaiting" wording converted to adopted-per-D21; tag legend, nav and badge updated. Editorial and governance only — no behaviour, constant, gate or map change; the spec version stays v1.0.</td><td>Owner instruction, 2026-12-10, verbatim above.</td><td>intro legend, §1.12, §4.1–§4.8 tags, §5.1 (this row), §5.4, nav</td><td>No live pending wording remains; parse check 0 errors; historical decision-log quotes untouched.</td></tr>
+<tr><td><strong>D23</strong></td><td>Owner ruling on the G10 headless perf methodology (flagged for owner-review at P8, presented at FINAL acceptance with three runs of evidence): the spec-literal "rAF-delta p99 ≤ 16.7 ms" is unmeetable on this box's headless harness — a blank page measures p99 16.8–17.4 ms (the BeginFrame scheduler floor sits above budget), so a literal assertion is red on an empty page. Ratified: G10 self-measures the blank-page floor every run and asserts the collapse signal instead — 0 frames &gt; 33.4 ms, p99 ≤ same-run floor + 1.5 ms, 20.9 ms absolute ceiling, spec-literal number published every run. Measured game overhead −0.1…+0.9 ms vs floor; p50 exactly 16.70 (vsync-locked); 0 dropped frames in every run, including the two post-leak-fix verification soaks (heap band 0.582 / 0.553 MB, non-monotonic tails). Spec bumped v1.0 → v1.1.</td><td>Owner ruling, 2026-12-11, verbatim: "Ratify as D23" (clarify form, option chosen; boss-relayed on this card). Evidence presented: blank-page floor p99 16.9 / 17.0–17.4 ms across three runs, always above the 16.7 budget; game stress p99 17.3–17.6 with zero dropped frames.</td><td>§2.3 P8 verify line, §3.1 G10 row, §3.3 (headless-floor bullet), §4.1 perf row, §5.1 heading, version strings; README status</td><td>g10_perf.mjs header documents the methodology; no tolerance moved (git diff e97cc6f..fdebfeb -- tools/gates/g10_perf.mjs SPEC.html = empty); two consecutive GREEN 600 s perf runs on fdebfeb, flat-tail acceptance of CR t_eb4d96b3 verified by boss from the raw logs.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1053,7 +1061,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.0 · owner-approved 2026-12-10 · owner rulings D1–D22
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.1 · owner-approved 2026-12-10 · owner rulings D1–D23
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>
