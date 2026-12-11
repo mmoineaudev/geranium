@@ -69,6 +69,7 @@ import { createPickupMeshes } from './view/pickups.js';
 // island's propZones as instanced meshes and owns the builder's propAt
 // occupancy (reserved since P4).
 import { createProps } from './world/props.js';
+import { createAtmosphere } from './render/atmosphere.js';
 // P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
 // homestead catalog, localStorage with corruption fallback, and the run
 // lifecycle (pause / homestead / run end / restart). G9 gates the cores.
@@ -134,6 +135,13 @@ let assetManifest = null;
 // P8 prop kit (§2.3): island-level scenery — created once in bootIsland,
 // never rebuilt by restartRun (§4.11: runs are ephemeral, the island is not).
 let props = null;
+// P8: island-level atmosphere (day/night palette, sky, shadows, boids, sway,
+// pollen, procedural audio). Created once in bootIsland; persists across runs.
+let atmos = null;
+// P8 G10: draw calls of the last completed render, sampled right after
+// renderer.render() (three's info.autoReset resets at render START, so this
+// read covers exactly the frame that just finished — one pass, no composer).
+let lastDrawCalls = 0;
 // P7 systems (§2.3 P7): the weapons core + viewmodel layer, the cottage shop,
 // the day cycle and the pickup mesh skin. Created in bootIsland; the gates
 // (G8 weapons section, G9) drive the three-free cores headless.
@@ -180,11 +188,10 @@ const viewManager = createViewManager({
 const simClock = createSimClock();
 const timeStopChip = document.getElementById('timestop');
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5f3a, 0.9));
-const sun = new THREE.DirectionalLight(0xfff2d9, 1.6);
-sun.position.set(5, 10, 3);
-sun.position.multiplyScalar(38); // far enough for the whole island
-scene.add(sun);
+// P8: the day/night lighting rig (warm sun + moonlit-blue night, soft
+// shadows, sky, fog) is owned by src/render/atmosphere.js — created in
+// bootIsland once the island meshes exist. The old static hemi+sun pair that
+// lived here is gone so there is exactly one light rig (§2.3 P8).
 
 // Water: one plane for pond + open sea, just under the y=1 column tops so it
 // never z-fights with beach columns. §4.9 water #5cc8ff.
@@ -875,6 +882,17 @@ async function bootIsland() {
     // scatter (fixed seed), instanced per kind × material group, and the
     // real propAt occupancy for the builder (reserved since P4).
     props = createProps({ scene, island, modelLoader });
+    // P8 atmosphere (§2.3): island-level day/night look + procedural audio.
+    // Created after the island meshes exist so its shadow-tagging + wind-sway
+    // traverse finds the terrain chunks, landmarks and prop instanced meshes.
+    // dayCycle/structWorld are run-level and still null here — the getters are
+    // null-safe and default to the day palette until the first run starts.
+    atmos = createAtmosphere({
+      scene, island, renderer,
+      getDayCycle: () => dayCycle,
+      getPlayerPos: () => (player ? player.state.pos : null),
+      getLights: () => (structWorld ? structWorld.lights() : []),
+    });
     // The run-level systems (§1.5 build, §2.3 waves/economy, P7 weapons/day,
     // P8 meta effects) — created here on first boot and by restartRun() on
     // every later run (§4.11: runs are ephemeral, only meta survives).
@@ -1635,6 +1653,52 @@ window.GERANIUM = {
   get instancedEnemyTypes() {
     return enemySkin ? enemySkin.instancedIds() : [];
   },
+  // P8 atmosphere probes (§2.3): read-only state for the browser smoke and
+  // the G10/G11 gates. ringBell/initAudio are the only mutators and both are
+  // idempotent/no-op-safe (the bell is also fired automatically at dusk).
+  get atmos() {
+    if (!atmos) return null;
+    return {
+      phase: atmos.phase,
+      daylight: atmos.daylight,
+      fog: scene.fog ? `#${scene.fog.color.getHexString()}` : null,
+      audioState: atmos.audioState,
+      nightLights: atmos.lightCount(),
+      birds: atmos.birdCount(),
+      pollen: atmos.pollenCount(),
+      sway: atmos.swayCount(),
+      shadowEnabled: atmos.shadowEnabled(),
+      shadowCasters: atmos.shadowCasters(),
+      ringBell: () => atmos.ringBell(),
+      initAudio: () => atmos.initAudio(),
+      oneShots: atmos.oneShotNodes(),
+    };
+  },
+  // §3.3 G10: draw calls of the last completed frame (renderer.info.render.calls).
+  get drawCalls() {
+    return lastDrawCalls;
+  },
+  // §3.3 G11: live resource counts for the leak gate. geometries/textures are
+  // the GPU-side counters three keeps; materials/meshes come from a scene walk
+  // (unique material uuids — instanced kits share materials on purpose).
+  get diag() {
+    const mats = new Set();
+    let meshes = 0;
+    scene.traverse((o) => {
+      if (o.isMesh || o.isPoints || o.isLine) {
+        meshes++;
+        const m = o.material;
+        if (Array.isArray(m)) m.forEach((x) => mats.add(x.uuid));
+        else if (m) mats.add(m.uuid);
+      }
+    });
+    return {
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      materials: mats.size,
+      meshes,
+    };
+  },
   // §3.3 G10 stress-scene surface (?setup=wave15): what the hook built, and
   // the harness-only re-arm for long soaks. Read-only apart from rearmStress,
   // which drives the real run APIs — see setupWave15Scene's contract.
@@ -1836,7 +1900,14 @@ renderer.setAnimationLoop((nowMs) => {
   updateDayHud();
   refreshShopIfChanged();
 
+  // P8 atmosphere (§2.3): day/night palette, sky, soft shadows, bird boids,
+  // wind sway, pollen + procedural audio. Runs on the sim clock so it freezes
+  // behind the pause/homestead/run-over overlays (§1.10) and animates with the
+  // world during play; null-safe before the first run (day palette).
+  if (atmos) atmos.update(simDt, player ? player.state.pos : null);
+
   renderer.render(scene, camera);
+  lastDrawCalls = renderer.info.render.calls; // G10 probe — read before the next reset
   if (frames === 1) {
     const overlay = document.getElementById('boot');
     if (overlay && readyFlag) overlay.remove();
