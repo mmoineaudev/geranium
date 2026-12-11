@@ -5,7 +5,7 @@
 #   ./launch.sh PORT         same, on PORT (default 8231; falls forward if busy)
 #   ./launch.sh --release    production build -> dist/            (P8: minified copy)
 #   ./launch.sh gates        every verification gate, headless
-#   ./launch.sh perf         frame-time p99 + draw-call run       (lands with P8)
+#   ./launch.sh perf         frame-time p99 + draw-call run
 #   ./launch.sh clean        remove dist/, logs/, build artefacts
 #   ./launch.sh help
 #

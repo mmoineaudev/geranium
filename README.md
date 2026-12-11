@@ -5,14 +5,14 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D20), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D22), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.0 — owner-approved 2026-12-10 (D21)**. Implementation is tracked on the dedicated
-kanban board **geranium** (P0–P8 code chain · B0–B2 asset chain · owner taste reviews · final
-acceptance). Phase P0 (scaffold) is the first dispatched card; `launch.sh` arrives with it.
+Spec **v1.0 — owner-approved 2026-12-10 (D1–D22)**. Pipeline **P0–P8 complete**, B0–B2 assets
+shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
+acceptance and the **v1.0.0** tag.
 
 ## Division of labour
 
@@ -23,7 +23,11 @@ acceptance). Phase P0 (scaffold) is the first dispatched card; `launch.sh` arriv
 ## Running
 
 ```
-./launch.sh          # dev server + play URL
-./launch.sh gates    # all verification gates, headless
-./launch.sh perf     # frame-time p99 + draw calls
+./launch.sh              # dev server (no-store headers) + print the play URL
+./launch.sh PORT         # same, on PORT (default 8231; falls forward if busy)
+./launch.sh --release    # production build -> dist/
+./launch.sh gates        # every verification gate, headless (Part III)
+./launch.sh perf         # frame-time p99 + draw-call run, prints CSV path
+./launch.sh clean        # remove dist/, logs/, build artefacts
+./launch.sh help
 ```
