@@ -286,50 +286,168 @@ export const TOWER_ORDER = Object.freeze([
 ]);
 
 /**
- * §4.3 tower catalog: per-level costs and HP.
+ * §4.10 / D16: towerId → the B0 manifest model family. The manifest row id
+ * is `tower_<family>_l<level>` (assets/MANIFEST.json, owned by the blender
+ * profile); the loader resolves it read-only through the manifest — never a
+ * hardcoded file list (§2.2). G12 validates every referenced artifact.
+ */
+export const TOWER_MODEL_FAMILY = Object.freeze({
+  frost_spire: 'frost',
+  bolt_turret: 'bolt',
+  mortar: 'mortar',
+  arc_coil: 'arc',
+  barricade: 'barricade',
+  amber_beacon: 'beacon',
+  ember_vent: 'ember',
+});
+
+/**
+ * §4.3 tower catalog: per-level costs, HP and combat stats.
  * costs[0] = placement (L1); costs[1]/costs[2] = the incremental hammer cost
  * of upgrading L1→L2 / L2→L3 (§4.3: ≈1.7× base at L2, ≈2.8× base at L3).
  * road: true = one of the D8 pair placeable on road tiles (exactly these
  * two — meta.roadPlaceable, G3/G6-checked). hp per level (D14: all towers
- * have HP; rebuild = TOWER_REBUILD_FRACTION × base cost, lands with P8).
+ * have HP; rebuild = TOWER_REBUILD_FRACTION × base cost — P6/G8).
+ * combat = the §4.3 Dmg/Rate/Range columns + the Special-column mechanics,
+ * per level (null = the level has no such special). G8 diffs this against
+ * §4.3 parsed live from SPEC.html (doc↔code drift alarm, G6/G7 style).
  */
 export const TOWERS = Object.freeze({
   frost_spire: Object.freeze({
     slot: 1, name: 'Frost Spire', road: false,
     costs: Object.freeze([60, 100, 170]),
     hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: Object.freeze([6, 10, 16]),            // §4.3 Dmg
+      rate: Object.freeze([1.0, 1.1, 1.2]),       // §4.3 Rate (shots/s)
+      range: Object.freeze([7, 8, 9]),            // §4.3 Range (m)
+      aoeR: 2,                                    // "AoE r2" — pulse hits all within 2 m of impact
+      chill: Object.freeze([-0.40, -0.45, -0.50]),// "chill −40/−45/−50 % speed" (§4.5 slow law)
+      freezeHits: Object.freeze([null, null, 5]), // L3: "5th hit freezes"
+      freezeS: Object.freeze([null, null, 0.8]),  // "…0.8 s"
+    }),
   }),
   bolt_turret: Object.freeze({
     slot: 2, name: 'Bolt Turret', road: false,
     costs: Object.freeze([120, 200, 340]),
     hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: Object.freeze([22, 34, 52]),
+      rate: Object.freeze([2.0, 2.2, 2.4]),
+      range: Object.freeze([14, 16, 18]),
+      traverseDps: 90,        // "traverse 90°/s" — degrees per second on aim
+      aimTolRad: 0.175,       // <amber> fire window ±10° (not published)
+      tracerS: 0.15,          // §4.9 "visible tracer line 0.15 s"
+    }),
   }),
   mortar: Object.freeze({
     slot: 3, name: 'Mortar', road: false,
     costs: Object.freeze([160, 260, 440]),
     hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: Object.freeze([30, 48, 75]),
+      rate: Object.freeze([0.5, 0.55, 0.6]),
+      range: Object.freeze([22, 24, 26]),
+      splashR: Object.freeze([2.5, 2.5, 3]),  // "splash r2.5" / L3 "splash r3"
+      minRange: 5,                             // "min range 5 m"
+      arcS: 1.2,                               // "1.2 s shell arc"
+      noFlyers: true,                          // "cannot hit flyers" (Moth)
+    }),
   }),
   arc_coil: Object.freeze({
     slot: 4, name: 'Arc Coil', road: false,
     costs: Object.freeze([100, 170, 290]),
     hp: Object.freeze([110, 165, 240]),
+    combat: Object.freeze({
+      dmg: Object.freeze([12, 18, 26]),
+      rate: Object.freeze([1.5, 1.6, 1.7]),
+      range: Object.freeze([8, 8, 9]),
+      chains: Object.freeze([4, 5, 6]),        // "chains 4/5/6 targets"
+      jumpFalloff: 0.15,                       // "−15 %/jump"
+      jumpM: 3.5,                              // <amber> chain jump radius (not published)
+    }),
   }),
   barricade: Object.freeze({
     slot: 5, name: 'Barricade', road: true,
     costs: Object.freeze([25, 40, 65]),
     hp: Object.freeze([200, 350, 550]),
+    combat: Object.freeze({
+      dmg: null, rate: null, range: null,      // no attack — a chew-blocker
+      repairFrac: 0.25,                        // "self-repairs 25 % max HP each dawn"
+      spikeDps: Object.freeze([null, null, 4]),// L3 "spiked crown: chewers take 4 dps"
+      climbOver: 'skitter',                    // "Skitters climb over" (types.js climb)
+    }),
   }),
   amber_beacon: Object.freeze({
     slot: 6, name: 'Amber Beacon', road: false,
     costs: Object.freeze([90, 150, 250]),
     hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: null, rate: null,
+      range: Object.freeze([6, 7, 8]),         // "aura 6/7/8 m"
+      auraPct: Object.freeze([0.15, 0.20, 0.25]), // "+15/+20/+25 % tower damage"
+      auraCap: 0.30,                           // "(stacks to +30 %)"
+      dawnCoins: Object.freeze([8, 12, 16]),   // "+8/+12/+16 coins/dawn"
+      revealR: Object.freeze([8, 9, 10]),      // "reveals Phantoms r8/9/10"
+      lightR: Object.freeze([5, 6, 7]),        // "light r5/6/7"
+    }),
   }),
   ember_vent: Object.freeze({
     slot: 7, name: 'Ember Vent', road: true,
     costs: Object.freeze([70, 120, 200]),
     hp: Object.freeze([80, 120, 180]),
+    combat: Object.freeze({
+      dmg: Object.freeze([8, 12, 18]),         // §4.3 Dmg column = burn dps
+      rate: null,                              // a field, not a projectile
+      range: 0.75,                             // <amber> "1 cell" = its own 1 m tile
+      burnS: 3,                                // "burn 3 s, refreshes in cell"
+      scorchS: Object.freeze([null, null, 1.5]), // L3 "exiters keep burning 1.5 s"
+      noFlyers: true,                          // "useless vs flyers"
+    }),
   }),
 });
+
+// --------------------------------------------------------------------------
+// §4.6 boss ↔ tower mechanics (P6). Bosses march per types.js; everything a
+// boss does TO structures/towers lives in src/towers/combat.js, driven from
+// the same combat core. Numbers verbatim from §4.6; amber = not published.
+// --------------------------------------------------------------------------
+
+export const BOSS_MECHANICS = Object.freeze({
+  warden: Object.freeze({
+    smashDmg: 200, smashR: 2, smashPeriodS: 3,   // "smash 200 dmg to towers/Barricades within 2 m every 3 s"
+    spawnPeriodS: 10, spawnCount: 2, spawnType: 'boulder', // "spawns 2 Boulders every 10 s"
+  }),
+  brood_mother: Object.freeze({
+    bombDmg: 60, bombR: 12, bombPeriodS: 6,      // <amber> dive-bomb range/cadence (only the 60 dmg is published)
+    mothPeriodS: 12, mothCount: 3, mothType: 'moth', // "releases 3 Moths / 12 s"
+  }),
+  tunnel_king: Object.freeze({
+    slamDmg: 100, slamR: 5, slamPeriodS: 6,      // "slam 100 tower dmg r5 / 6 s"
+    burrowPeriodS: 12, burrowS: 3,               // <amber> cadence ("burrows" — no period published)
+    resurfaceR: 6,                               // <amber> "resurfaces inside your last tower cluster"
+  }),
+  frost_revenant: Object.freeze({
+    slowImmune: true,                            // "immune to slows"
+    rateMul: 0.7, rateR: 8,                      // "chill aura −30 % tower fire rate r8"
+  }),
+  geranium: Object.freeze({
+    petalTowerMul: 0.15,                         // "petals = weak points: towers 15 %"
+    petalFpsMul: 1.0,                            // "FPS 100 %" (P7 weapon side; the fraction lives here)
+    rootGrabS: 6.0, rootGrabCdS: 8.0,            // "root-grab disables 1 tower 6 s / 8 s"
+    summonPeriodS: 12, summonCount: 3, summonType: 'creepling', // "summons 3 Creplings / 12 s"
+    sporeDps: 5, sporeR: 3, sporePeriodS: 5, sporeS: 5,         // "spore cloud 5 dps r3 / 5 s"
+    bloomHpFrac: 0.5, bloomSpeedMul: 1.5,        // "blooms at ≤ 50 % HP (speed +50 %)"
+  }),
+  /** <amber> summons only happen while a tower stands within this radius —
+   *  trash summoned into an empty field serves no purpose and would desync
+   *  the wave director's field counts for no play value. G8 asserts it. */
+  summonTowerRadiusM: 12,
+});
+
+/** §4.5 slow law (types.js applySlow) — P6 tower chill feeds it. */
+export const SLOW_CAP = 0.70;                    // strongest slow wins, cap −70 %
+export const CHILL_S = 2.0;                      // <amber> frost chill duration (refreshes on hit)
 
 export const HAMMER_MAX_LEVEL = 3; // §1.5: hammer upgrades L1→L2→L3
 export const BUILD_SNAP_M = 1; // §1.5: ghost snaps to the 1 m grid

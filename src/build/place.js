@@ -14,9 +14,11 @@
 // module — the economy is the only limit. G6 proves it behaviourally (hundreds
 // of funded placements all succeed) and by source scan.
 //
-// Destruction/rebuild (50 % of base cost, D14) lands with P8/G8; the
-// TOWER_REBUILD_FRACTION constant already lives in constants.js. This module
-// only spends coins.
+// Destruction/rebuild (D14, P6/G8): a destroyed tower leaves `placed` for the
+// `ruins` map — a rebuild voucher on the tile. Rebuilding the SAME type costs
+// TOWER_REBUILD_FRACTION (50 %) of the base cost (§4.3); a different type on
+// the ruin tile pays full price and consumes the voucher. The ledger stays
+// conserved: every deduction still lands on `spent`.
 
 import {
   TOWERS,
@@ -94,8 +96,9 @@ export function createBuilder(opts = {}) {
   if (!island) throw new Error('createBuilder: island required');
   const ghost = createGhostState();
   let coins = startCoins;
-  let spent = 0; // ledger: total coins deducted (place + upgrade) — G6 audits
+  let spent = 0; // ledger: total coins deducted (place + upgrade + rebuild) — G6 audits
   const placed = new Map(); // tileKey → { towerId, level, x, z, y, silhouette }
+  const ruins = new Map(); // tileKey → { towerId, x, z, y, level } — rebuild vouchers (D14)
 
   /** Legality of a tower at a tile against the live registry (green/red). */
   function validityAt(towerId, x, z) {
@@ -115,10 +118,17 @@ export function createBuilder(opts = {}) {
     if (!chk.valid) {
       return { ok: false, reason: chk.reason, tileClass: chk.tileClass };
     }
-    const cost = tower.costs[0]; // §4.3 L1 cost
+    const key = tileKey(x, z);
+    const ruin = ruins.get(key);
+    // §4.3/D14: rebuilding the SAME type on its ruin = 50 % of the base cost;
+    // a different type pays full price and still consumes the voucher.
+    let cost = tower.costs[0];
+    const rebuilt = Boolean(ruin) && ruin.towerId === towerId;
+    if (rebuilt) cost = Math.round(cost * TOWER_REBUILD_FRACTION);
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
     coins -= cost;
     spent += cost;
+    if (ruin) ruins.delete(key); // consumed by the rebuild
     const y = island.surfaceY(x, z);
     const rec = {
       towerId,
@@ -128,7 +138,7 @@ export function createBuilder(opts = {}) {
       y,
       silhouette: silhouetteFor(towerId, 1),
     };
-    placed.set(tileKey(x, z), rec);
+    placed.set(key, rec);
     return {
       ok: true,
       towerId,
@@ -137,10 +147,47 @@ export function createBuilder(opts = {}) {
       y,
       level: 1,
       cost,
+      rebuilt,
       coins,
       spent,
       silhouette: rec.silhouette,
     };
+  }
+
+  /**
+   * Structure destruction (D14, P6): the registry entry moves to the ruins
+   * map — the tile becomes a rebuild voucher, not an empty plot. Called by
+   * the structure world when a structure's HP hits 0.
+   */
+  function removeTower(x, z) {
+    const key = tileKey(x, z);
+    const rec = placed.get(key);
+    if (!rec) return { ok: false, reason: 'no_tower' };
+    placed.delete(key);
+    ruins.set(key, {
+      towerId: rec.towerId,
+      x: rec.x,
+      z: rec.z,
+      y: rec.y,
+      level: rec.level,
+    });
+    return { ok: true, towerId: rec.towerId, x: rec.x, z: rec.z };
+  }
+
+  /** Effective placement cost at a tile (rebuild discount when a ruin matches). */
+  function placeCost(towerId, x, z) {
+    const tower = TOWERS[towerId];
+    if (!tower) return null;
+    const ruin = ruins.get(tileKey(x, z));
+    if (ruin && ruin.towerId === towerId) {
+      return Math.round(tower.costs[0] * TOWER_REBUILD_FRACTION);
+    }
+    return tower.costs[0];
+  }
+
+  /** The ruin (rebuild voucher) on a tile, or null. */
+  function ruinAt(x, z) {
+    return ruins.get(tileKey(x, z)) ?? null;
   }
 
   /**
@@ -196,6 +243,9 @@ export function createBuilder(opts = {}) {
     toggleHammer: () => ghost.toggleHammer(),
     place,
     upgrade,
+    removeTower,
+    placeCost,
+    ruinAt,
     cancel,
     towerAt,
     validityAt,
@@ -212,5 +262,7 @@ export function createBuilder(opts = {}) {
     },
     /** Live registry for the renderer (records mutate on upgrade). */
     placedRegistry: () => placed,
+    /** Ruin vouchers for the renderer/HUD (D14 rebuild tiles). */
+    ruinsRegistry: () => ruins,
   };
 }

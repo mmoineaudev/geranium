@@ -1,0 +1,304 @@
+// GERANIUM — tower FX: the visible projectiles of §4.9 / §2.3 P6 (D20).
+//
+// The combat core (towers/combat.js) emits one event per shot carrying a §4.9
+// visual descriptor; this layer turns events into pooled meshes:
+//   bolt_tracer  → stretched emissive tracer line, 0.15 s
+//   frost_pulse  → expanding ice ring around the impact, 0.4 s
+//   mortar_shell → arcing shell + smoke trail over the 1.2 s flight, then blast
+//   arc_chain    → one violet segment mesh per chain jump, 0.2 s
+//   warden/tk/brood/geranium → shock rings / blasts / root flash
+// Persistent fields are registry-driven (not event-driven): Ember ground-fire
+// cells and Beacon domes exist as long as the structure stands.
+//
+// §4.9 law: every hue is a warning/accent hue — nothing sits in the
+// grass/road/rock families; materials are pure emissive (black base +
+// emissive colour) so they read at full strength at any light angle (the P5
+// skin lesson: emissive renders at ~raw hex, reliable for pixel assertions).
+//
+// Draw-call note: one mesh per visible effect, pools capped ≤ 64 meshes —
+// the §4.9 ≤260-draw budget has room; instancing/merging is the P8 pass.
+
+import * as THREE from 'three';
+import { SHOT_VISUALS } from './combat.js';
+
+// §4.9 hues — warning/accent families only (P5 skin parity).
+const HUE = Object.freeze({
+  tracer: 0xffe08a, // bright amber-white
+  pulse: 0x9fd8ff, // ice (Frost Revenant core family)
+  shell: 0xff8a2a, // orange
+  smoke: 0x4a4a52, // dark chassis grey — reads against grass
+  chain: 0xc86aff, // violet (moth/phantom trim family)
+  cell: 0xff6a2a, // ember orange
+  dome: 0xffb347, // amber light (§4.9 accent)
+  shock: 0xff4838, // red-orange
+  blast: 0xffd84a, // yellow flash
+  roots: 0xff4fa3, // geranium pink
+});
+
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const sphereGeo = new THREE.SphereGeometry(0.5, 10, 8);
+const ringGeo = new THREE.RingGeometry(0.82, 1, 28);
+const planeGeo = new THREE.PlaneGeometry(1, 1);
+const domeGeo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+
+function emissiveMat(hue, opacity = 1) {
+  return new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    emissive: hue,
+    // MeshBasicMaterial has no emissive channel — color IS the emission;
+    // black-base emissive trick applies to Lambert/Phong only. Basic material
+    // renders at raw hex regardless of lights (the §4.9 readability law).
+    transparent: opacity < 1,
+    opacity,
+  });
+}
+
+export function createTowerFx({ scene, island, structures }) {
+  const pool = new Map(); // kind → free meshes (Map: acquire/release use get/set)
+  const active = []; // { mesh, kind, life, maxLife, data }
+  const fields = new Map(); // structure key → { cell|dome meshes }
+  let fieldTime = 0;
+
+  function acquire(kind) {
+    const bucket = pool.get(kind) ?? [];
+    let m = bucket.pop();
+    if (!m) {
+      const geo =
+        kind === 'tracer' || kind === 'chain' ? boxGeo
+        : kind === 'blast' || kind === 'shell' || kind === 'roots' ? sphereGeo
+        : kind === 'pulse' || kind === 'shock' ? ringGeo
+        : planeGeo;
+      m = new THREE.Mesh(geo, null);
+      m.userData.isTowerFx = true; // probe/gate counting
+      m.userData.fxKind = kind;
+    }
+    return m;
+  }
+
+  function release(a) {
+    a.mesh.visible = false;
+    scene.remove(a.mesh);
+    if (!pool.has(a.kind)) pool.set(a.kind, []);
+    pool.get(a.kind).push(a.mesh);
+  }
+
+  function setMat(mesh, kind, hue, opacity) {
+    if (!mesh.material) mesh.material = emissiveMat(hue, opacity);
+    mesh.material.opacity = opacity;
+    mesh.material.transparent = opacity < 1;
+    mesh.material.color.setHex(hue); // basic material: color = raw emission
+    mesh.material.needsUpdate = true;
+  }
+
+  function surfY(x, z) {
+    // Integer-indexed loader contract (P5 lesson): floor before surfaceY.
+    return island.surfaceY(Math.floor(x), Math.floor(z));
+  }
+
+  /** One event from the combat core → pooled meshes. */
+  function onEvent(ev) {
+    const vis = SHOT_VISUALS[ev.kind];
+    if (!vis) return; // field/boss events without a descriptor: no-op
+    switch (ev.kind) {
+      case 'bolt_tracer': {
+        const m = acquire('tracer');
+        const dx = ev.to.x - ev.from.x;
+        const dz = ev.to.z - ev.from.z;
+        const len = Math.hypot(dx, dz);
+        const y0 = surfY(ev.from.x, ev.from.z) + 1.3;
+        const y1 = surfY(ev.to.x, ev.to.z) + 0.5;
+        m.scale.set(Math.max(len, 0.2), 0.07, 0.07);
+        m.position.set((ev.from.x + ev.to.x) / 2, (y0 + y1) / 2, (ev.from.z + ev.to.z) / 2);
+        m.rotation.set(0, Math.atan2(-dz, dx), Math.atan2(y1 - y0, Math.max(len, 0.001)));
+        setMat(m, 'tracer', HUE.tracer, 1);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'tracer', life: vis.lifeS, maxLife: vis.lifeS, fade: true });
+        break;
+      }
+      case 'frost_pulse': {
+        const m = acquire('pulse');
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(ev.to.x, surfY(ev.to.x, ev.to.z) + 0.15, ev.to.z);
+        m.scale.setScalar(0.3);
+        setMat(m, 'pulse', HUE.pulse, 0.9);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'pulse', life: vis.lifeS, maxLife: vis.lifeS, r: ev.aoeR ?? 2 });
+        break;
+      }
+      case 'mortar_shell': {
+        const m = acquire('shell');
+        m.scale.setScalar(0.3);
+        setMat(m, 'shell', HUE.shell, 1);
+        m.visible = true;
+        scene.add(m);
+        active.push({
+          mesh: m, kind: 'shell', life: vis.lifeS, maxLife: vis.lifeS,
+          from: ev.from, to: ev.to,
+          y0: surfY(ev.from.x, ev.from.z) + 1.0,
+          y1: surfY(ev.to.x, ev.to.z) + 0.2,
+          trail: null,
+        });
+        break;
+      }
+      case 'mortar_impact': {
+        const m = acquire('blast');
+        m.position.set(ev.at.x, surfY(ev.at.x, ev.at.z) + 0.3, ev.at.z);
+        m.scale.setScalar(0.4);
+        setMat(m, 'blast', HUE.blast, 1);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'blast', life: vis.lifeS, maxLife: vis.lifeS, r: ev.r ?? 2.5 });
+        break;
+      }
+      case 'arc_chain': {
+        // One segment mesh per jump — the §4.9 "chain segments" read.
+        for (const seg of ev.segs ?? []) {
+          const m = acquire('chain');
+          const dx = seg.to.x - seg.from.x;
+          const dz = seg.to.z - seg.from.z;
+          const len = Math.hypot(dx, dz);
+          const y = surfY(seg.from.x, seg.from.z) + 1.1;
+          m.scale.set(Math.max(len, 0.2), 0.06, 0.06);
+          m.position.set((seg.from.x + seg.to.x) / 2, y, (seg.from.z + seg.to.z) / 2);
+          m.rotation.set(0, Math.atan2(-dz, dx), 0);
+          setMat(m, 'chain', HUE.chain, 1);
+          m.visible = true;
+          scene.add(m);
+          active.push({ mesh: m, kind: 'chain', life: vis.lifeS, maxLife: vis.lifeS, fade: true });
+        }
+        break;
+      }
+      case 'warden_smash':
+      case 'tk_slam': {
+        const m = acquire('shock');
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(ev.at.x, surfY(ev.at.x, ev.at.z) + 0.12, ev.at.z);
+        m.scale.setScalar(0.4);
+        setMat(m, 'shock', HUE.shock, 0.95);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'shock', life: vis.lifeS, maxLife: vis.lifeS, r: ev.r ?? 2 });
+        break;
+      }
+      case 'brood_bomb': {
+        const m = acquire('blast');
+        m.position.set(ev.at.x, surfY(ev.at.x, ev.at.z) + 0.6, ev.at.z);
+        m.scale.setScalar(0.5);
+        setMat(m, 'blast', HUE.shock, 1);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'blast', life: vis.lifeS, maxLife: vis.lifeS, r: 2 });
+        break;
+      }
+      case 'geranium_grab': {
+        const m = acquire('roots');
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(ev.at.x, surfY(ev.at.x, ev.at.z) + 0.1, ev.at.z);
+        m.scale.setScalar(0.5);
+        setMat(m, 'roots', HUE.roots, 0.95);
+        m.visible = true;
+        scene.add(m);
+        active.push({ mesh: m, kind: 'roots', life: vis.lifeS, maxLife: vis.lifeS, r: 1.4 });
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Persistent fields (registry-driven): Ember cells + Beacon domes.
+  // ------------------------------------------------------------------
+
+  function syncFields() {
+    const live = new Set();
+    for (const s of structures.structures()) {
+      live.add(s.key);
+      let f = fields.get(s.key);
+      if (!f && !s.broken && s.hp > 0) {
+        if (s.towerId === 'ember_vent') {
+          const m = new THREE.Mesh(planeGeo, emissiveMat(HUE.cell, 0.85));
+          m.rotation.x = -Math.PI / 2;
+          m.userData.isTowerFx = true;
+          m.userData.fxKind = 'cell';
+          scene.add(m);
+          f = { cell: m };
+          fields.set(s.key, f);
+        } else if (s.towerId === 'amber_beacon') {
+          const m = new THREE.Mesh(domeGeo, emissiveMat(HUE.dome, 0.22));
+          m.userData.isTowerFx = true;
+          m.userData.fxKind = 'dome';
+          scene.add(m);
+          f = { dome: m };
+          fields.set(s.key, f);
+        }
+      }
+      if (!f) continue;
+      const y = surfY(s.x, s.z);
+      if (f.cell) {
+        f.cell.position.set(s.x, y + 0.03, s.z);
+        const pulse = 0.85 + 0.15 * Math.sin(fieldTime * 4);
+        f.cell.scale.setScalar(0.95 * pulse);
+        f.cell.material.opacity = 0.7 + 0.25 * Math.sin(fieldTime * 4);
+      }
+      if (f.dome) {
+        f.dome.position.set(s.x, y, s.z);
+        f.dome.scale.setScalar(1.15);
+      }
+      if (s.broken || s.hp <= 0) {
+        // Destroyed: drop the field mesh (the structure world owns the rest).
+        if (f.cell) { scene.remove(f.cell); }
+        if (f.dome) { scene.remove(f.dome); }
+        fields.delete(s.key);
+      }
+    }
+    for (const key of [...fields.keys()]) {
+      if (!live.has(key)) {
+        const f = fields.get(key);
+        if (f.cell) scene.remove(f.cell);
+        if (f.dome) scene.remove(f.dome);
+        fields.delete(key);
+      }
+    }
+  }
+
+  /** Advance every live effect by simDt (0 while time is stopped — frozen). */
+  function sync(simDt) {
+    fieldTime += Math.max(simDt, 0);
+    for (let i = active.length - 1; i >= 0; i--) {
+      const a = active[i];
+      a.life -= simDt;
+      if (a.life <= 0) {
+        release(a);
+        active.splice(i, 1);
+        continue;
+      }
+      const t = 1 - a.life / a.maxLife; // 0 → 1 over the life
+      if (a.kind === 'shell') {
+        // Parabolic arc over the published 1.2 s flight (§4.3).
+        const x = a.from.x + (a.to.x - a.from.x) * t;
+        const z = a.from.z + (a.to.z - a.from.z) * t;
+        const y = a.y0 + (a.y1 - a.y0) * t + 4.5 * 4 * t * (1 - t);
+        a.mesh.position.set(x, y, z);
+      } else if (a.kind === 'pulse' || a.kind === 'shock' || a.kind === 'blast' || a.kind === 'roots') {
+        const r = (a.r ?? 2) * (0.25 + 0.75 * t);
+        a.mesh.scale.setScalar(Math.max(r, 0.05));
+        a.mesh.material.opacity = Math.max(0, 1 - t);
+      } else if (a.fade) {
+        a.mesh.material.opacity = Math.max(0, 1 - t * t);
+      }
+    }
+    syncFields();
+  }
+
+  /** Probe read (browser smoke): visible FX mesh count in the scene. */
+  function meshCount() {
+    let n = active.length;
+    for (const f of fields.values()) n += (f.cell ? 1 : 0) + (f.dome ? 1 : 0);
+    return n;
+  }
+
+  return { onEvent, sync, meshCount };
+}

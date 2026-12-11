@@ -27,6 +27,7 @@ import {
   START_COINS,
   TOWERS,
   TOWER_ORDER,
+  TOWER_MODEL_FAMILY,
 } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
@@ -43,7 +44,12 @@ import { snapTile, tileCenter } from './build/ghost.js';
 import { createCorridor } from './enemies/corridor.js';
 import { createWaveDirector } from './enemies/waves.js';
 import { createCottage } from './enemies/cottage.js';
-import { createEnemySkin, createStructureWorld } from './enemies/skin.js';
+import { createEnemySkin } from './enemies/skin.js';
+import { createStructureWorld } from './towers/structures.js';
+import { createTowerCombat } from './towers/combat.js';
+import { createTowerFx } from './towers/fx.js';
+import { createModelLoader } from './assets/glb-mesh.js';
+import { integrateRow } from './assets/loader.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
@@ -80,6 +86,13 @@ let director = null;
 let cottage = null;
 let enemySkin = null;
 let structWorld = null;
+let towerCombat = null; // P6: the §4.3 combat core (G8-gated, three-free)
+let towerFx = null; // P6: the §4.9 visible-projectile layer
+// P6 asset loading (§4.10/D16/D19): the manifest-driven model loader. Created
+// in bootIsland from MANIFEST.json; every row it integrates passed the owner
+// approval gate (integrateRow throws on owner_review=false — G12).
+let modelLoader = null;
+let assetManifest = null;
 
 // View manager (§2.3 P3): boots on the TD command view, island-centred at
 // max zoom. The pan target never leaves the island; altitude follows the
@@ -217,12 +230,19 @@ function flashTip(text) {
   }, 1400);
 }
 
+// Written only when the text changes (the loop calls it every frame, same
+// pattern as the wave HUD) — so coins/tower-count stay fresh from ANY source
+// (UI place/upgrade, bounties, dawn income, or an API-driven change), not just
+// the click handler. §1.5/D13: a tower count, never a count/cap.
+let lastBuildHud = '';
 function updateBuildHud() {
   if (!builder) return;
+  const n = builder.towerCount;
+  const sig = `${builder.coins}|${n}`;
+  if (sig === lastBuildHud) return;
+  lastBuildHud = sig;
   buildHud.hidden = false;
   buildCoinsEl.textContent = `${builder.coins} coins`;
-  // §1.5/D13: a tower count, never a count/cap.
-  const n = builder.towerCount;
   buildCountEl.textContent = `${n} tower${n === 1 ? '' : 's'}`;
 }
 
@@ -255,7 +275,15 @@ function updateWaveHud() {
   seedsEl.textContent = seedText;
 }
 
-/** One mesh per placed tower; scale = the level's silhouette (§1.5). */
+/**
+ * One mesh per placed tower. §4.10/D16: the mesh is the B0 GLB model for the
+ * tower's family+level (loaded through the manifest, cloned so geometry and
+ * materials are shared); a missing/unloaded model falls back to the level's
+ * silhouette box and logs loudly (a refusal is a bug, never a silent swap).
+ * Models are authored foot-at-origin, metre-scaled, so placement is a pure
+ * translation to the tile top — no scaling. The barrelled towers (bolt turret,
+ * whose §4.3 traverse is tracked) rotate to their aim yaw.
+ */
 function syncTowerMeshes() {
   const reg = builder.placedRegistry();
   for (const [k, m] of towerMeshes) {
@@ -266,16 +294,55 @@ function syncTowerMeshes() {
   }
   for (const [k, rec] of reg) {
     let m = towerMeshes.get(k);
-    if (!m) {
-      m = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: TOWER_COLORS[rec.towerId] ?? 0xcccccc }));
-      m.userData.isTower = true; // probe/gate counting (the ghost mesh shares unitBox)
+    const fam = TOWER_MODEL_FAMILY[rec.towerId];
+    const modelId = fam ? `tower_${fam}_l${rec.level}` : null;
+    const template = modelId && modelLoader ? modelLoader.template(modelId) : null;
+    // (Re)build when the mesh is missing or the model changed (an upgrade
+    // swaps l1→l2→l3 geometry).
+    if (!m || m.userData.modelId !== modelId) {
+      if (m) scene.remove(m);
+      if (template) {
+        m = template.clone(true); // shares geometry + material references
+        m.userData.modelId = modelId;
+      } else {
+        console.error(`[P6] no loaded model for ${modelId ?? rec.towerId} — silhouette fallback`);
+        m = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: TOWER_COLORS[rec.towerId] ?? 0xcccccc }));
+        m.userData.modelId = null;
+        m.userData.silhouette = silhouetteFor(rec.towerId, rec.level);
+      }
+      m.userData.isTower = true; // probe/gate counting (the ghost shares unitBox)
       towerMeshes.set(k, m);
       scene.add(m);
     }
-    const sil = silhouetteFor(rec.towerId, rec.level);
-    m.scale.set(sil.w, sil.h, sil.d); // silhouette swap on every level
     const c = tileCenter(rec.x, rec.z);
-    m.position.set(c.x, rec.y + sil.h / 2, c.z);
+    if (template) {
+      m.scale.set(1, 1, 1);
+      m.position.set(c.x, rec.y, c.z);
+      // §4.3 traverse made visible: rotate the barrel to the tracked aim.
+      const aim = towerCombat ? towerCombat.aimOf(k) : null;
+      m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
+    } else {
+      const sil = m.userData.silhouette;
+      m.scale.set(sil.w, sil.h, sil.d);
+      m.position.set(c.x, rec.y + sil.h / 2, c.z);
+      m.rotation.y = 0;
+    }
+    m.visible = true; // D14: a rebuilt tower's mesh must come back
+  }
+}
+
+/**
+ * Per-frame companion to syncTowerMeshes: the barrelled towers rotate to the
+ * combat core's tracked aim (§4.3 "traverse 90°/s" made visible). Meshes are
+ * synced on place/upgrade only — the yaw is a cheap per-frame read. Towers
+ * without a tracked aim (and silhouette fallbacks) keep their authored
+ * orientation.
+ */
+function syncTowerAims() {
+  for (const [k, m] of towerMeshes) {
+    if (!m.userData.modelId) continue;
+    const aim = towerCombat.aimOf(k);
+    m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
   }
 }
 
@@ -302,7 +369,9 @@ function updateBuildAim() {
     raycaster.setFromCamera(mouseNdc, camera);
     raycaster.far = Infinity;
   }
-  const hits = raycaster.intersectObjects(targets, false);
+  // Recursive: tower meshes are GLB Groups (§4.10) whose geometry lives on
+  // child meshes; terrain chunks are flat (recursion is a no-op for them).
+  const hits = raycaster.intersectObjects(targets, true);
   if (hits.length === 0) {
     aimTile = null;
     aimValid = null;
@@ -378,32 +447,46 @@ function addLandmarkMeshes() {
   const gate = island.meta.gate;
   const cot = island.meta.cottage;
   const gc = tileCenter(gate.x, gate.z);
-  const gateMesh = new THREE.Mesh(
-    unitBox,
-    new THREE.MeshLambertMaterial({ color: 0x8a6a4a }),
-  );
-  gateMesh.scale.set(3, 4, 1);
-  gateMesh.position.set(gc.x, island.surfaceY(gate.x, gate.z) + 2, gc.z);
-  gateMesh.userData.isLandmark = true;
-  scene.add(gateMesh);
+  const gy = island.surfaceY(gate.x, gate.z);
+  // §4.10/D16: the B0 gate_arch + cottage models (foot-at-origin, metre-
+  // scaled). A missing model falls back to the old placeholder box and logs
+  // loudly — landmarks are structural, never silently absent.
+  const gateTemplate = modelLoader ? modelLoader.template('gate_arch') : null;
+  if (gateTemplate) {
+    const gateMesh = gateTemplate.clone(true);
+    gateMesh.position.set(gc.x, gy, gc.z);
+    gateMesh.userData.isLandmark = true;
+    scene.add(gateMesh);
+  } else {
+    console.error('[P6] no loaded model for gate_arch — placeholder box');
+    const gateMesh = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: 0x8a6a4a }));
+    gateMesh.scale.set(3, 4, 1);
+    gateMesh.position.set(gc.x, gy + 2, gc.z);
+    gateMesh.userData.isLandmark = true;
+    scene.add(gateMesh);
+  }
 
   const cc = tileCenter(cot.x, cot.z);
-  const cotBase = new THREE.Mesh(
-    unitBox,
-    new THREE.MeshLambertMaterial({ color: 0xe8d8b8 }),
-  );
-  cotBase.scale.set(4, 2.5, 4);
-  cotBase.position.set(cc.x, island.surfaceY(cot.x, cot.z) + 1.25, cc.z);
-  cotBase.userData.isLandmark = true;
-  scene.add(cotBase);
-  const cotRoof = new THREE.Mesh(
-    unitBox,
-    new THREE.MeshLambertMaterial({ color: 0xff4fa3 }), // geranium pink (§4.9)
-  );
-  cotRoof.scale.set(4.6, 1.2, 4.6);
-  cotRoof.position.set(cc.x, island.surfaceY(cot.x, cot.z) + 3.1, cc.z);
-  cotRoof.userData.isLandmark = true;
-  scene.add(cotRoof);
+  const cy = island.surfaceY(cot.x, cot.z);
+  const cotTemplate = modelLoader ? modelLoader.template('cottage') : null;
+  if (cotTemplate) {
+    const cotMesh = cotTemplate.clone(true);
+    cotMesh.position.set(cc.x, cy, cc.z);
+    cotMesh.userData.isLandmark = true;
+    scene.add(cotMesh);
+  } else {
+    console.error('[P6] no loaded model for cottage — placeholder boxes');
+    const cotBase = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: 0xe8d8b8 }));
+    cotBase.scale.set(4, 2.5, 4);
+    cotBase.position.set(cc.x, cy + 1.25, cc.z);
+    cotBase.userData.isLandmark = true;
+    scene.add(cotBase);
+    const cotRoof = new THREE.Mesh(unitBox, new THREE.MeshLambertMaterial({ color: 0xff4fa3 })); // geranium pink (§4.9)
+    cotRoof.scale.set(4.6, 1.2, 4.6);
+    cotRoof.position.set(cc.x, cy + 3.1, cc.z);
+    cotRoof.userData.isLandmark = true;
+    scene.add(cotRoof);
+  }
 }
 
 async function bootIsland() {
@@ -413,6 +496,38 @@ async function bootIsland() {
     if (!res.ok) throw new Error(`island.json fetch failed: HTTP ${res.status}`);
     const json = await res.json();
     island = decodeIslandData(json);
+
+    // P6 asset loading (§4.10/D16/D19): MANIFEST.json is the ONLY asset
+    // contract — every model the game shows resolves through it, and the
+    // loader integrates a row only when owner_review=true (integrateRow
+    // throws otherwise; G12 proves the refusal). The id list below is
+    // DERIVED from the tower catalog, never a hardcoded file list.
+    const manRes = await fetch('assets/MANIFEST.json');
+    if (!manRes.ok) throw new Error(`MANIFEST.json fetch failed: HTTP ${manRes.status}`);
+    assetManifest = await manRes.json();
+    modelLoader = createModelLoader({
+      fetchBytes: async (rel) => {
+        const r = await fetch(rel);
+        if (!r.ok) throw new Error(`${rel} fetch failed: HTTP ${r.status}`);
+        return new Uint8Array(await r.arrayBuffer());
+      },
+      approve: (id) => integrateRow(assetManifest, id),
+    });
+    const wanted = [];
+    for (const id of TOWER_ORDER) {
+      const fam = TOWER_MODEL_FAMILY[id];
+      for (let lvl = 1; lvl <= 3; lvl++) wanted.push(`tower_${fam}_l${lvl}`);
+    }
+    wanted.push('cottage', 'gate_arch'); // the two landmarks (§4.10 caps)
+    const loaded = await Promise.allSettled(wanted.map((id) => modelLoader.load(id)));
+    for (let i = 0; i < loaded.length; i++) {
+      if (loaded[i].status === 'rejected') {
+        // Loud, never silent: a refused/missing B0 row is a bug — the
+        // silhouette fallback keeps the game playable meanwhile.
+        console.error(`[P6] model ${wanted[i]} failed to load:`, loaded[i].reason);
+      }
+    }
+    console.log(`GERANIUM: ${modelLoader.loadedIds().length}/${wanted.length} B0 models loaded via the manifest`);
 
     const t0 = performance.now();
     chunkMeshes = meshAllChunks(island);
@@ -457,7 +572,7 @@ async function bootIsland() {
       builder,
       onStructureGone: (key) => {
         const m = towerMeshes.get(key);
-        if (m) m.visible = false; // destroyed: hidden; registry stays (P6)
+        if (m) m.visible = false; // destroyed: hidden; the builder keeps a ruin voucher (D14)
       },
     });
     director = createWaveDirector({
@@ -473,7 +588,16 @@ async function bootIsland() {
       },
       onWaveEnd: () => updateWaveHud(),
     });
-    enemySkin = createEnemySkin({ scene, island });
+    enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights() });
+    // P6 tower combat (§2.3): the three-free core emits one event per shot
+    // (§4.3 stats, D14 destruction via the structure world); the FX layer
+    // turns events into the §4.9 visible meshes (D20). Combat runs BEFORE
+    // the director so kills resolve on the same tick.
+    towerFx = createTowerFx({ scene, island, structures: structWorld });
+    towerCombat = createTowerCombat({
+      structures: structWorld,
+      onEvent: (ev) => towerFx.onEvent(ev),
+    });
     addLandmarkMeshes();
     updateWaveHud();
     readyFlag = true;
@@ -625,7 +749,7 @@ window.GERANIUM = {
   renderer,
   scene,
   camera,
-  phase: 'P5',
+  phase: 'P6',
   get ready() {
     return readyFlag;
   },
@@ -697,6 +821,16 @@ window.GERANIUM = {
   get director() {
     return director;
   },
+  // P6 combat probes (read-only; browser gates assert these).
+  get structWorld() {
+    return structWorld;
+  },
+  get towerCombat() {
+    return towerCombat;
+  },
+  get towerFx() {
+    return towerFx;
+  },
   get corridor() {
     return corridor;
   },
@@ -736,6 +870,22 @@ window.GERANIUM = {
   },
   get structures() {
     return structWorld ? structWorld.structures() : [];
+  },
+  // P6 asset loading (§4.10/D16/D19): manifest stats + which B0 models the
+  // loader integrated (browser smoke asserts the tower models are real GLBs,
+  // not silhouette fallbacks).
+  get assetManifest() {
+    return assetManifest
+      ? { schema: assetManifest.schema, rows: assetManifest.entities.length }
+      : null;
+  },
+  get loadedModels() {
+    return modelLoader ? modelLoader.loadedIds() : [];
+  },
+  get towerModelCount() {
+    let n = 0;
+    for (const m of towerMeshes.values()) if (m.userData.modelId) n++;
+    return n;
   },
 };
 
@@ -783,13 +933,22 @@ renderer.setAnimationLoop((nowMs) => {
   // green/red validity and the cost tooltip follow the active camera —
   // TD cursor or FPS crosshair — through time stop included (D11).
   updateBuildAim();
+  updateBuildHud(); // coins/tower-count fresh from any source (signature-guarded)
 
-  // The P5 wave sim (§2.3): structures sync from the builder registry, the
-  // director integrates the field on the sim clock (frozen = 0 dt), then the
-  // skin mirrors entity state into placeholder meshes.
+  // The P5/P6 wave sim (§2.3): structures sync from the builder registry,
+  // the tower combat core fires (D20 events → FX meshes), the director
+  // integrates the field on the sim clock (frozen = 0 dt), then the skin
+  // mirrors entity state into placeholder meshes.
   if (director) {
     structWorld.sync();
+    towerCombat.update(simDt, director.enemies);
+    // Registry-driven mesh diff-sync: place/upgrade/destroy/rebuild from ANY
+    // path (UI click, API, ruin rebuild) land on screen through one source of
+    // truth. Cheap — geometry only rebuilds when the modelId changes.
+    syncTowerMeshes();
+    syncTowerAims(); // §4.3 traverse made visible (per-frame yaw read)
     director.update(simDt);
+    towerFx.sync(simDt);
     enemySkin.sync(director, viewManager.mode);
     updateWaveHud();
   }

@@ -31,6 +31,8 @@ import {
   BOSSES,
   hpMultiplier,
   bossWaveHp,
+  SLOW_CAP,
+  BOSS_MECHANICS,
 } from '../constants.js';
 
 // ---------------------------------------------------------------------------
@@ -102,8 +104,13 @@ export function createEnemy(typeId, wave, opts = {}) {
     baseBounty: base.bounty, // paid × Mb(n) at the kill (director)
     baseSiege: base.siege, // leak = siege × Dg(n), cap 40/enemy (director)
     speed: base.speed, // m/s on the road (§4.5)
-    slowPct: 0, // applied slows (Frost lands with P6)
-    speedMul: 1, // Mole resurface burst
+    slowPct: 0, // applied slows (Frost chill lands with P6 combat)
+    slowT: 0, // slow remaining seconds (0 = until cleared)
+    freezeT: 0, // Frost L3 freeze: >0 = frozen solid, no move/chew/attack
+    burnT: 0, // Ember burn remaining seconds (towers/combat.js ticks it)
+    burnDps: 0,
+    frostHits: 0, // Frost L3 "5th hit freezes" — per-target counter
+    speedMul: 1, // Mole resurface burst / Geranium bloom (§4.6)
     dist: opts.dist ?? 0, // arc length along the corridor
     lateral: opts.lateral ?? 0, // cosmetic spread inside the 3-tile road
     x: 0,
@@ -152,7 +159,12 @@ export function createBoss(bossId, wave, opts = {}) {
     baseSiege: base.siege,
     speed: base.speed,
     slowPct: 0,
-    speedMul: 1,
+    slowT: 0,
+    freezeT: 0,
+    burnT: 0,
+    burnDps: 0,
+    frostHits: 0,
+    speedMul: 1, // Geranium bloom sets 1.5 (§4.6); P5: Mole burst
     dist: opts.dist ?? 0,
     lateral: 0,
     x: 0,
@@ -186,15 +198,25 @@ export function effectiveSpeed(e) {
 }
 
 /**
- * Apply a slow effect (negative pct, e.g. Frost −0.40). §4.5 Boulder:
+ * Apply a slow effect (negative pct, e.g. Frost −0.40). §4.5 slow law:
+ * the most recently applied slow wins — slows REPLACE, they do not stack —
+ * capped at −70 % (SLOW_CAP, the "stack cap" of §4.3 Frost); Boulder is
  * "slow-immune beyond −30 %" — deeper slows clamp to the −30 % floor.
+ * Frost Revenant is immune (§4.6). durS > 0 arms a decay timer (Frost
+ * chill, CHILL_S); stepEnemy clears the slow when it expires. durS 0 =
+ * persistent (no timer).
  */
-export function applySlow(e, pct) {
+export function applySlow(e, pct, durS = 0) {
+  if (e.bossId === 'frost_revenant') return; // §4.6: immune to slows
+  let p = pct;
   if (e.type === 'boulder') {
-    e.slowPct = Math.max(pct, BEHAVIORS.boulder.slowImmuneFloor);
-  } else {
-    e.slowPct = pct;
+    p = Math.max(p, BEHAVIORS.boulder.slowImmuneFloor);
   }
+  p = Math.max(p, -SLOW_CAP); // cap −70 % ("stack cap", §4.3 Frost)
+  // Replace semantics (P5 law, G7-asserted): the latest slow wins; slows do
+  // not accumulate — the −70 % stack cap is enforced by the clamp above.
+  e.slowPct = p;
+  if (durS > 0) e.slowT = Math.max(e.slowT, durS);
 }
 
 // ---------------------------------------------------------------------------
@@ -207,9 +229,15 @@ export function applySlow(e, pct) {
  * origin lies within ±60° of the travel direction (cos ≥ 0.5) takes 30 %.
  * `fromPos` = { x, z } world origin of the attack (tower muzzle, FPS shot).
  */
-export function damageEnemy(e, dmg, fromPos = null) {
+export function damageEnemy(e, dmg, fromPos = null, sourceKind = null) {
   if (e.dead) return 0;
   let applied = dmg;
+  // Geranium petals are weak points (§4.6): towers deal 15 %, FPS fire 100 %.
+  // sourceKind 'tower' | 'fps' — P7 weapons pass 'fps'; towers pass 'tower'.
+  if (e.bossId === 'geranium') {
+    if (sourceKind === 'tower') applied *= BOSS_MECHANICS.geranium.petalTowerMul;
+    else if (sourceKind === 'fps') applied *= BOSS_MECHANICS.geranium.petalFpsMul;
+  }
   if (e.type === 'carapace' && fromPos) {
     const dx = fromPos.x - e.x;
     const dz = fromPos.z - e.z;
@@ -385,7 +413,7 @@ function stepWalker(e, dt, ctx) {
       e.state = 'walk';
       e.chewTarget = null;
     } else {
-      world.damageBarricade(b, chewDpsOf(e) * dt);
+      world.damageBarricade(b, chewDpsOf(e) * dt, e, dt); // chewer+dt ride for the L3 spiked crown (§4.3)
       if (b.hp <= 0) {
         world.destroyBarricade(b);
         e.state = 'walk';
@@ -524,6 +552,20 @@ function stepBoss(e, dt, ctx) {
  */
 export function stepEnemy(e, dt, ctx) {
   if (e.dead || !(dt > 0)) return;
+  // Frost L3 freeze (§4.3): frozen solid — no move, no chew, no attack.
+  // The burn keeps ticking (towers/combat.js); the slow timer decays here.
+  if (e.freezeT > 0) {
+    e.freezeT -= dt;
+    if (e.freezeT <= 0) e.freezeT = 0;
+    return;
+  }
+  if (e.slowT > 0) {
+    e.slowT -= dt;
+    if (e.slowT <= 0) {
+      e.slowT = 0;
+      e.slowPct = 0; // chill expired (§4.5 slow law)
+    }
+  }
   if (e.boss) return stepBoss(e, dt, ctx);
   if (e.type === 'moth') return stepMoth(e, dt, ctx);
   if (e.type === 'sapper') return stepSapper(e, dt, ctx);

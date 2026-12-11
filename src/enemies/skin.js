@@ -20,16 +20,13 @@
 //   at full strength at any light angle. Bosses get the law's emissive core:
 //   the same band, larger. Unique silhouettes + real materials land with P8.
 //
-//   - createStructureWorld: the builder registry dressed as the world the
-//     enemy core drives — Barricades projected onto the corridor arc (the
-//     chew/climb/block queries), towers as dive/detonate targets, HP tracked
-//     from the §4.3 catalog. P5 scope note: a structure whose HP hits 0 is
-//     marked destroyed and its mesh hidden, but it stays in the builder
-//     registry (tile occupied, ledger untouched) — removal/refund semantics
-//     land with P6 combat.
+//   - createStructureWorld: moved to src/towers/structures.js at P6 (the
+//     world adapter the enemy core AND the tower combat core drive, gated
+//     three-free by G8). Re-exported at the bottom of this file. Destruction
+//     semantics landed with P6 (D14): 0 HP → builder ruins map (rebuild
+//     voucher) + mesh hidden.
 
 import * as THREE from 'three';
-import { TOWERS } from '../constants.js';
 import { phantomVisible } from './types.js';
 
 // §4.9 warning-hue trims — one distinct hue per type, red/orange/violet
@@ -68,7 +65,7 @@ const skinBox = new THREE.BoxGeometry(1, 1, 1);
  * creates/updates/removes one chassis + trim pair per live entity; call it
  * once per frame after director.update().
  */
-export function createEnemySkin({ scene, island }) {
+export function createEnemySkin({ scene, island, lightsProvider = null }) {
   const pool = new Map(); // entity uid → { chassis, trim }
   const matCache = new Map(); // material key → material
 
@@ -119,10 +116,15 @@ export function createEnemySkin({ scene, island }) {
         pool.set(e.uid, pair);
       }
       // Phantom visibility (§4.5): TD always; the FPS-night rule is a pure
-      // function — P7 lands night + lights, so isNight stays false here.
+      // function of lights — P6 feeds it the Beacon lights (structures.js
+      // lights()); isNight stays false until the P7 night pass.
       const visible =
         e.type === 'phantom'
-          ? phantomVisible(e, { viewMode, isNight: false, lights: [] })
+          ? phantomVisible(e, {
+              viewMode,
+              isNight: false,
+              lights: lightsProvider ? lightsProvider() : [],
+            })
           : true;
       pair.chassis.visible = visible;
       pair.trim.visible = visible;
@@ -168,112 +170,12 @@ export function createEnemySkin({ scene, island }) {
   };
 }
 
-// Walls (slot 5) are a separate category from towers for the §4.5 targeting
-// rows: the Moth "dives nearest TOWER", the Sapper "seeks nearest tower" —
-// Barricades block walkers, they are not dive/detonate targets.
-const WALL_IDS = new Set(['barricade']);
 
-/**
- * createStructureWorld — the world adapter types.js/waves.js drive, backed by
- * the builder registry. sync() once per frame before director.update().
- */
-export function createStructureWorld({ island, corridor, builder, onStructureGone }) {
-  const state = new Map(); // tileKey → structure state
-  const gone = onStructureGone ?? (() => {});
-
-  function sync() {
-    const reg = builder.placedRegistry();
-    // Structures removed from the registry (none in P5 — no removal API yet).
-    for (const key of [...state.keys()]) {
-      if (!reg.has(key)) state.delete(key);
-    }
-    for (const [key, rec] of reg) {
-      let s = state.get(key);
-      const maxHp = TOWERS[rec.towerId].hp[rec.level - 1];
-      if (!s) {
-        const c = { x: rec.x + 0.5, z: rec.z + 0.5 };
-        const proj = corridor.projectToCorridor(c.x, c.z);
-        s = {
-          key,
-          rec,
-          towerId: rec.towerId,
-          level: rec.level,
-          x: c.x,
-          z: c.z,
-          hp: maxHp,
-          maxHp,
-          arc: proj ? proj.dist : Infinity,
-          lateral: proj ? proj.lateral : Infinity,
-          broken: false,
-        };
-        state.set(key, s);
-      } else if (s.level !== rec.level) {
-        // Upgraded (§1.5): the record swapped — HP resets to the new level.
-        s.level = rec.level;
-        s.maxHp = maxHp;
-        s.hp = maxHp;
-        s.broken = false;
-      }
-      s.rec = rec; // upgrades mutate records in place; keep the link fresh
-    }
-  }
-
-  function isWall(s) {
-    return WALL_IDS.has(s.towerId);
-  }
-
-  return {
-    sync,
-    cottagePos: { x: island.meta.cottage.x + 0.5, z: island.meta.cottage.z + 0.5 },
-
-    /** The standing Barricade blocking enemy e, or null (§4.5 stop-and-chew). */
-    barricadeAhead(e) {
-      const passed = e.passedBarricadeArc ?? -Infinity;
-      for (const s of state.values()) {
-        if (!isWall(s) || s.broken || s.hp <= 0) continue;
-        if (s.arc < e.dist - 0.25 || s.arc > e.dist + 1.25) continue;
-        if (s.arc < passed + 0.3) continue; // already hopped/climbed/passed it
-        if (Math.abs(s.lateral - e.lateral) > 1.2) continue; // different lane
-        return s;
-      }
-      return null;
-    },
-
-    damageBarricade(s, dmg) {
-      s.hp -= dmg;
-    },
-
-    destroyBarricade(s) {
-      s.broken = true;
-      s.hp = 0;
-      gone(s.key); // hide the mesh; registry stays (P6 owns removal)
-    },
-
-    /** Nearest standing TOWER (walls excluded) within maxDist, or null. */
-    nearestTower(x, z, maxDist = Infinity) {
-      let best = null;
-      let bestD = maxDist;
-      for (const s of state.values()) {
-        if (isWall(s) || s.broken || s.hp <= 0) continue;
-        const d = Math.hypot(s.x - x, s.z - z);
-        if (d <= bestD) {
-          bestD = d;
-          best = s;
-        }
-      }
-      return best;
-    },
-
-    damageTower(s, dmg) {
-      s.hp -= dmg;
-      if (s.hp <= 0) {
-        s.hp = 0;
-        s.broken = true; // destroyed: no longer a target; mesh hidden
-        gone(s.key);
-      }
-    },
-
-    /** Probe read: live structure states (browser gates assert HP/arc). */
-    structures: () => [...state.values()],
-  };
-}
+// ---------------------------------------------------------------------------
+// createStructureWorld moved to src/towers/structures.js at P6: the world
+// adapter is now shared by the enemy core, the tower combat core (G8 gates it
+// three-free) and this skin. Re-exported here so existing import paths keep
+// working. Destruction semantics landed with P6 (D14): a structure at 0 HP
+// leaves the builder registry for the ruins map (rebuild voucher).
+// ---------------------------------------------------------------------------
+export { createStructureWorld } from '../towers/structures.js';
