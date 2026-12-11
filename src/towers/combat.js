@@ -67,12 +67,20 @@ function normalizeAngle(a) {
   return ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 }
 
-export function createTowerCombat({ structures, onEvent = null, onSummon = null }) {
+export function createTowerCombat({ structures, onEvent = null, onSummon = null, dmgMulAt = null }) {
   let clock = 0; // sim seconds since core creation — event timestamps
   const towerState = new Map(); // structure key → { cd, aim }
   const bossState = new Map(); // boss uid → timer bag
   const shells = []; // mortar shells in flight { t, flightS, ... }
   const pending = []; // events awaiting drainEvents()
+
+  /**
+   * P7 external damage multiplier hook (§4.7 War Bloom: "towers within 4
+   * tiles +15 % damage" for one night — the day cycle supplies it through
+   * main.js). Default null → multiplier 1 everywhere (G8 measures the bare
+   * §4.3 DPS through this exact path).
+   */
+  const shotMul = (x, z) => (dmgMulAt ? dmgMulAt(x, z) : 1);
 
   function emit(ev) {
     ev.t = clock;
@@ -158,7 +166,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null 
     const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
     if (!target) return false;
     st.cd = 1 / c.rate[lvl];
-    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z));
+    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
     for (const e of enemies) {
       if (!usable(e)) continue;
       if (Math.hypot(e.x - target.x, e.z - target.z) > c.aoeR) continue;
@@ -201,7 +209,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null 
     if (!aim || !aim.aligned) return false; // barrel still swinging — no shot
     const target = aim.target;
     st.cd = 1 / c.rate[lvl];
-    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z));
+    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
     damageEnemy(target, dmg, { x: s.x, z: s.z }, 'tower'); // Carapace front arc applies
     emit({
       kind: 'bolt_tracer', visual: SHOT_VISUALS.bolt_tracer,
@@ -224,7 +232,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null 
     shells.push({
       t: 0, flightS: c.arcS,
       from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z },
-      dmg: c.dmg[lvl] * (1 + auraBonus(s.x, s.z)),
+      dmg: c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z),
       splashR: c.splashR[lvl],
       towerId: s.towerId, level: s.level, key: s.key,
     });
@@ -244,7 +252,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null 
     const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
     if (!target) return false;
     st.cd = 1 / c.rate[lvl];
-    const base = c.dmg[lvl] * (1 + auraBonus(s.x, s.z));
+    const base = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
     const hit = new Set([target.uid]);
     const segs = [{ from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } }];
     damageEnemy(target, base, { x: s.x, z: s.z }, 'tower');
@@ -280,18 +288,22 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null 
       if (e.dead) continue;
       let inCell = false;
       let ventLvl = 0;
+      let ventRef = null;
       if (e.type !== FLYER) {
         // "useless vs flyers" — the fire is on the ground.
         for (const s of vents) {
           if (Math.hypot(e.x - s.x, e.z - s.z) <= c.range) {
             inCell = true;
-            ventLvl = Math.max(ventLvl, s.level);
+            if (s.level >= ventLvl) {
+              ventLvl = s.level;
+              ventRef = s;
+            }
           }
         }
       }
       if (inCell) {
         e.burnT = c.burnS; // "refreshes in cell"
-        e.burnDps = c.dmg[ventLvl - 1];
+        e.burnDps = c.dmg[ventLvl - 1] * shotMul(ventRef.x, ventRef.z); // War Bloom hook
         e._emberIn = true;
         e._emberLvl = ventLvl; // remember the level: the scorch tail on exit uses it
       } else if (e._emberIn) {

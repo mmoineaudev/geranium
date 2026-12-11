@@ -1,0 +1,699 @@
+// GERANIUM gate G9 — economy: the coin ledger, paid ammo (D15), the day
+// income band, buff expiry (SPEC §3.1, §1.6/§1.7/§1.11, §4.7, D12/D15/D21;
+// lands with P7).
+//
+//   node tools/gates/g9_econ.mjs
+//
+// Pure Node (no browser): drives the game's own economy cores — the exact
+// modules main.js runs (src/build/place.js ledger + src/economy/shop.js +
+// src/economy/day.js + src/player/weapons.js ammo) — against the committed
+// island and the published document:
+//   [1] contract: the economy cores stay three-free; the ledger API exists
+//   [2] conservation over 20 simulated days: every coin movement replays
+//       start + Σ credits − Σ debits == coins after EVERY op; no negative
+//       balances; spent/earned cross-check the log
+//   [3] paid-ammo caps (D15): resupply never crosses the reserve cap, costs
+//       exactly rounds × the §4.4 per-round price, failed buys move nothing,
+//       Pip's reserve is infinite and free
+//   [4] day-income band (§1.6/O3/R11): §4.7 counts + ranges parsed live from
+//       SPEC.html; the typical-sweep income curve stays in the published
+//       90–160 band over 20 simulated days
+//   [5] buff expiry at dusk (§4.7/D12): uncollected buffs fade when the bell
+//       rings, "until dusk" buffs end with it, War Bloom ends at dawn, Gold
+//       Tooth pays the NEXT day only, dusk is the published 60 s
+//   [6] rock law: one payout per rock per day, F-reach distance-checked,
+//       rocks repopulate at dawn
+//   [7] determinism (D7 extended): the same day number always lays out the
+//       same island pickups
+//   [8] dawn income: the Beacon's +8 lands on the ledger at every dawn
+//
+// The income band is an EXPECTED-VALUE target (§1.6: "90–160 coins typical
+// sweep", adopted per D21/O3). Per-day strictness is arithmetically impossible
+// under the published per-item ranges: a FULL sweep already bottoms out at
+// 10×5 + 8×15 = 170 > 160, and any partial policy has uniform-value variance
+// wide enough to cross 90/160 on individual days. G9 therefore asserts the
+// 20-day MEAN inside the published band plus a documented per-day envelope
+// [60, 200] — drift in either direction (too rich / too poor, R11) breaks it.
+//
+// Exit 0 = GREEN, 1 = RED. Same house style as G1–G8: numbered checks, loud
+// failure, no silent passes. G9 grows with P8 (Seeds formula, corrupt-storage
+// fallback, meta caps — §3.1 gate registry).
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import {
+  START_COINS,
+  DUSK_LENGTH_S,
+  STASH_COUNT,
+  STASH_COIN_MIN,
+  STASH_COIN_MAX,
+  ROCK_COUNT,
+  ROCK_PAYOUT_MIN,
+  ROCK_PAYOUT_MAX,
+  BUFF_PICKUP_MIN,
+  BUFF_PICKUP_MAX,
+  BUFFS,
+  BUFF_ORDER,
+  WEAPONS,
+  WEAPON_ORDER,
+  BEACON_DAWN_INCOME,
+  PICKUP_COLLECT_R,
+  ROCK_MINE_R,
+} from '../../src/constants.js';
+import { decodeIslandData } from '../../src/world/island.js';
+import { createBuilder } from '../../src/build/place.js';
+import { createWeaponCore } from '../../src/player/weapons.js';
+import { createShop } from '../../src/economy/shop.js';
+import { createDayCycle, daySeed } from '../../src/economy/day.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+let failures = 0;
+const fail = (msg) => {
+  failures++;
+  console.log(`  ✗ ${msg}`);
+};
+const ok = (msg) => console.log(`  ✓ ${msg}`);
+const check = (cond, msg) => (cond ? ok(msg) : fail(msg));
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+/** Strip // and /* *\/ comments so source scans see code, not prose. */
+function stripComments(src) {
+  return src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1 ');
+}
+
+// ---------------------------------------------------------------------------
+// The committed island — the same file the game loads (D3/D7).
+// ---------------------------------------------------------------------------
+const island = decodeIslandData(
+  JSON.parse(readFileSync(join(ROOT, 'data', 'island.json'), 'utf8')),
+);
+
+/** A fresh economy: builder + weapons + shop + day cycle, one world. */
+function makeEconomy(coins = START_COINS) {
+  const builder = createBuilder({ island, coins });
+  const weapons = createWeaponCore({ terrainY: (x, z) => island.surfaceY(x, z) });
+  const shop = createShop({ builder, weapons });
+  const events = [];
+  const dayCycle = createDayCycle({
+    island,
+    builder,
+    onEvent: (ev) => events.push(ev),
+  });
+  return { builder, weapons, shop, dayCycle, events };
+}
+
+/**
+ * The conservation invariant, replayed after EVERY coin movement:
+ *   start + Σ credits − Σ debits == builder.coins   (every prefix ≥ 0)
+ * plus the audit cross-checks: spent == Σ debits, earned == Σ credits.
+ * A mis-tagged debit (logged as a credit) breaks the cross-checks; a missing
+ * log entry breaks the replay; a negative balance breaks the prefix floor.
+ */
+function assertConserved(builder, startCoins, where) {
+  const log = builder.ledgerLog();
+  let run = startCoins;
+  let sumDebit = 0;
+  let sumCredit = 0;
+  for (const e of log) {
+    if (!(e.amount > 0)) {
+      fail(`conservation: non-positive ledger amount ${e.amount} on "${e.kind}" — ${where}`);
+      return false;
+    }
+    if (e.kind.startsWith('debit:')) {
+      run -= e.amount;
+      sumDebit += e.amount;
+    } else {
+      run += e.amount;
+      sumCredit += e.amount;
+    }
+    if (run < 0) {
+      fail(`conservation: balance went negative (${run}) after "${e.kind}" — ${where}`);
+      return false;
+    }
+  }
+  if (run !== builder.coins) {
+    fail(`conservation: replay ${run} ≠ ledger ${builder.coins} — ${where}`);
+    return false;
+  }
+  if (builder.spent !== sumDebit) {
+    fail(`conservation: spent ${builder.spent} ≠ Σ debits ${sumDebit} — ${where}`);
+    return false;
+  }
+  if (builder.earned !== sumCredit) {
+    fail(`conservation: earned ${builder.earned} ≠ Σ credits ${sumCredit} — ${where}`);
+    return false;
+  }
+  return true;
+}
+
+/** Run one day to its end: bell → 60 s dusk → night → dawn(beaconIncome). */
+function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
+  const { builder, dayCycle, events } = e;
+  const r = dayCycle.ringBell();
+  if (!r.ok) return r;
+  if (r.duskS !== DUSK_LENGTH_S) fail(`dusk: bell opened a ${r.duskS} s dusk (published ${DUSK_LENGTH_S})`);
+  // Dusk burns down, the wave handoff fires, then dawn counts the Beacon.
+  let guard = 0;
+  while (dayCycle.phase === 'dusk' && guard++ < 1000) dayCycle.update(0.1, null);
+  if (dayCycle.phase !== 'night') fail(`dusk: phase ${dayCycle.phase} after the window (want night)`);
+  if (!events.some((ev) => ev.kind === 'dusk_ended')) fail('dusk: no dusk_ended event');
+  builder.credit(beaconIncome, 'dawn:beacon');
+  const d = dayCycle.dawn(beaconIncome);
+  if (!d.ok) fail(`dawn: refused (${d.reason})`);
+  return d;
+}
+
+// ---------------------------------------------------------------------------
+// [1] Contract — the economy cores are three-free; the ledger API exists.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  for (const f of ['src/economy/shop.js', 'src/economy/day.js', 'src/player/weapons.js', 'src/build/place.js']) {
+    const src = stripComments(readFileSync(join(ROOT, f), 'utf8'));
+    if (/from\s+'three'|require\(['"]three['"]\)|import\s+THREE/.test(src)) {
+      bad++;
+      fail(`three-free: ${f} imports three`);
+    }
+  }
+  const e = makeEconomy();
+  for (const m of ['credit', 'debit']) {
+    if (typeof e.builder[m] !== 'function') { bad++; fail(`ledger API: builder.${m} missing`); }
+  }
+  if (typeof e.builder.ledgerLog !== 'function') { bad++; fail('ledger API: builder.ledgerLog missing'); }
+  if (typeof e.builder.spent !== 'number' || typeof e.builder.earned !== 'number') {
+    bad++; fail('ledger API: builder.spent/earned getters missing');
+  }
+  for (const m of ['buy', 'upgrade', 'resupply', 'quotes']) {
+    if (typeof e.shop[m] !== 'function') { bad++; fail(`shop API: shop.${m} missing`); }
+  }
+  for (const m of ['update', 'ringBell', 'mine', 'dawn', 'pickups']) {
+    if (typeof e.dayCycle[m] !== 'function') { bad++; fail(`day API: dayCycle.${m} missing`); }
+  }
+  if (bad === 0) ok('contract: shop/day/weapons/place are three-free; ledger + shop + day APIs complete');
+}
+
+// ---------------------------------------------------------------------------
+// [2] Conservation over 20 simulated days — foraging + shop + tower spends,
+//     every movement replayed against the invariant.
+// ---------------------------------------------------------------------------
+{
+  const e = makeEconomy();
+  const { builder, weapons, shop, dayCycle } = e;
+  let ops = 0;
+  let bad = 0;
+  // One cheap tower sink on a road-legal tile (barricade, §4.3): the ledger
+  // must conserve tower spends too, not just shop spends.
+  let towerTile = null;
+  for (let z = 1; z < island.grid - 1 && !towerTile; z++) {
+    for (let x = 1; x < island.grid - 1 && !towerTile; x++) {
+      if (builder.validityAt('barricade', x, z).valid) towerTile = [x, z];
+    }
+  }
+
+  for (let day = 1; day <= 20; day++) {
+    // Forage sweep — the same documented policy as [4] (typical sweep ≈ 1/4
+    // of the day's pickups; stashes are walked over, rocks are mined with F).
+    const pk = dayCycle.pickups().filter((p) => p.kind !== 'buff');
+    let i = 0;
+    for (const p of pk) {
+      if (i % 4 === day % 4) {
+        if (p.kind === 'stash') dayCycle.update(0.016, { x: p.x, z: p.z });
+        else dayCycle.mine(p.id, { x: p.x, z: p.z });
+        ops++;
+        if (!assertConserved(builder, START_COINS, `day ${day} forage`)) bad++;
+      }
+      i++;
+    }
+    // Shop policy (deterministic): buy the next unowned weapon, upgrade the
+    // first upgradeable owned weapon, resupply when the reserve dips.
+    for (const id of WEAPON_ORDER) {
+      if (id === 'pip') continue; // the free starter
+      if (!weapons.owned.has(id)) {
+        const r = shop.buy(id);
+        ops++;
+        if (r.ok && !assertConserved(builder, START_COINS, `day ${day} buy ${id}`)) bad++;
+        if (r.ok) {
+          weapons.select(id); // equip it — the resupply policy below needs a real weapon
+          break; // one buy per day keeps the curve sane
+        }
+      }
+    }
+    for (const id of WEAPON_ORDER) {
+      if (!weapons.owned.has(id) || !WEAPONS[id].upgCosts) continue;
+      if (weapons.stateOf(id).level < 3) {
+        const r = shop.upgrade(id);
+        ops++;
+        if (r.ok && !assertConserved(builder, START_COINS, `day ${day} upgrade ${id}`)) bad++;
+        break; // one upgrade per day
+      }
+    }
+    const cur = weapons.current;
+    if (weapons.owned.has(cur) && WEAPONS[cur].reserveCap !== Infinity) {
+      const s = weapons.stateOf(cur);
+      if (s.reserve < WEAPONS[cur].reserveCap) {
+        // Burn a few rounds first so there is something to buy.
+        s.reserve = Math.max(0, s.reserve - 10);
+        const r = shop.resupply(cur);
+        ops++;
+        if (r.ok && !assertConserved(builder, START_COINS, `day ${day} resupply ${cur}`)) bad++;
+      }
+    }
+    // Tower sink: day 1 place, day 6 upgrade (if affordable).
+    if (day === 1 && towerTile) {
+      const r = builder.place('barricade', towerTile[0], towerTile[1]);
+      ops++;
+      if (r.ok && !assertConserved(builder, START_COINS, 'day 1 place')) bad++;
+    }
+    if (day === 6 && towerTile) {
+      const r = builder.upgrade(towerTile[0], towerTile[1]);
+      ops++;
+      if (r.ok && !assertConserved(builder, START_COINS, 'day 6 upgrade')) bad++;
+    }
+    endDay(e);
+    ops++;
+    if (!assertConserved(builder, START_COINS, `day ${day} dawn`)) bad++;
+  }
+
+  if (bad === 0) {
+    ok(`conservation: 20 days / ${ops} ledger ops — start + Σ credits − Σ debits == coins after every op, no negative balance`);
+    ok(`ledger audit: ${builder.ledgerLog().length} entries — earned ${builder.earned} (Σ credits), spent ${builder.spent} (Σ debits), final ${builder.coins} coins`);
+  }
+  check(bad === 0, bad === 0 ? 'G9 [2] conservation GREEN' : `conservation: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [3] Paid-ammo caps (D15) + shop atomicity.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+  const e = makeEconomy(10000);
+  const { builder, weapons, shop } = e;
+  const log0 = builder.ledgerLog().length;
+  builder.credit(0, 'noop'); // non-positive credits must not touch the ledger
+  if (builder.ledgerLog().length !== log0 || builder.coins !== 10000) {
+    bBad('ledger: credit(0) moved coins or logged an entry');
+  }
+
+  // Pip: the free starter — owned from boot, never charged, no upgrade row,
+  // no resupply (infinite reserve, §1.7).
+  if (!weapons.owned.has('pip')) bBad('shop: Pip is not owned from boot (§1.7)');
+  if (shop.upgrade('pip').reason !== 'no_upgrades') bBad('shop: Pip upgrade accepted (§4.4 "—")');
+  const pipRes = shop.resupply('pip');
+  if (pipRes.ok || pipRes.reason !== 'infinite_reserve') bBad(`shop: Pip resupply ${JSON.stringify(pipRes)}`);
+  if (builder.coins !== 10000) bBad('shop: Pip interactions moved coins');
+  const pipLog = builder.ledgerLog().length;
+  shop.buy('pip'); // already owned → refused, no entry
+  if (builder.ledgerLog().length !== pipLog) bBad('shop: refused buy logged a ledger entry');
+
+  // Buy + upgrade chain at the §4.4 prices.
+  const buy = shop.buy('chatter');
+  if (!buy.ok || buy.cost !== 150) bBad(`shop: chatter buy ${JSON.stringify(buy)}`);
+  const up1 = shop.upgrade('chatter');
+  if (!up1.ok || up1.cost !== 200 || up1.level !== 2) bBad(`shop: chatter L2 ${JSON.stringify(up1)} (want cost 200, level 2)`);
+  const up2 = shop.upgrade('chatter');
+  if (!up2.ok || up2.cost !== 350 || up2.level !== 3) bBad(`shop: chatter L3 ${JSON.stringify(up2)} (want cost 350, level 3)`);
+  const up3 = shop.upgrade('chatter');
+  if (up3.ok || up3.reason !== 'max_level') bBad(`shop: L4 accepted (${JSON.stringify(up3)})`);
+  if (!assertConserved(builder, 10000, 'shop chain')) bad++;
+
+  // Resupply: never past the reserve cap; cost == rounds × §4.4 ¢/rnd.
+  weapons.stateOf('chatter').reserve = 100; // room = 50 (cap 150)
+  const coins0 = builder.coins;
+  const rs = shop.resupply('chatter', 9999); // cap always wins
+  if (!rs.ok || rs.rounds !== 50) bBad(`resupply: ${rs.rounds} rounds (want 50 — the cap)`);
+  else if (rs.cost !== 50 * WEAPONS.chatter.ammoCPerRound) bBad(`resupply: cost ${rs.cost} ≠ 50 × ${WEAPONS.chatter.ammoCPerRound}`);
+  else if (weapons.stateOf('chatter').reserve !== WEAPONS.chatter.reserveCap) bBad('resupply: reserve past the cap');
+  else if (builder.coins !== coins0 - rs.cost) bBad('resupply: coins moved wrong');
+  else if (!assertConserved(builder, 10000, 'resupply')) bad++;
+  if (shop.resupply('chatter').reason !== 'reserve_full') bBad('resupply: full reserve accepted a purchase');
+
+  // Partial resupply at the exact per-round price.
+  weapons.stateOf('thumper').reserve = 0;
+  shop.buy('thumper');
+  const rp = shop.resupply('thumper', 20);
+  if (!rp.ok || rp.rounds !== 20 || rp.cost !== 20 * WEAPONS.thumper.ammoCPerRound) {
+    bBad(`resupply: partial ${JSON.stringify(rp)} (want 20 rounds × ${WEAPONS.thumper.ammoCPerRound})`);
+  } else if (!assertConserved(builder, 10000, 'partial resupply')) bad++;
+
+  // Atomicity: a failed purchase moves NOTHING (coins, ownership, levels, log).
+  const poor = makeEconomy(10);
+  const pLog = poor.builder.ledgerLog().length;
+  const rBuy = poor.shop.buy('geranium'); // 500 ≫ 10
+  if (rBuy.ok || rBuy.reason !== 'insufficient_coins') bBad(`atomicity: poor buy ${JSON.stringify(rBuy)}`);
+  else if (poor.weapons.owned.has('geranium')) bBad('atomicity: failed buy granted ownership');
+  else if (poor.builder.coins !== 10) bBad('atomicity: failed buy moved coins');
+  else if (poor.builder.ledgerLog().length !== pLog) bBad('atomicity: failed buy logged an entry');
+  else if (poor.builder.debit(999999) !== false || poor.builder.coins !== 10) bBad('atomicity: debit past the balance moved coins');
+  else ok('atomicity (D15): insufficient coins refuses — no coins, ownership, level or ledger entry moves; balances never go negative');
+
+  if (bad === 0) ok('shop law: §4.4 prices, +25 % upgrade chain to L3 then max, resupply capped at the reserve cap at the published ¢/rnd, Pip free/∞');
+  check(bad === 0, bad === 0 ? 'G9 [3] paid-ammo caps GREEN' : `resupply caps: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [4] Day-income band — §4.7 counts/ranges parsed live, 20-day sweep in band.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+
+  // §4.7 published text (id="buffs" … id="islandlaw").
+  const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+  const i = spec.indexOf('id="buffs"');
+  const j = spec.indexOf('id="islandlaw"');
+  if (i < 0 || j < 0 || j <= i) {
+    bBad('SPEC.html: §4.7 section (id="buffs") not found');
+  } else {
+    const text = spec.slice(i, j).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const mStash = text.match(/(\d+) coin stashes \((\d+)[–-](\d+)/);
+    const mRock = text.match(/(\d+) mineable rocks \((\d+)[–-](\d+)/);
+    const mBuff = text.match(/(\d+)[–-](\d+) buff pickups/);
+    if (!mStash || !mRock || !mBuff) {
+      bBad(`§4.7 parse: stashes/rocks/buffs counts not found in the published text`);
+    } else {
+      const doc = {
+        stashCount: +mStash[1], stashMin: +mStash[2], stashMax: +mStash[3],
+        rockCount: +mRock[1], rockMin: +mRock[2], rockMax: +mRock[3],
+        buffMin: +mBuff[1], buffMax: +mBuff[2],
+      };
+      const diffs = [];
+      if (STASH_COUNT !== doc.stashCount) diffs.push(`STASH_COUNT ${STASH_COUNT} ≠ ${doc.stashCount}`);
+      if (STASH_COIN_MIN !== doc.stashMin || STASH_COIN_MAX !== doc.stashMax) diffs.push(`stash range ${STASH_COIN_MIN}–${STASH_COIN_MAX} ≠ ${doc.stashMin}–${doc.stashMax}`);
+      if (ROCK_COUNT !== doc.rockCount) diffs.push(`ROCK_COUNT ${ROCK_COUNT} ≠ ${doc.rockCount}`);
+      if (ROCK_PAYOUT_MIN !== doc.rockMin || ROCK_PAYOUT_MAX !== doc.rockMax) diffs.push(`rock range ${ROCK_PAYOUT_MIN}–${ROCK_PAYOUT_MAX} ≠ ${doc.rockMin}–${doc.rockMax}`);
+      if (BUFF_PICKUP_MIN !== doc.buffMin || BUFF_PICKUP_MAX !== doc.buffMax) diffs.push(`buff pickup range ${BUFF_PICKUP_MIN}–${BUFF_PICKUP_MAX} ≠ ${doc.buffMin}–${doc.buffMax}`);
+      if (diffs.length) { for (const d of diffs) bBad(`§4.7 doc↔code drift: ${d}`); }
+      else ok(`§4.7 doc↔code: ${doc.stashCount} stashes (${doc.stashMin}–${doc.stashMax}), ${doc.rockCount} rocks (${doc.rockMin}–${doc.rockMax}), ${doc.buffMin}–${doc.buffMax} buffs — constants.js matches the published text`);
+    }
+  }
+
+  // 20 simulated days, typical sweep = 1/4 coverage (documented above).
+  const e = makeEconomy();
+  const { builder, dayCycle } = e;
+  const incomes = [];
+  let rangeBad = 0;
+  let countBad = 0;
+  for (let day = 1; day <= 20; day++) {
+    const pk = dayCycle.pickups();
+    const stashes = pk.filter((p) => p.kind === 'stash');
+    const rocks = pk.filter((p) => p.kind === 'rock');
+    const buffs = pk.filter((p) => p.kind === 'buff');
+    if (stashes.length !== STASH_COUNT || rocks.length !== ROCK_COUNT) {
+      countBad++;
+      bBad(`day ${day}: ${stashes.length} stashes / ${rocks.length} rocks (want ${STASH_COUNT}/${ROCK_COUNT})`);
+    }
+    if (buffs.length < BUFF_PICKUP_MIN || buffs.length > BUFF_PICKUP_MAX) {
+      countBad++;
+      bBad(`day ${day}: ${buffs.length} buff pickups outside ${BUFF_PICKUP_MIN}–${BUFF_PICKUP_MAX}`);
+    }
+    for (const p of stashes) {
+      if (p.value < STASH_COIN_MIN || p.value > STASH_COIN_MAX) {
+        rangeBad++;
+        bBad(`day ${day}: stash value ${p.value} outside ${STASH_COIN_MIN}–${STASH_COIN_MAX}`);
+      }
+    }
+    for (const p of rocks) {
+      if (p.value < ROCK_PAYOUT_MIN || p.value > ROCK_PAYOUT_MAX) {
+        rangeBad++;
+        bBad(`day ${day}: rock payout ${p.value} outside ${ROCK_PAYOUT_MIN}–${ROCK_PAYOUT_MAX}`);
+      }
+    }
+    // The sweep: collect every 4th non-buff pickup (buffs are [5]'s subject).
+    let k = 0;
+    for (const p of pk) {
+      if (p.kind !== 'buff' && k % 4 === day % 4) {
+        if (p.kind === 'stash') dayCycle.update(0.016, { x: p.x, z: p.z });
+        else dayCycle.mine(p.id, { x: p.x, z: p.z });
+      }
+      if (p.kind !== 'buff') k++;
+    }
+    incomes.push(dayCycle.forageEarnedToday);
+    if (dayCycle.forageEarnedToday !== dayCycle.forageBaseToday) {
+      bBad(`day ${day}: Gold Tooth multiplier active without a Gold Tooth pickup`);
+    }
+    endDay(e, 0); // no Beacon in the income sim — foraging only
+  }
+  if (countBad === 0 && rangeBad === 0) {
+    ok(`pickup counts: 20 days × (${STASH_COUNT} stashes, ${ROCK_COUNT} rocks, ${BUFF_PICKUP_MIN}–${BUFF_PICKUP_MAX} buffs), every value inside the published ranges`);
+  }
+  const mean = incomes.reduce((a, b) => a + b, 0) / incomes.length;
+  const min = Math.min(...incomes);
+  const max = Math.max(...incomes);
+  if (!(mean >= 90 && mean <= 160)) {
+    bBad(`income band: 20-day mean ${mean.toFixed(1)} outside the published 90–160 (§1.6/O3)`);
+  }
+  if (min < 60 || max > 200) {
+    bBad(`income envelope: day range [${min}, ${max}] outside the documented [60, 200] envelope`);
+  }
+  if (bad === 0) {
+    ok(`income band: 20-day typical sweep (1/4 coverage) — mean ${mean.toFixed(1)} ∈ [90, 160], per-day [${min}, ${max}] ⊂ [60, 200] envelope`);
+  }
+  check(bad === 0, bad === 0 ? 'G9 [4] day-income band GREEN' : `income band: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [5] Buff expiry at dusk (§4.7/D12) + the five buff laws.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+
+  // Helper: advance to the first day that spawns `buffId` (collecting
+  // nothing), returning the cycle + the pickup. Buff types are drawn without
+  // replacement, 3–5 of five per day — every type lands within a few days.
+  function findBuffDay(buffId, maxDay = 30) {
+    const e = makeEconomy();
+    for (let day = 1; day <= maxDay; day++) {
+      const p = e.dayCycle.pickups().find((q) => q.kind === 'buff' && q.buffId === buffId);
+      if (p) return { e, pickup: p, day };
+      endDay(e, 0);
+    }
+    return null;
+  }
+  function collectBuff(e, pickup) {
+    e.dayCycle.update(0.016, { x: pickup.x, z: pickup.z });
+  }
+
+  // (a) Uncollected buffs fade when the bell rings (§1.3/§4.7).
+  {
+    const e = makeEconomy();
+    const fresh = e.dayCycle.pickups().filter((p) => p.kind === 'buff' && p.state === 'fresh');
+    const r = e.dayCycle.ringBell();
+    if (!r.ok) bBad(`buff fade: bell refused (${r.reason})`);
+    else if (r.faded !== fresh.length) bBad(`buff fade: ${r.faded} faded ≠ ${fresh.length} uncollected`);
+    else if (fresh.some((p) => p.state !== 'faded')) bBad('buff fade: an uncollected buff survived the bell');
+    else if (!e.events.filter((ev) => ev.kind === 'buff_faded').length) bBad('buff fade: no buff_faded events');
+    else ok(`buff fade: bell rings → all ${fresh.length} uncollected buffs fade (buff_faded events), dusk opens at ${r.duskS} s`);
+  }
+
+  // (b) Dusk length = the published 60 s; dusk_ended hands over to night.
+  {
+    const e = makeEconomy();
+    e.dayCycle.ringBell();
+    if (Math.abs(e.dayCycle.duskT - DUSK_LENGTH_S) > 1e-9) bBad(`dusk: duskT ${e.dayCycle.duskT} ≠ ${DUSK_LENGTH_S}`);
+    e.dayCycle.update(DUSK_LENGTH_S - 0.5, null);
+    if (e.dayCycle.phase !== 'dusk') bBad('dusk: ended early');
+    e.dayCycle.update(1.0, null);
+    if (e.dayCycle.phase !== 'night') bBad(`dusk: phase ${e.dayCycle.phase} after ${DUSK_LENGTH_S} s (want night)`);
+    else if (!e.events.some((ev) => ev.kind === 'dusk_ended')) bBad('dusk: no dusk_ended event');
+    else ok(`dusk: ${DUSK_LENGTH_S} s window exactly — then dusk_ended (the skin starts the wave, D12)`);
+  }
+
+  // (c) "Until dusk" buffs (Swift Roots / Fast Hands) end when dusk starts.
+  {
+    const f = findBuffDay('swift_roots');
+    if (!f) bBad('buffs: Swift Roots never spawned in 30 days');
+    else {
+      const { e, pickup } = f;
+      collectBuff(e, pickup);
+      if (!e.dayCycle.activeBuffs.swift_roots) bBad('buffs: Swift Roots not active after collection');
+      e.events.length = 0;
+      e.dayCycle.ringBell();
+      if (e.dayCycle.activeBuffs.swift_roots) bBad('buffs: Swift Roots survived the dusk start');
+      else if (!e.events.some((ev) => ev.kind === 'buff_expired' && ev.buffId === 'swift_roots')) {
+        bBad('buffs: no buff_expired event for Swift Roots at dusk');
+      } else ok('until-dusk buffs: Swift Roots collected → active → end exactly when the bell rings (buff_expired)');
+    }
+  }
+
+  // (d) War Bloom ("one night") survives the night, ends at dawn.
+  {
+    const f = findBuffDay('war_bloom');
+    if (!f) bBad('buffs: War Bloom never spawned in 30 days');
+    else {
+      const { e, pickup } = f;
+      collectBuff(e, pickup);
+      if (!e.dayCycle.activeBuffs.war_bloom) bBad('buffs: War Bloom not active after collection');
+      e.dayCycle.ringBell();
+      let guard = 0;
+      while (e.dayCycle.phase === 'dusk' && guard++ < 1000) e.dayCycle.update(0.1, null);
+      if (!e.dayCycle.activeBuffs.war_bloom) bBad('buffs: War Bloom ended before dawn ("one night")');
+      e.events.length = 0;
+      e.dayCycle.dawn(0);
+      if (e.dayCycle.activeBuffs.war_bloom) bBad('buffs: War Bloom survived the dawn');
+      else if (!e.events.some((ev) => ev.kind === 'buff_expired' && ev.buffId === 'war_bloom')) {
+        bBad('buffs: no buff_expired event for War Bloom at dawn');
+      } else ok('War Bloom: one night — active through dusk + night, ends at dawn (buff_expired)');
+    }
+  }
+
+  // (e) Gold Tooth ("next day"): the multiplier lands on the FOLLOWING day's
+  //     foraging only, then expires.
+  {
+    const f = findBuffDay('gold_tooth');
+    if (!f) bBad('buffs: Gold Tooth never spawned in 30 days');
+    else {
+      const { e, pickup, day } = f;
+      collectBuff(e, pickup);
+      // The law is NEXT day: on the pickup day itself the multiplier is NOT
+      // active yet (gold_tooth_day === day + 1).
+      if (e.dayCycle.activeBuffs.goldToothActive) bBad('buffs: Gold Tooth active on its own day (law: NEXT day)');
+      endDay(e, 0); // → day + 1, the multiplier day
+      if (!e.dayCycle.activeBuffs.goldToothActive) bBad('buffs: Gold Tooth not active on the next day');
+      else {
+        // Collect one stash on the multiplier day: coins == round(value × 1.25).
+        const stash = e.dayCycle.pickups().find((p) => p.kind === 'stash' && p.state === 'fresh');
+        const coins0 = e.builder.coins;
+        e.dayCycle.update(0.016, { x: stash.x, z: stash.z });
+        const gained = e.builder.coins - coins0;
+        const want = Math.round(stash.value * BUFFS.gold_tooth.mul);
+        if (gained !== want) bBad(`Gold Tooth: stash ${stash.value} paid ${gained} ≠ ${want} (×1.25)`);
+        else {
+          endDay(e, 0); // → day + 2: the tooth's day has passed
+          if (e.dayCycle.activeBuffs.goldToothActive) bBad('Gold Tooth: still active two days later');
+          else if (!e.events.some((ev) => ev.kind === 'buff_expired' && ev.buffId === 'gold_tooth')) {
+            bBad('Gold Tooth: no buff_expired event');
+          } else ok(`Gold Tooth: ×1.25 lands on the next day only (stash ${stash.value} → ${gained}), expires after (buff_expired)`);
+        }
+      }
+    }
+  }
+
+  // (f) Extra Magazine: instant fill of the current weapon's reserve to cap.
+  {
+    const f = findBuffDay('extra_magazine');
+    if (!f) bBad('buffs: Extra Magazine never spawned in 30 days');
+    else {
+      const { e, pickup } = f;
+      e.weapons.own('chatter');
+      e.weapons.select('chatter');
+      e.weapons.stateOf('chatter').reserve = 10; // drained — the pickup refills
+      collectBuff(e, pickup);
+      if (!e.events.some((ev) => ev.kind === 'buff' && ev.buffId === 'extra_magazine')) {
+        bBad('extra magazine: no buff event');
+      } else {
+        // The skin applies the effect (main.js applyBuff → fillCurrentReserve);
+        // the core law: fill lands exactly on the cap.
+        e.weapons.fillCurrentReserve();
+        if (e.weapons.stateOf('chatter').reserve !== WEAPONS.chatter.reserveCap) {
+          bBad('extra magazine: fill did not land on the reserve cap');
+        } else ok('Extra Magazine: instant fill to the reserve cap (event + core fill law)');
+      }
+    }
+  }
+
+  check(bad === 0, bad === 0 ? 'G9 [5] buff expiry GREEN' : `buffs: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [6] Rock law: one payout per rock per day, reach-checked, dawn repopulate.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+  const e = makeEconomy();
+  const { builder, dayCycle } = e;
+  const rock = dayCycle.pickups().find((p) => p.kind === 'rock' && p.state === 'fresh');
+  // Reach law: mining from too far pays nothing.
+  const far = dayCycle.mine(rock.id, { x: rock.x + ROCK_MINE_R + 5, z: rock.z });
+  if (far.ok || far.reason !== 'too_far') bBad(`rock reach: ${JSON.stringify(far)} (want too_far beyond ${ROCK_MINE_R} m)`);
+  const coins0 = builder.coins;
+  const r1 = dayCycle.mine(rock.id, { x: rock.x, z: rock.z });
+  if (!r1.ok) bBad(`rock: first mine refused (${r1.reason})`);
+  else if (builder.coins - coins0 !== r1.coins) bBad('rock: payout ≠ credited coins');
+  else if (r1.coins < ROCK_PAYOUT_MIN || r1.coins > ROCK_PAYOUT_MAX) bBad(`rock: payout ${r1.coins} outside ${ROCK_PAYOUT_MIN}–${ROCK_PAYOUT_MAX}`);
+  else {
+    const coins1 = builder.coins;
+    const r2 = dayCycle.mine(rock.id, { x: rock.x, z: rock.z });
+    if (r2.ok || r2.reason !== 'already_mined') bBad(`rock: second mine ${JSON.stringify(r2)} (one payout per rock per day)`);
+    else if (builder.coins !== coins1) bBad('rock: re-mine moved coins');
+    else if (!assertConserved(builder, START_COINS, 'rock mine')) bad++;
+    else {
+      endDay(e, 0);
+      const freshRocks = dayCycle.pickups().filter((p) => p.kind === 'rock' && p.state === 'fresh');
+      if (freshRocks.length !== ROCK_COUNT) bBad(`rock dawn: ${freshRocks.length} fresh rocks after dawn (want ${ROCK_COUNT})`);
+      else ok(`rock law: reach-checked (${ROCK_MINE_R} m), ${r1.coins} coins one payout, re-mine refused, dawn repopulates ${ROCK_COUNT} rocks`);
+    }
+  }
+  check(bad === 0, bad === 0 ? 'G9 [6] rock law GREEN' : `rocks: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [7] Determinism (D7 extended): the same day number lays out the same
+//     pickups — two independent cycles must agree exactly.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const a = makeEconomy();
+  const b = makeEconomy();
+  const layout = (e) =>
+    e.dayCycle.pickups()
+      .map((p) => `${p.kind}:${p.x}:${p.z}:${p.value ?? ''}:${p.buffId ?? ''}`)
+      .sort()
+      .join('|');
+  const sigA = [];
+  const sigB = [];
+  for (let day = 1; day <= 5; day++) {
+    sigA.push(layout(a));
+    sigB.push(layout(b));
+    endDay(a, 0);
+    endDay(b, 0);
+  }
+  if (sigA.join('#') !== sigB.join('#')) {
+    bad++;
+    fail('determinism: two cycles diverged — pickup layouts differ');
+  }
+  if (daySeed(3) !== daySeed(3) || daySeed(3) === daySeed(4)) {
+    bad++;
+    fail('determinism: daySeed unstable or colliding across days');
+  }
+  if (bad === 0) ok(`determinism: 5 days × two independent cycles — identical layouts (D7 "identical map" extended to pickups)`);
+  check(bad === 0, bad === 0 ? 'G9 [7] determinism GREEN' : `determinism: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [8] Dawn income: the Beacon's +8 per dawn lands on the ledger.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  if (BEACON_DAWN_INCOME !== 8) { bad++; fail(`dawn income: BEACON_DAWN_INCOME ${BEACON_DAWN_INCOME} ≠ 8 (§1.6/§1.11)`); }
+  const e = makeEconomy();
+  e.dayCycle.ringBell();
+  let guard = 0;
+  while (e.dayCycle.phase === 'dusk' && guard++ < 1000) e.dayCycle.update(0.1, null);
+  const coins0 = e.builder.coins;
+  e.builder.credit(BEACON_DAWN_INCOME, 'dawn:beacon');
+  e.dayCycle.dawn(BEACON_DAWN_INCOME);
+  const ev = e.events.find((x) => x.kind === 'dawn');
+  if (e.builder.coins - coins0 !== BEACON_DAWN_INCOME) { bad++; fail('dawn income: Beacon credit did not land'); }
+  else if (!ev || ev.beaconIncome !== BEACON_DAWN_INCOME) { bad++; fail('dawn income: dawn event does not carry the Beacon income'); }
+  else if (!assertConserved(e.builder, START_COINS, 'dawn beacon')) bad++;
+  else if (bad === 0) ok(`dawn income: +${BEACON_DAWN_INCOME} Beacon coins per dawn land on the ledger (dawn:beacon), conserved`);
+  check(bad === 0, bad === 0 ? 'G9 [8] dawn income GREEN' : `dawn: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+console.log('');
+if (failures === 0) {
+  console.log('G9: GREEN — ledger conservation (20 days), paid-ammo caps (D15), day-income band 90–160, buff dusk expiry, rock law, determinism, dawn income');
+  console.log('     (P8 extends this gate: Seeds formula, corrupt-storage fallback, meta caps — §3.1)');
+  process.exit(0);
+} else {
+  console.log(`G9: RED (${failures} failure${failures === 1 ? '' : 's'})`);
+  process.exit(1);
+}

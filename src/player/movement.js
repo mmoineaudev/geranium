@@ -55,6 +55,10 @@ const CEILING_MARGIN_M = 12; // hard ceiling above terrain max (insurance)
 export function createMover(island, { half = PLAYER_HALF, pos } = {}) {
   if (!pos) throw new Error('createMover: initial pos is required');
   const col = createVoxelCollision(island);
+  // §4.7 Swift Roots: "+10 % move speed" — a multiplier on the walk/sprint
+  // targets, default 1 (every §4.1 law above holds unchanged at 1; G4 asserts
+  // the default path).
+  let speedMul = 1;
   const state = {
     pos: { x: pos.x, y: pos.y, z: pos.z },
     vel: { x: 0, y: 0, z: 0 },
@@ -94,7 +98,7 @@ export function createMover(island, { half = PLAYER_HALF, pos } = {}) {
     const wishLen = Math.hypot(input.wishX, input.wishZ);
     if (state.grounded) {
       if (wishLen > 1e-6) {
-        const target = input.sprint ? SPRINT_SPEED_MPS : WALK_SPEED_MPS;
+        const target = (input.sprint ? SPRINT_SPEED_MPS : WALK_SPEED_MPS) * speedMul;
         vel.x += (input.wishX / wishLen) * MOVE_ACCEL_MPS2 * dt;
         vel.z += (input.wishZ / wishLen) * MOVE_ACCEL_MPS2 * dt;
         const sp = Math.hypot(vel.x, vel.z);
@@ -215,5 +219,28 @@ export function createMover(island, { half = PLAYER_HALF, pos } = {}) {
     return state.grounded;
   }
 
-  return { state, half, step, settle, respawn };
+  /**
+   * §4.7 Swift Roots hook: multiplier on the walk/sprint targets (1 = the
+   * published §4.1 laws untouched — G4 asserts the default path).
+   */
+  function setSpeedMul(m) {
+    speedMul = m > 0 ? m : 1;
+  }
+
+  /**
+   * D10 shove (Geranium self-knockback): a horizontal displacement that goes
+   * through the SAME substepped sweep as every other displacement (the §4.1
+   * [solve] law — never a discrete teleport, no tunneling). Velocity is not
+   * touched: the shove is an external position correction, like the auto-step.
+   */
+  function shove(dx, dz) {
+    if (!(Math.abs(dx) > 1e-9 || Math.abs(dz) > 1e-9)) return false;
+    const r = col.moveAndSlide(state.pos, half, { x: dx, y: 0, z: dz });
+    state.pos.x = r.pos.x;
+    state.pos.y = r.pos.y;
+    state.pos.z = r.pos.z;
+    return true;
+  }
+
+  return { state, half, step, settle, respawn, setSpeedMul, shove };
 }

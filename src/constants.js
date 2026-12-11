@@ -267,6 +267,121 @@ export const BUFF_PICKUP_MAX = 5;
 export const BEACON_DAWN_INCOME = 8; // §1.6/§1.11: +8 coins at every dawn
 
 // --------------------------------------------------------------------------
+// Weapon kit (§4.4 catalog, §1.7, D10/D15 — added at P7; G8 diffs the table
+// cell-by-cell against §4.4 parsed live from SPEC.html, doc↔code drift alarm)
+//
+// Upgrade law (§4.4/§1.11): "+25 % damage per level (L2, L3), cottage only"
+// — additive on base: L2 ×1.25, L3 ×1.50. Pip has no upgrade row (§4.4 "—").
+// Ammo (D15): reload draws from the reserve; resupply at the cottage costs
+// coins per round (§4.4 "Ammo ¢/rnd"); the reserve cap bounds the sink.
+// Pip's reserve is infinite (§1.7) — reserveCap Infinity, no resupply cost.
+// --------------------------------------------------------------------------
+
+export const WEAPON_ORDER = Object.freeze(['pip', 'chatter', 'thumper', 'longlook', 'geranium']);
+
+/** §4.1 weapon-upgrade law: +25 % damage per level, additive (L2, L3). */
+export const UPG_DMG_PER_LEVEL = 0.25;
+
+/**
+ * §4.4 weapon catalog. Dmg cells carry the published shapes:
+ *   "12" single projectile · "8×9 pellets" = 8 pellets × 9 dmg (Thumper) ·
+ *   "60 (×2 HS = 120)" + pierce/headshot (Longlook) ·
+ *   "120 + 60 splash r3" (Geranium). upgCosts = the §4.4 "Upg L2 / L3" column
+ *   (incremental cottage costs); null/[] = no upgrades (Pip).
+ */
+export const WEAPONS = Object.freeze({
+  pip: Object.freeze({
+    name: 'Pip', price: 0, // starter — "always in the pocket" (§1.7)
+    dmg: 12, pellets: 1, rate: 3.5, dps: 42,
+    mag: 12, reserveCap: Infinity, reloadS: 1.2,
+    ammoCPerRound: null, upgCosts: null, // §4.4: "—" both columns
+    spreadDeg: 0, // "accurate" (§1.7) — no cone
+  }),
+  chatter: Object.freeze({
+    name: 'Chatter', price: 150,
+    dmg: 7, pellets: 1, rate: 11, dps: 77,
+    mag: 30, reserveCap: 150, reloadS: 1.8,
+    ammoCPerRound: 1, upgCosts: Object.freeze([200, 350]),
+    spreadDeg: 6, // "Chatter spread cone 6°" (§4.4 note)
+  }),
+  thumper: Object.freeze({
+    name: 'Thumper', price: 220,
+    dmg: 9, pellets: 8, rate: 1.1, dps: 79, // "8×9 pellets"; 79 = point-blank, all pellets (§4.4 *)
+    mag: 6, reserveCap: 48, reloadS: 2.4,
+    ammoCPerRound: 4, upgCosts: Object.freeze([280, 450]),
+    spreadDeg: 10, // "the spread cone (10°)" (§4.4 note)
+    knockbackM: 4, // §1.7: "4 m knockback — can shove enemies off ledges"
+  }),
+  longlook: Object.freeze({
+    name: 'Longlook', price: 300,
+    dmg: 60, pellets: 1, rate: 0.8, dps: 48,
+    mag: 5, reserveCap: 30, reloadS: 2.0,
+    ammoCPerRound: 6, upgCosts: Object.freeze([380, 600]),
+    spreadDeg: 0, // marksman rifle — no cone
+    headshotMul: 2, // "×2 headshot (120)" (§1.7)
+    pierce: 2, // "pierces 2 bodies" — <amber> read: first body + 2 pierces = 3 max hits
+    scopeX: 4, // "4× scope" (§4.4 note) — camera fov ÷ 4 while aimed
+  }),
+  geranium: Object.freeze({
+    name: 'Geranium', price: 500,
+    dmg: 120, pellets: 1, rate: 0.5, dps: 60,
+    mag: 1, reserveCap: 12, reloadS: 3.0,
+    ammoCPerRound: 25, upgCosts: Object.freeze([600, 900]),
+    spreadDeg: 0,
+    splashDmg: 60, splashR: 3, // "120 direct + 60 splash r3" (§4.4)
+    selfKnockR: 3, // "inside 3 m your own blast knocks you back" (§4.4 note)
+    selfKnockM: 2.5, // <amber> shove distance (D10: a shove, never damage)
+  }),
+});
+
+/**
+ * §4.4/§4.1 hitbox + targeting laws (amber — the spec publishes no hitbox
+ * sizes; G8 asserts them as written):
+ *   regulars r 0.5 m / h 1.6 m, bosses r 1.3 m / h 2.8 m; the headshot band is
+ *   the top 30 % of the hitbox (the §4.9 trim band — weak point made visible);
+ *   effective range 100 m (island-scale, unpublished).
+ */
+export const WEAPON_HITBOX = Object.freeze({
+  regularR: 0.5, regularH: 1.6,
+  bossR: 1.3, bossH: 2.8,
+  headBandFrac: 0.3,
+  rangeM: 100,
+});
+
+/**
+ * §4.7 buff table (adopted counts D21; D13 removed the concept's "+1 tower"
+ * buff — G6 scans for it, G9 diffs the five rows against §4.7). `until` is
+ * the published duration: 'dusk' (ends when dusk starts), 'nextDay' (Gold
+ * Tooth — earnings on the following day), 'oneNight' (War Bloom — through the
+ * coming night, ends at dawn), 'instant' (Extra Magazine).
+ */
+export const BUFFS = Object.freeze({
+  swift_roots: Object.freeze({ name: 'Swift Roots', effect: 'move', mul: 1.10, until: 'dusk' }),
+  fast_hands: Object.freeze({ name: 'Fast Hands', effect: 'reload', mul: 1.15, until: 'dusk' }),
+  gold_tooth: Object.freeze({ name: 'Gold Tooth', effect: 'coins', mul: 1.25, until: 'nextDay' }),
+  extra_magazine: Object.freeze({ name: 'Extra Magazine', effect: 'reserve', until: 'instant' }),
+  war_bloom: Object.freeze({ name: 'War Bloom', effect: 'towerDmg', mul: 1.15, radiusM: 4, until: 'oneNight' }),
+});
+
+export const BUFF_ORDER = Object.freeze(Object.keys(BUFFS));
+
+/**
+ * §4.7 pickup interaction laws (amber — radii unpublished): stashes/buffs are
+ * foraged by walking over them; rocks are mined with F (§4.7 "F to mine");
+ * the cottage shop opens with F (§1.2 "F interact — cottage shop").
+ */
+export const PICKUP_COLLECT_R = 1.5;
+export const ROCK_MINE_R = 2.5;
+export const SHOP_INTERACT_R = 7;
+
+/**
+ * War Bloom center (amber): §4.7 "towers within 4 tiles +15 % damage" names no
+ * center — the cottage is the only fixed landmark the night converges on, so
+ * the aura radiates from it. G9 asserts the law as written here.
+ */
+export const WAR_BLOOM_CENTER = 'cottage';
+
+// --------------------------------------------------------------------------
 // Tower kit (§4.3 catalog, §1.5/§1.6 palette — added at P4; G6 diffs the
 // table cell-by-cell against §4.3, doc↔code drift alarm, G1/G5 style)
 //

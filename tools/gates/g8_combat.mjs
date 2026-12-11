@@ -28,6 +28,12 @@
 //   [8] Geranium: petals 15 % towers / 100 % FPS, root-grab 6 s window,
 //       bloom, summon gating, spore cloud
 //   [9] Phantom light: Beacon lights feed the §4.5 visibility rule
+//   [10] P7 weapons (§4.4 doc↔code parsed live + the weapon laws): DPS ±5 %
+//       (point-blank, all pellets land), rate law, spread cones (Chatter 6°,
+//       Thumper 10°), Thumper 4 m knockback ≥ 3 m, Longlook pierce 2 + ×2
+//       headshot band, Geranium 120 + 60 splash r3 + D10 self-knock (shove
+//       shape, no player-damage path), ammo law (D15: mags/reserves/caps,
+//       Pip infinite), +25 %/level upgrade law, petals via sourceKind 'fps'
 //
 // The scene-graph half of D20 ("counted in the scene graph") is asserted in
 // the P6 browser smoke — src/towers/fx.js turns these events into pooled
@@ -50,6 +56,10 @@ import {
   TOWER_REBUILD_FRACTION,
   SLOW_CAP,
   CHILL_S,
+  WEAPONS,
+  WEAPON_ORDER,
+  UPG_DMG_PER_LEVEL,
+  WEAPON_HITBOX,
 } from '../../src/constants.js';
 import {
   createEnemy,
@@ -65,6 +75,7 @@ import { decodeIslandData } from '../../src/world/island.js';
 import { createBuilder } from '../../src/build/place.js';
 import { createStructureWorld } from '../../src/towers/structures.js';
 import { createTowerCombat, SHOT_VISUALS, SHOT_KINDS } from '../../src/towers/combat.js';
+import { createWeaponCore, samplePellets } from '../../src/player/weapons.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -1215,9 +1226,422 @@ if (failures > 0) {
 }
 
 // ---------------------------------------------------------------------------
+// [10] P7 weapons — §4.4 doc↔code (parsed live) + the weapon laws:
+//      DPS/rate/spread/knockback/headshot/pierce/splash/self-knock, ammo
+//      (D15), upgrade law, petals via sourceKind 'fps', D10 shape.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+
+  // --- [10a] §4.4 table: parsed live from SPEC.html, diffed cell-by-cell ---
+  {
+    const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+    const i = spec.indexOf('id="weapontable"');
+    const j = spec.indexOf('id="enemytable"');
+    if (i < 0 || j < 0 || j <= i) {
+      bBad('SPEC.html: §4.4 section (id="weapontable") not found');
+    } else {
+      const section = spec.slice(i, j);
+      const NAME_TO_ID = { Pip: 'pip', Chatter: 'chatter', Thumper: 'thumper', Longlook: 'longlook', Geranium: 'geranium' };
+      const strip = (s) => s.replace(/<[^>]+>/g, '').replace(/&times;/g, '×').replace(/&amp;/g, '&').trim();
+      /** Parse a §4.4 Dmg cell into { dmg, pellets?, splashDmg?, splashR?, headshotMul? }. */
+      function parseDmg(cell) {
+        const t = cell.replace(/\s+/g, ' ');
+        let m = t.match(/^(\d+)\s*×\s*(\d+)\s*pellets$/);
+        if (m) return { dmg: +m[2], pellets: +m[1] };
+        m = t.match(/^(\d+)\s*\+\s*(\d+)\s*splash\s*r(\d+)$/);
+        if (m) return { dmg: +m[1], splashDmg: +m[2], splashR: +m[3] };
+        m = t.match(/^(\d+)\s*\(×2\s*HS\s*=\s*(\d+)\)$/);
+        if (m) {
+          if (+m[2] !== 2 * +m[1]) return null; // the cell's own HS arithmetic
+          return { dmg: +m[1], headshotMul: 2 };
+        }
+        m = t.match(/^(\d+)$/);
+        if (m) return { dmg: +m[1] };
+        return null;
+      }
+      const rows = [...section.matchAll(/<tr>([\s\S]*?)<\/tr>/g)]
+        .map((m) => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map((c) => strip(c[1])))
+        .filter((cells) => cells.length === 10 && cells[0] !== 'Weapon');
+      if (rows.length !== 5) bBad(`§4.4 table: ${rows.length} data rows (want 5)`);
+      let docBad = 0;
+      for (const cells of rows) {
+        const [nameCell, price, dmgCell, rateCell, dpsCell, magCell, capCell, reloadCell, ammoCell, upgCell] = cells;
+        const id = NAME_TO_ID[nameCell.replace(/\s*\(starter\)/, '')];
+        const w = id ? WEAPONS[id] : null;
+        if (!w) { docBad++; fail(`§4.4 row: unknown weapon "${nameCell}"`); continue; }
+        const want = {
+          price: +price,
+          rate: parseFloat(rateCell),
+          dps: +dpsCell.replace(/\*/g, ''), // Thumper's footnote asterisk ("79*")
+          mag: +magCell,
+          reserveCap: capCell === '∞' ? Infinity : +capCell,
+          reloadS: parseFloat(reloadCell),
+          ammoCPerRound: ammoCell === '—' ? null : +ammoCell,
+          upgCosts: upgCell === '—' ? null : upgCell.split('/').map((s) => +s.trim()),
+        };
+        const got = parseDmg(dmgCell);
+        if (!got) { docBad++; fail(`§4.4 ${id}: unparseable Dmg cell "${dmgCell}"`); continue; }
+        const diffs = [];
+        const eq = (a, b) => (a === b || (Number.isNaN(a) && Number.isNaN(b)));
+        if (!eq(w.price, want.price)) diffs.push(`price ${w.price} ≠ ${want.price}`);
+        if (!eq(w.rate, want.rate)) diffs.push(`rate ${w.rate} ≠ ${want.rate}`);
+        if (!eq(w.dps, want.dps)) diffs.push(`dps ${w.dps} ≠ ${want.dps}`);
+        if (!eq(w.mag, want.mag)) diffs.push(`mag ${w.mag} ≠ ${want.mag}`);
+        if (w.reserveCap !== want.reserveCap) diffs.push(`reserveCap ${w.reserveCap} ≠ ${want.reserveCap}`);
+        if (!eq(w.reloadS, want.reloadS)) diffs.push(`reloadS ${w.reloadS} ≠ ${want.reloadS}`);
+        if ((w.ammoCPerRound ?? null) !== (want.ammoCPerRound ?? null)) diffs.push(`ammoCPerRound ${w.ammoCPerRound} ≠ ${want.ammoCPerRound}`);
+        const gotUpg = w.upgCosts ? [...w.upgCosts] : null;
+        if (JSON.stringify(gotUpg) !== JSON.stringify(want.upgCosts)) diffs.push(`upgCosts ${JSON.stringify(gotUpg)} ≠ ${JSON.stringify(want.upgCosts)}`);
+        if (!eq(w.dmg, got.dmg)) diffs.push(`dmg ${w.dmg} ≠ ${got.dmg}`);
+        if (got.pellets != null && w.pellets !== got.pellets) diffs.push(`pellets ${w.pellets} ≠ ${got.pellets}`);
+        if (got.splashDmg != null && w.splashDmg !== got.splashDmg) diffs.push(`splashDmg ${w.splashDmg} ≠ ${got.splashDmg}`);
+        if (got.splashR != null && w.splashR !== got.splashR) diffs.push(`splashR ${w.splashR} ≠ ${got.splashR}`);
+        if (got.headshotMul != null && w.headshotMul !== got.headshotMul) diffs.push(`headshotMul ${w.headshotMul} ≠ ${got.headshotMul}`);
+        if (diffs.length) { docBad++; fail(`§4.4 ${id}: doc↔code drift — ${diffs.join('; ')}`); }
+      }
+      if (docBad === 0) ok('§4.4 table: all 5 rows × 10 cells match constants.js (parsed live from SPEC.html)');
+
+      // The §4.4 note lines: spread cones, scope, pierce, self-knock radius.
+      // (Whitespace-normalised: the published text wraps mid-phrase.)
+      const notes = strip(section).replace(/\s+/g, ' ');
+      let noteBad = 0;
+      if (!/Chatter spread cone 6°/.test(notes)) { noteBad++; fail('§4.4 note: "Chatter spread cone 6°" not found in the published text'); }
+      if (!/spread cone \(10°\)/.test(notes)) { noteBad++; fail('§4.4 note: Thumper "(10°)" cone not found in the published text'); }
+      if (!/4× scope, pierces 2 bodies, headshot ×2/.test(notes)) { noteBad++; fail('§4.4 note: Longlook "4× scope, pierces 2 bodies, headshot ×2" not found'); }
+      if (!/inside 3 m your own blast knocks you back/.test(notes)) { noteBad++; fail('§4.4 note: Geranium "inside 3 m" self-knock not found'); }
+      if (WEAPONS.longlook.scopeX !== 4) { noteBad++; fail('§4.4 note: longlook.scopeX ≠ 4'); }
+      if (WEAPONS.longlook.pierce !== 2) { noteBad++; fail('§4.4 note: longlook.pierce ≠ 2'); }
+      if (WEAPONS.longlook.headshotMul !== 2) { noteBad++; fail('§4.4 note: longlook.headshotMul ≠ 2'); }
+      if (WEAPONS.thumper.knockbackM !== 4) { noteBad++; fail('§1.7: thumper.knockbackM ≠ 4 m'); }
+      if (noteBad === 0) ok('§4.4 notes: Chatter 6° / Thumper 10° cones, 4× scope + pierce 2 + ×2 HS, Geranium 3 m self-knock, Thumper 4 m knockback — all in constants.js');
+    }
+  }
+
+  // --- [10b] DPS + rate law: point-blank sustained fire, published numbers --
+  // The published DPS column is the weapon's fire rate × per-projectile
+  // damage (Thumper's footnote: point-blank, all 8 pellets land). Measured
+  // over 60 s at 2 m from a 1e9-HP creepling with the magazine topped up and
+  // a corridor-free core (knockback then only shifts e.dist — the dummy's
+  // world position stays put, so every shot raycasts the same body). Reload
+  // downtime is a sustain question (§4.4 reserves), not the DPS column.
+  // DT = 1/240 keeps the rate-gate quantisation under 0.7 % on the slowest
+  // trigger (Chatter 11/s), inside the ±5 % tolerance.
+  {
+    const DT = 1 / 240;
+    const T = 60;
+    let dpsBad = 0;
+    for (const id of WEAPON_ORDER) {
+      const w = WEAPONS[id];
+      const core = createWeaponCore({ terrainY: () => 0 });
+      core.own(id);
+      core.select(id);
+      const s = core.stateOf(id);
+      s.mag = 1e6; // no reload interleaving — measure the fire law itself
+      const dummy = createEnemy('creepling', 1, { hpOverride: 1e9 });
+      dummy.x = 20;
+      dummy.z = 20;
+      dummy.dist = 0;
+      dummy.lateral = 0;
+      const hp0 = dummy.hp;
+      let direct = 0;
+      let shots = 0;
+      for (let t = 0; t < T; t += DT) {
+        if (core.ready) {
+          const r = core.fire({
+            origin: { x: 18, y: 1.0, z: 20 },
+            dir: { x: 1, y: 0, z: 0 },
+            enemies: [dummy],
+          });
+          if (r.ok) {
+            direct += r.event.directDamage;
+            shots++;
+          }
+        }
+        core.update(DT);
+      }
+      const dps = direct / T;
+      const rateErr = Math.abs(shots / T - w.rate) / w.rate;
+      const hpLoss = hp0 - dummy.hp;
+      // Geranium: splash rides on top of the direct column (published DPS =
+      // direct); the other four lose exactly the direct damage.
+      const splashExpected = id === 'geranium' ? w.splashDmg * w.rate * T : 0;
+      if (!near(dps, w.dps, w.dps * 0.05)) { dpsBad++; fail(`§4.4 ${id}: measured DPS ${dps.toFixed(1)} ≠ published ${w.dps} (±5 %)`); }
+      else if (rateErr > 0.03) { dpsBad++; fail(`§4.4 ${id}: rate ${(shots / T).toFixed(2)}/s ≠ published ${w.rate}/s (>3 %)`); }
+      else if (!near(hpLoss, direct + splashExpected, Math.max(1, (direct + splashExpected) * 0.02))) {
+        dpsBad++; fail(`§4.4 ${id}: hp loss ${hpLoss} ≠ direct ${direct}${splashExpected ? ` + splash ${splashExpected}` : ''}`);
+      } else {
+        ok(`§4.4 ${id}: DPS ${dps.toFixed(1)} ≈ ${w.dps} (±5 %), rate ${(shots / T).toFixed(2)}/s ≈ ${w.rate}, ${shots} shots / ${T} s${splashExpected ? ' (+ splash on top)' : ''}`);
+      }
+    }
+    if (dpsBad === 0) ok('weapon DPS law: all 5 weapons measured within ±5 % of the §4.4 column, point-blank all-pellets-land');
+  }
+
+  // --- [10c] Spread cones: golden-angle pellets tile the published cone ----
+  {
+    let spreadBad = 0;
+    const aim = { x: 1, y: 0, z: 0 };
+    const angleTo = (d) => (Math.acos(Math.min(1, Math.max(-1, d.x * aim.x + d.y * aim.y + d.z * aim.z))) * 180) / Math.PI;
+    // Thumper: 8 pellets inside the 10° cone (half-angle 5°).
+    const dirs = samplePellets(aim, 8, 10);
+    if (dirs.length !== 8) { spreadBad++; fail(`spread: ${dirs.length} pellet dirs (want 8)`); }
+    else {
+      const maxA = Math.max(...dirs.map(angleTo));
+      if (maxA > 5.0 + 1e-6) { spreadBad++; fail(`spread: Thumper cone half-angle ${maxA.toFixed(2)}° > 5° (10° full cone)`); }
+      else if (maxA < 4.5) { spreadBad++; fail(`spread: Thumper pellets collapse to the axis (${maxA.toFixed(2)}°) — cone not tiled`); }
+      else ok(`spread: Thumper 8 pellets tile the 10° cone (max ${maxA.toFixed(2)}° ≤ 5° half-angle, area-uniform)`);
+    }
+    // Chatter: 1 pellet = the aim itself (its 6° cone is single-projectile
+    // jitter law — the doc↔code diff above pins the published number).
+    const one = samplePellets(aim, 1, 6);
+    if (one.length !== 1 || angleTo(one[0]) > 1e-9) { spreadBad++; fail('spread: single-pellet weapon must fire the aim exactly'); }
+    else ok('spread: single-projectile weapons (Chatter/Pip/Longlook/Geranium) fire the aim — cone law lives in the §4.4 note diff');
+    if (spreadBad === 0) ok('spread law: cones deterministic (golden-angle, no RNG), Chatter 6° / Thumper 10° pinned to the doc');
+  }
+
+  // --- [10d] Thumper knockback: 4 m shove along the corridor (≥ 3 m law) ---
+  {
+    const core = createWeaponCore({ terrainY: () => 0, corridor });
+    core.own('thumper');
+    core.select('thumper');
+    const e = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    e.dist = 50;
+    e.lateral = 0;
+    const p0 = corridor.positionAt(50);
+    e.x = p0.x;
+    e.z = p0.z;
+    const r = core.fire({
+      origin: { x: e.x - 2, y: 1.0, z: e.z },
+      dir: { x: 1, y: 0, z: 0 },
+      enemies: [e],
+    });
+    if (!r.ok) { bBad(`thumper knockback: shot refused (${r.reason})`); }
+    else if (r.event.knockbacks.length !== 1) { bBad(`thumper knockback: ${r.event.knockbacks.length} knockback events (want 1 — one 4 m shove per enemy per trigger pull, not per pellet)`); }
+    else if (r.event.knockbacks[0].m < 3) { bBad(`thumper knockback: ${r.event.knockbacks[0].m} m < 3 m law`); }
+    else if (!near(e.dist, 46, 1e-9)) { bBad(`thumper knockback: dist ${e.dist} ≠ 46 (50 − 4 m shove)`); }
+    else {
+      const p1 = corridor.positionAt(46);
+      if (Math.hypot(e.x - p1.x, e.z - p1.z) > 1e-6) { bBad(`thumper knockback: x/z not re-derived through the corridor (${e.x},${e.z}) vs (${p1.x},${p1.z})`); }
+      else if (!near(r.event.directDamage, 72, 1e-6)) { bBad(`thumper knockback: direct ${r.event.directDamage} ≠ 72 — the deferred shove let pellets dodge the target (8 × 9)`); }
+      else ok(`thumper knockback: 8 pellets → one deferred 4 m shove (≥ 3 m law) — dist 50 → 46, x/z re-derived, all 72 dmg landed`);
+    }
+  }
+
+  // --- [10e] Longlook: pierce 2 bodies + ×2 headshot band (top 30 %) -------
+  {
+    const core = createWeaponCore({ terrainY: () => 0, corridor });
+    core.own('longlook');
+    core.select('longlook');
+    // Pierce: 4 dummies in a line — first + 2 pierces = 3 max hits.
+    const line = [20, 22, 24, 26].map((x) => {
+      const d = createEnemy('creepling', 1, { hpOverride: 1e9 });
+      d.x = x; d.z = 20; d.dist = 0; d.lateral = 0;
+      return d;
+    });
+    const r = core.fire({ origin: { x: 18, y: 0.8, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: line });
+    if (!r.ok) { bBad(`longlook pierce: shot refused (${r.reason})`); }
+    else {
+      const damaged = line.filter((d) => d.hp < 1e9).length;
+      if (damaged !== 3) { bBad(`longlook pierce: ${damaged} bodies hit (want 3 — first + pierce 2)`); }
+      else if (!near(line[0].hp, 1e9 - 60, 1e-6)) { bBad(`longlook pierce: body damage ${1e9 - line[0].hp} ≠ 60`); }
+      else ok('longlook pierce: 60 dmg passes through exactly 2 bodies after the first (max 3 hits)');
+    }
+    // Headshot band: body (y 0.8) = 60, top band (y 1.35 ≥ 1.6 − 0.3×1.6 = 1.12) = 120.
+    const core2 = createWeaponCore({ terrainY: () => 0, corridor });
+    core2.own('longlook');
+    core2.select('longlook');
+    const body = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    body.x = 20; body.z = 20; body.dist = 0; body.lateral = 0;
+    const head = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    head.x = 20; head.z = 20; head.dist = 0; head.lateral = 0;
+    const rb = core2.fire({ origin: { x: 18, y: 0.8, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [body] });
+    core2.update(1 / WEAPONS.longlook.rate + 0.01); // clear the rate gate
+    const rh = core2.fire({ origin: { x: 18, y: 1.35, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [head] });
+    const bodyDmg = rb.ok ? 1e9 - body.hp : -1;
+    const headDmg = rh.ok ? 1e9 - head.hp : -1;
+    if (!near(bodyDmg, 60, 1e-6)) { bBad(`longlook headshot: body shot ${bodyDmg} ≠ 60`); }
+    else if (!near(headDmg, 120, 1e-6)) { bBad(`longlook headshot: top-band shot ${headDmg} ≠ 120 (×2)`); }
+    else if (!rh.event.pellets[0].headshot) { bBad('longlook headshot: event does not flag the headshot'); }
+    else if (WEAPON_HITBOX.headBandFrac !== 0.3) { bBad(`longlook headshot: hitbox band frac ${WEAPON_HITBOX.headBandFrac} ≠ 0.3`); }
+    else ok('longlook headshot: body 60 / top-30 % band 120 (×2), event flags the hit');
+  }
+
+  // --- [10f] Geranium: 120 direct + 60 splash r3 + D10 self-knock shape ----
+  {
+    const core = createWeaponCore({ terrainY: () => 0, corridor });
+    core.own('geranium');
+    core.select('geranium');
+    // Impact target 2 m away (inside the 3 m self-knock radius); a second
+    // dummy 1.5 m past the impact takes splash only (direct hits one body).
+    const first = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    first.x = 20; first.z = 20; first.dist = 0; first.lateral = 0;
+    const second = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    second.x = 21.5; second.z = 20; second.dist = 0; second.lateral = 0;
+    const origin = { x: 18, y: 1.0, z: 20 };
+    const r = core.fire({ origin, dir: { x: 1, y: 0, z: 0 }, enemies: [first, second] });
+    if (!r.ok) { bBad(`geranium: shot refused (${r.reason})`); }
+    else {
+      const ev = r.event;
+      const dFirst = 1e9 - first.hp;
+      const dSecond = 1e9 - second.hp;
+      if (!near(ev.directDamage, 120, 1e-6)) { bBad(`geranium: direct damage ${ev.directDamage} ≠ 120`); }
+      else if (!near(dFirst, 180, 1e-6)) { bBad(`geranium: impact target took ${dFirst} ≠ 180 (120 direct + 60 splash)`); }
+      else if (!near(dSecond, 60, 1e-6)) { bBad(`geranium: splash-only target took ${dSecond} ≠ 60`); }
+      else if (!ev.splash || ev.splash.r !== 3 || !near(ev.splash.dmg, 60, 1e-6)) { bBad(`geranium: splash event ${JSON.stringify(ev.splash)} ≠ { r: 3, dmg: 60 }`); }
+      else if (!ev.selfKnock) { bBad('geranium: no self-knock at 2 m (inside the 3 m radius)'); }
+      else {
+        const sk = ev.selfKnock;
+        const keys = Object.keys(sk).sort().join(',');
+        // D10: the shove carries a direction + distance and NOTHING else.
+        if (keys !== 'dirX,dirZ,m') { bBad(`geranium D10: selfKnock keys "${keys}" ≠ "dirX,dirZ,m"`); }
+        else if (!near(sk.m, 2.5, 1e-9) || !(sk.m > 0)) { bBad(`geranium D10: shove distance ${sk.m} ≠ 2.5 m`); }
+        else if (!(sk.dirX < -0.99 && Math.abs(sk.dirZ) < 1e-9)) { bBad(`geranium D10: shove direction (${sk.dirX},${sk.dirZ}) does not point away from the impact`); }
+        else if ('playerDamage' in ev || 'selfDamage' in ev || 'playerHp' in ev) { bBad('geranium D10: event carries a player-damage field'); }
+        else ok('geranium: 120 direct + 60 splash r3 (impact target 180, splash-only 60) + D10 self-knock { dirX, dirZ, m: 2.5 } — no damage field');
+      }
+    }
+    // No self-knock beyond 3 m: impact at ~7 m.
+    const core2 = createWeaponCore({ terrainY: () => 0, corridor });
+    core2.own('geranium');
+    core2.select('geranium');
+    const far = createEnemy('creepling', 1, { hpOverride: 1e9 });
+    far.x = 25; far.z = 20; far.dist = 0; far.lateral = 0;
+    const r2 = core2.fire({ origin: { x: 18, y: 1.0, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [far] });
+    if (!r2.ok) { bBad(`geranium far: shot refused (${r2.reason})`); }
+    else if (r2.event.selfKnock) { bBad('geranium: self-knock fired beyond the 3 m radius'); }
+    else ok('geranium: no self-knock beyond 3 m (§4.4 "inside 3 m")');
+    // D10 structural proof: the weapons core has no player-damage path at all.
+    const src = stripComments(readFileSync(join(ROOT, 'src', 'player', 'weapons.js'), 'utf8'));
+    if (/playerHp|playerDamage|selfDamage|player\.hp|player\.damage/i.test(src)) {
+      bBad('D10: weapons.js contains a player-damage reference');
+    } else {
+      ok('D10: weapons.js has no player-damage path — the Geranium blast can only shove');
+    }
+  }
+
+  // --- [10g] Ammo law (D15): mags, reserves, caps, Pip infinite ------------
+  {
+    let ammoBad = 0;
+    const aBad = (msg) => { ammoBad++; fail(msg); };
+    // Pip: infinite reserve — empty → reload → full, forever, no ledger.
+    {
+      const core = createWeaponCore({ terrainY: () => 0 });
+      const w = WEAPONS.pip;
+      for (let cycle = 0; cycle < 5; cycle++) {
+        for (let i = 0; i < w.mag; i++) {
+          const r = core.fire({ origin: { x: 0, y: 1, z: 0 }, dir: { x: 1, y: 0, z: 0 }, enemies: [] });
+          if (!r.ok) { aBad(`pip: shot ${i} of cycle ${cycle} refused (${r.reason})`); break; }
+          core.update(1 / w.rate + 1e-6);
+        }
+        if (core.stateOf('pip').mag !== 0) aBad(`pip: mag ${core.stateOf('pip').mag} after emptying (want 0)`);
+        core.reload();
+        core.update(w.reloadS + 0.01);
+        const s = core.stateOf('pip');
+        if (s.mag !== w.mag) aBad(`pip: mag ${s.mag} after reload (want ${w.mag})`);
+        if (s.reserve !== Infinity) aBad(`pip: reserve ${s.reserve} ≠ Infinity (§1.7)`);
+      }
+      if (ammoBad === 0) ok('pip: infinite reserve — 5 empty/reload cycles, mag always refills, reserve stays ∞ (§1.7)');
+    }
+    // Chatter: reserve drains exactly one mag per reload; dry reserve refuses.
+    {
+      const core = createWeaponCore({ terrainY: () => 0 });
+      core.own('chatter');
+      core.select('chatter');
+      const w = WEAPONS.chatter;
+      let reloads = 0;
+      while (core.stateOf('chatter').reserve > 0) {
+        for (let i = 0; i < w.mag; i++) {
+          core.fire({ origin: { x: 0, y: 1, z: 0 }, dir: { x: 1, y: 0, z: 0 }, enemies: [] });
+          core.update(1 / w.rate + 1e-6);
+        }
+        if (!core.reload().ok) { aBad('chatter: reload refused while reserve > 0'); break; }
+        core.update(w.reloadS + 0.01);
+        reloads++;
+        if (reloads > 10) { aBad('chatter: reserve never drained'); break; }
+      }
+      const s = core.stateOf('chatter');
+      const wantReloads = Math.ceil(w.reserveCap / w.mag); // 150 / 30 = 5
+      if (s.reserve !== 0) aBad(`chatter: reserve ${s.reserve} after draining (want 0)`);
+      if (reloads !== wantReloads) aBad(`chatter: ${reloads} reloads to drain (want ${wantReloads})`);
+      // Dry reserve: empty the mag first (a full mag would refuse for the
+      // wrong reason), then the reload must be refused — no free ammo.
+      core.fire({ origin: { x: 0, y: 1, z: 0 }, dir: { x: 1, y: 0, z: 0 }, enemies: [] });
+      if (core.stateOf('chatter').mag !== w.mag - 1) aBad('chatter: mag did not drain for the dry-reserve test');
+      if (core.reload().ok) aBad('chatter: reload accepted with a dry reserve');
+      if (ammoBad === 0) ok(`chatter: reserve ${w.reserveCap} drains exactly one mag (${w.mag}) per reload — ${reloads} reloads to dry, then refused (D15)`);
+    }
+    // Reserve caps: addReserve never crosses the cap. (Reserves start FULL —
+    // drain one first so there is room to measure the clamp.)
+    {
+      const core = createWeaponCore({ terrainY: () => 0 });
+      core.own('thumper');
+      const w = WEAPONS.thumper;
+      core.stateOf('thumper').reserve = 0;
+      const added = core.addReserve('thumper', 9999);
+      if (added !== w.reserveCap) aBad(`cap: addReserve(9999) added ${added} ≠ reserveCap ${w.reserveCap}`);
+      else if (core.stateOf('thumper').reserve !== w.reserveCap) aBad('cap: reserve ≠ cap after overflow add');
+      else if (core.addReserve('thumper', 5) !== 0) aBad('cap: addReserve past a full reserve moved rounds');
+      else ok(`reserve caps: addReserve clamps at ${w.reserveCap} (thumper), overflow adds 0 (D15)`);
+    }
+    if (ammoBad === 0) ok('ammo law (D15): mags drain into reserves, reloads draw exactly one mag, caps bound the sinks, Pip ∞');
+  }
+
+  // --- [10h] Upgrade law: +25 % per level (L2 ×1.25, L3 ×1.50) -------------
+  {
+    let upgBad = 0;
+    if (UPG_DMG_PER_LEVEL !== 0.25) { upgBad++; fail(`upgrade law: UPG_DMG_PER_LEVEL ${UPG_DMG_PER_LEVEL} ≠ 0.25 (§4.4)`); }
+    const core = createWeaponCore({ terrainY: () => 0 });
+    for (const id of WEAPON_ORDER) {
+      const base = WEAPONS[id].dmg;
+      const l1 = core.dmgOf(id);
+      core.setLevel(id, 2);
+      const l2 = core.dmgOf(id);
+      core.setLevel(id, 3);
+      const l3 = core.dmgOf(id);
+      core.setLevel(id, 9); // clamps at 3
+      const clamped = core.stateOf(id).level;
+      if (!near(l1, base, 1e-9)) { upgBad++; fail(`upgrade: ${id} L1 ${l1} ≠ base ${base}`); }
+      else if (!near(l2, base * 1.25, 1e-9)) { upgBad++; fail(`upgrade: ${id} L2 ${l2} ≠ ${base * 1.25} (+25 %)`); }
+      else if (!near(l3, base * 1.5, 1e-9)) { upgBad++; fail(`upgrade: ${id} L3 ${l3} ≠ ${base * 1.5} (+50 %)`); }
+      else if (clamped !== 3) { upgBad++; fail(`upgrade: ${id} level clamped to ${clamped} (want 3)`); }
+    }
+    // Pip has no upgrade row (§4.4 "—") — the shop refuses it (G9 asserts the
+    // refusal end-to-end); here the catalog shape is pinned.
+    if (WEAPONS.pip.upgCosts) { upgBad++; fail('upgrade: Pip carries an upgCosts row (§4.4 "—")'); }
+    if (upgBad === 0) ok('upgrade law: +25 %/level additive (L2 ×1.25, L3 ×1.50) on all 5 weapons, clamped at L3, Pip has no row');
+  }
+
+  // --- [10i] Petals: weapons fire sourceKind 'fps' → 100 % on the boss -----
+  {
+    const core = createWeaponCore({ terrainY: () => 0, corridor });
+    core.own('geranium');
+    core.select('geranium');
+    const boss = createBoss('geranium', 15);
+    boss.x = 20; boss.z = 20; boss.dist = 0; boss.lateral = 0;
+    const hp0 = boss.hp;
+    const r = core.fire({ origin: { x: 18, y: 1.0, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [boss] });
+    if (!r.ok) { bBad(`petals fps: shot refused (${r.reason})`); }
+    else if (!near(r.event.directDamage, 120, 1e-6)) { bBad(`petals fps: direct ${r.event.directDamage} ≠ 120`); }
+    else if (!near(hp0 - boss.hp, 180, 1e-6)) { bBad(`petals fps: boss lost ${hp0 - boss.hp} ≠ 180 (120 direct + 60 splash, 100 % — not the 15 % tower rule)`); }
+    else ok('petals: FPS weapons pass sourceKind \'fps\' — Geranium boss takes 100 % (120 + 60 splash), the 15 % rule stays tower-only (§4.6)');
+  }
+
+  check(bad === 0, bad === 0
+    ? 'P7 weapons: §4.4 doc↔code, DPS ±5 % ×5, rate, cones 6°/10°, knockback 4 m, pierce 2 + ×2 HS, splash r3, D10 shove shape, ammo D15, +25 %/level'
+    : `weapons: ${bad} violation(s)`);
+}
+
+console.log(failures === 0 ? 'G8 section [10] GREEN' : `G8 RED after [10] (${failures})`);
+if (failures > 0) {
+  console.log(`\nG8: RED (${failures} failure${failures === 1 ? '' : 's'})`);
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
 console.log('');
 if (failures === 0) {
-  console.log('G8: GREEN — §4.3/§4.6 doc↔code, D20 visible fire, DPS ±5 %, specials, D14 destruction + rebuild, Geranium petals');
+  console.log('G8: GREEN — §4.3/§4.4/§4.6 doc↔code, D20 visible fire, DPS ±5 %, specials, D14 destruction + rebuild, Geranium petals, P7 weapon laws');
   process.exit(0);
 } else {
   console.log(`G8: RED (${failures} failure${failures === 1 ? '' : 's'})`);

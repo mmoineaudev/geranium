@@ -96,7 +96,13 @@ export function createBuilder(opts = {}) {
   if (!island) throw new Error('createBuilder: island required');
   const ghost = createGhostState();
   let coins = startCoins;
-  let spent = 0; // ledger: total coins deducted (place + upgrade + rebuild) — G6 audits
+  let spent = 0; // ledger: total coins deducted (place + upgrade + rebuild + shop) — G6/G9 audit
+  let earned = 0; // ledger: total coins credited (bounties, foraging, dawn income) — G9 audit
+  // Replayable transaction log (G9 conservation: start + Σ credits − Σ debits
+  // == coins after EVERY op). Kinds: debit:place | debit:upgrade |
+  // debit:rebuild | debit:weapon | debit:upgrade_weapon | debit:resupply |
+  // credit:<source> (bounties, stashes, rocks, dawn, …).
+  const ledgerLog = [];
   const placed = new Map(); // tileKey → { towerId, level, x, z, y, silhouette }
   const ruins = new Map(); // tileKey → { towerId, x, z, y, level } — rebuild vouchers (D14)
 
@@ -128,6 +134,7 @@ export function createBuilder(opts = {}) {
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
     coins -= cost;
     spent += cost;
+    ledgerLog.push({ kind: rebuilt ? 'debit:rebuild' : 'debit:place', amount: cost });
     if (ruin) ruins.delete(key); // consumed by the rebuild
     const y = island.surfaceY(x, z);
     const rec = {
@@ -205,6 +212,7 @@ export function createBuilder(opts = {}) {
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
     coins -= cost;
     spent += cost;
+    ledgerLog.push({ kind: 'debit:upgrade', amount: cost });
     rec.level += 1;
     rec.silhouette = silhouetteFor(rec.towerId, rec.level); // silhouette swap
     return {
@@ -230,11 +238,28 @@ export function createBuilder(opts = {}) {
     return placed.get(tileKey(x, z)) ?? null;
   }
 
-  /** Economy feed (§1.11 — P5+ wave bounties, dawn income, rocks). */
-  function credit(n) {
+  /** Economy feed (§1.11 — P5+ wave bounties, dawn income, rocks, stashes).
+   *  `kind` tags the transaction for the G9 conservation replay. */
+  function credit(n, kind = 'credit') {
     if (!(n > 0)) return coins;
     coins += n;
+    earned += n;
+    ledgerLog.push({ kind, amount: n });
     return coins;
+  }
+
+  /**
+   * Shop spend (D15, P7): deduct `n` for a `kind`-tagged debit. Atomic —
+   * insufficient funds move nothing and return false. The third sink after
+   * towers and upgrades (§1.11).
+   */
+  function debit(n, kind = 'debit') {
+    if (!(n > 0)) return false;
+    if (coins < n) return false;
+    coins -= n;
+    spent += n;
+    ledgerLog.push({ kind, amount: n });
+    return true;
   }
 
   return {
@@ -250,12 +275,19 @@ export function createBuilder(opts = {}) {
     towerAt,
     validityAt,
     credit,
+    debit,
     get coins() {
       return coins;
     },
     get spent() {
       return spent;
     },
+    /** Total credits this run — the conservation invariant's other side. */
+    get earned() {
+      return earned;
+    },
+    /** Live transaction log (G9 replays it; never mutate from game code). */
+    ledgerLog: () => ledgerLog,
     /** HUD tower count (§1.5: a count, never a count/cap — D13). */
     get towerCount() {
       return placed.size;

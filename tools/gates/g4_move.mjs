@@ -17,7 +17,8 @@
 //   [7] island-bounds containment over 10 000 simulated frames × 2 seeds
 //   [8] keybinding smoke (D17): the §1.2 bound subset (P3: FPS movement +
 //       Tab view toggle + KeyP time stop; P4: Digit1–7 palette + KeyH
-//       hammer) via physical codes only
+//       hammer; P7: KeyR reload + KeyQ weapon cycle + KeyF interact) via
+//       physical codes only
 //   [9] module contract: movement.js/keys.js stay three-free; controller.js
 //       wires through them (no second key map, no second movement law)
 //
@@ -593,6 +594,9 @@ const island = decodeIslandData(
     Digit7: 'arm7',
     KeyH: 'hammer', // P4 (§1.2): hammer mode — upgrade placed towers (§1.5)
     Enter: 'callWave', // P5 (§1.2): ring the wave from anywhere (D12 dusk flow = P7)
+    KeyR: 'reload', // P7 (§1.2): reload — draws from the reserve (D15)
+    KeyQ: 'cycleWeapon', // P7 (§1.2): Q / wheel cycle owned weapons
+    KeyF: 'interact', // P7 (§1.2): F interact — cottage shop / mine rock (§4.7)
   };
   const got = { ...KEY_BINDINGS };
   const keysGot = Object.keys(got).sort();
@@ -605,15 +609,21 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter (18 codes → 17 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F (21 codes → 20 actions)`);
   }
 
-  // AZERTY safety (D17): the WASD cluster must be bound by physical position
-  // (KeyW/KeyA/KeyS/KeyD), never by a layout-shifted label position.
-  if ('KeyZ' in KEY_BINDINGS || 'KeyQ' in KEY_BINDINGS) {
-    fail('AZERTY trap: KeyZ/KeyQ bound — movement must use the physical WASD positions');
+  // AZERTY safety (D17): the MOVEMENT cluster must be bound by physical
+  // position (KeyW/KeyA/KeyS/KeyD → forward/left/back/right), never by a
+  // layout-shifted label position. P7 notes: KeyQ is bound for weapon
+  // cycling (§1.2) — a non-movement action — so the trap tests the movement
+  // actions, not the whole map; a movement action on KeyZ/KeyQ still fails.
+  const MOVE_ACTIONS = ['forward', 'left', 'back', 'right', 'sprint', 'jump'];
+  const trap = MOVE_ACTIONS.filter((a) =>
+    ['KeyZ', 'KeyQ'].some((code) => KEY_BINDINGS[code] === a));
+  if (trap.length > 0) {
+    fail(`AZERTY trap: movement action(s) ${trap.join(', ')} bound to KeyZ/KeyQ — movement must use the physical WASD positions`);
   } else {
-    ok('AZERTY-safe: no layout-shifted codes bound; event.code physical positions only');
+    ok('AZERTY-safe: movement bound to physical WASD positions only (event.code; KeyQ weapon-cycle is a non-movement §1.2 binding)');
   }
 
   // state machine: toggling, unbound codes ignored

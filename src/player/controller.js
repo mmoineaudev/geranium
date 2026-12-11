@@ -153,6 +153,9 @@ export function createPlayerController({ camera, dom, island }) {
     setEnabled,
     getEyePose,
     respawn: () => mover.respawn(),
+    /** P7 movement hooks (§4.7 Swift Roots / D10 Geranium shove). */
+    setSpeedMul: (m) => mover.setSpeedMul(m),
+    shove: (dx, dz) => mover.shove(dx, dz),
     get active() {
       return enabled; // P3: "active" == the view manager put us in FPS view
     },
