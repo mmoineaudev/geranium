@@ -96,7 +96,7 @@ EOF
       exit 1
     }
     exec python3 - "$PORT" <<'PY'
-import socket
+import errno
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -123,7 +123,7 @@ for candidate in range(port, port + 25):
         server = Server(("0.0.0.0", candidate), Handler)
         break
     except OSError as err:
-        if err.errno != socket.EADDRINUSE:
+        if err.errno != errno.EADDRINUSE:  # (socket.EADDRINUSE was removed in py3.14)
             raise
         print(f"port {candidate} busy, trying {candidate + 1}…", file=sys.stderr)
 if server is None:
