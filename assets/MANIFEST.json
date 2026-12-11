@@ -1,0 +1,940 @@
+{
+  "schema": 1,
+  "generated": "2026-12-11",
+  "generated_by": "blender profile / assets/tools/build_b0.py",
+  "spec": "SPEC.html v1.0 \u00a74.10 (D16, D19, D21)",
+  "dims_space": "glTF Y-up: [x, y=height, z], metres",
+  "entities": [
+    {
+      "id": "cottage",
+      "class": "cottage",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/cottage.glb",
+      "palette": "geranium-landmarks-v1",
+      "status": "ready",
+      "tris": 840,
+      "dims_m": [
+        10.26,
+        5.8,
+        9.05
+      ],
+      "sha256": "f7272b1e163b9ba532e51dad540a8ee9fc57c006d2f3784647547a32ab66b53e",
+      "renders": [
+        "cottage_a.png",
+        "cottage_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "gate_arch",
+      "class": "gate_arch",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/gate_arch.glb",
+      "palette": "geranium-landmarks-v1",
+      "status": "ready",
+      "tris": 384,
+      "dims_m": [
+        7.3,
+        6.955,
+        2.8
+      ],
+      "sha256": "e82f6d183c049d93421d47015a9a5d0327426b002497e0e7ef6fe0a010e89760",
+      "renders": [
+        "gate_arch_a.png",
+        "gate_arch_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_frost_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_frost_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 60,
+      "dims_m": [
+        1.7,
+        2.12,
+        1.7
+      ],
+      "sha256": "6ab937cb186e684fc17dcbd945d29e1262bbe135b1a6ec71e62989758df9214f",
+      "renders": [
+        "tower_frost_l1_a.png",
+        "tower_frost_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_frost_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_frost_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 84,
+      "dims_m": [
+        1.8,
+        2.8,
+        1.8
+      ],
+      "sha256": "452b568cd88131530269a84219107a1f6c21789d683348950a9e866c641d9139",
+      "renders": [
+        "tower_frost_l2_a.png",
+        "tower_frost_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_frost_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_frost_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        1.9,
+        2.97,
+        1.9
+      ],
+      "sha256": "55ebd184b603ae9c65fb291b77f453b8834e852b0bb0d2de6d65fa802265b893",
+      "renders": [
+        "tower_frost_l3_a.png",
+        "tower_frost_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_bolt_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_bolt_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 60,
+      "dims_m": [
+        1.8,
+        1.37,
+        2.53
+      ],
+      "sha256": "70c6de73ec63a9c0c66ebf3c1ee2e1ae101f430840b00f71f84ce1e137eef627",
+      "renders": [
+        "tower_bolt_l1_a.png",
+        "tower_bolt_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_bolt_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_bolt_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        2.32,
+        1.87,
+        2.78
+      ],
+      "sha256": "41e8b6a66fb001299c51b722b5d439d3149eb864cb99070c7d44be62b02a5409",
+      "renders": [
+        "tower_bolt_l2_a.png",
+        "tower_bolt_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_bolt_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_bolt_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        2.0,
+        2.39,
+        2.88
+      ],
+      "sha256": "d7f38699680ac7ff932877ec5daa084408a5ae9b189e6d72a499593f440f6a39",
+      "renders": [
+        "tower_bolt_l3_a.png",
+        "tower_bolt_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_mortar_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_mortar_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 72,
+      "dims_m": [
+        2.1,
+        2.05,
+        2.1
+      ],
+      "sha256": "49e8325e4487df353d15bf1823cf0d0cbf4bb503b9d680f5c3577b1f60025dd2",
+      "renders": [
+        "tower_mortar_l1_a.png",
+        "tower_mortar_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_mortar_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_mortar_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        2.2,
+        2.37,
+        2.32
+      ],
+      "sha256": "3f6e868fbd40ee1d702ecd13578b6158b39678e48a67840bfc9fb41575eb2462",
+      "renders": [
+        "tower_mortar_l2_a.png",
+        "tower_mortar_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_mortar_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_mortar_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 192,
+      "dims_m": [
+        2.3,
+        2.76,
+        2.5
+      ],
+      "sha256": "b5eda82b9a5a51c241b49b17d28002c95d4cc5e04895c9c02728c3939d82ef5d",
+      "renders": [
+        "tower_mortar_l3_a.png",
+        "tower_mortar_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_arc_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_arc_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 72,
+      "dims_m": [
+        1.5,
+        1.82,
+        1.5
+      ],
+      "sha256": "c959268307583febbcd424bdfd145995e8ff90584c524308839ea0694befea37",
+      "renders": [
+        "tower_arc_l1_a.png",
+        "tower_arc_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_arc_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_arc_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        1.6,
+        2.3,
+        1.6
+      ],
+      "sha256": "a40c5af22c724bdf693e3a69a2394abe575704ab08e8122035990b72e1dbe5ac",
+      "renders": [
+        "tower_arc_l2_a.png",
+        "tower_arc_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_arc_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_arc_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 156,
+      "dims_m": [
+        1.7,
+        2.92,
+        1.7
+      ],
+      "sha256": "a44e3143d196400d71330a9b8b2d97e1e450296d2d7e9b251058e0ec3ffc4f47",
+      "renders": [
+        "tower_arc_l3_a.png",
+        "tower_arc_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_barricade_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_barricade_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 48,
+      "dims_m": [
+        2.6,
+        1.155,
+        0.9
+      ],
+      "sha256": "6e3063b1c629df72b328ec877a24ac5362b8388a4cc65a427560b0e1918b7f3d",
+      "renders": [
+        "tower_barricade_l1_a.png",
+        "tower_barricade_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_barricade_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_barricade_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 72,
+      "dims_m": [
+        2.6,
+        1.47,
+        0.95
+      ],
+      "sha256": "e5c121ce2729336ecfb125e661ec93c3c71c0d05996b3142ad20ce0c7789431b",
+      "renders": [
+        "tower_barricade_l2_a.png",
+        "tower_barricade_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_barricade_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_barricade_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        2.76,
+        2.09,
+        1.0
+      ],
+      "sha256": "60c5006b266c445111a1dfd869aa21cddcb94561cc17624946794089fb033a99",
+      "renders": [
+        "tower_barricade_l3_a.png",
+        "tower_barricade_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_beacon_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_beacon_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 48,
+      "dims_m": [
+        1.4,
+        2.09,
+        1.4
+      ],
+      "sha256": "8c6e633418ac50c14ce08743ec61a1bd07fbaa324991f107ba869ef6f17e2f97",
+      "renders": [
+        "tower_beacon_l1_a.png",
+        "tower_beacon_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_beacon_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_beacon_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        1.5,
+        2.58,
+        1.5
+      ],
+      "sha256": "37a2ef598394aa43921a6828ef2e8411e5ee794d5294ddc6d5b009cec9666582",
+      "renders": [
+        "tower_beacon_l2_a.png",
+        "tower_beacon_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_beacon_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_beacon_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        1.6,
+        2.988,
+        1.6
+      ],
+      "sha256": "abf947be4b127d78f3733bfa3acc4efe44707e8c07cb686f11b7af3f7e3d6bb4",
+      "renders": [
+        "tower_beacon_l3_a.png",
+        "tower_beacon_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_ember_l1",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_ember_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        2.0,
+        0.35,
+        1.2
+      ],
+      "sha256": "68a54f8419cfe803b1b5c05026600bdd089c689eed3a77c9ff6dbb0e4ffb28fe",
+      "renders": [
+        "tower_ember_l1_a.png",
+        "tower_ember_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_ember_l2",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_ember_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        2.06,
+        1.72,
+        1.26
+      ],
+      "sha256": "836bd414f0940456f838b81b48eb85173b37c2b81456d0c9f7691fa18adc64ce",
+      "renders": [
+        "tower_ember_l2_a.png",
+        "tower_ember_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_ember_l3",
+      "class": "tower",
+      "batch": "B0",
+      "needed_by": "P6",
+      "file": "assets/models/tower_ember_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 192,
+      "dims_m": [
+        2.34,
+        2.55,
+        1.48
+      ],
+      "sha256": "400b38fe2db51a1a5a0de27a46f32e6b041359ff1c2b7c2fda89fecd8f2ba145",
+      "renders": [
+        "tower_ember_l3_a.png",
+        "tower_ember_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_creepling",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_creepling.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_skitter",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_skitter.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_boulder",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_boulder.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_moth",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_moth.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_mole",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_mole.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_carapace",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_carapace.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_spore",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_spore.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_blob",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_blob.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_sapper",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_sapper.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "enemy_phantom",
+      "class": "enemy",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/enemy_phantom.glb",
+      "palette": "geranium-enemies-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "boss_warden",
+      "class": "boss",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/boss_warden.glb",
+      "palette": "geranium-bosses-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "boss_broodmother",
+      "class": "boss",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/boss_broodmother.glb",
+      "palette": "geranium-bosses-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "boss_tunnelking",
+      "class": "boss",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/boss_tunnelking.glb",
+      "palette": "geranium-bosses-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "boss_frostrevenant",
+      "class": "boss",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/boss_frostrevenant.glb",
+      "palette": "geranium-bosses-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "boss_geranium",
+      "class": "boss",
+      "batch": "B1",
+      "needed_by": "P5",
+      "file": "assets/models/boss_geranium.glb",
+      "palette": "geranium-bosses-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "viewmodel_pip",
+      "class": "viewmodel",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/viewmodel_pip.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "viewmodel_chatter",
+      "class": "viewmodel",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/viewmodel_chatter.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "viewmodel_thumper",
+      "class": "viewmodel",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/viewmodel_thumper.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "viewmodel_longlook",
+      "class": "viewmodel",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/viewmodel_longlook.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "viewmodel_geranium",
+      "class": "viewmodel",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/viewmodel_geranium.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_tree_pine",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_tree_pine.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_tree_round",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_tree_round.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_tree_palm",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_tree_palm.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_rock",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_rock.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_grass_tuft",
+      "class": "prop",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/prop_grass_tuft.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_coin_stash",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_coin_stash.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_buff_swift_roots",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_buff_swift_roots.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_buff_fast_hands",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_buff_fast_hands.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_buff_gold_tooth",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_buff_gold_tooth.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_buff_extra_magazine",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_buff_extra_magazine.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "pickup_buff_war_bloom",
+      "class": "pickup",
+      "batch": "B2",
+      "needed_by": "P7",
+      "file": "assets/models/pickup_buff_war_bloom.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    }
+  ]
+}
