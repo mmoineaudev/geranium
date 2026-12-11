@@ -1854,6 +1854,12 @@ renderer.setAnimationLoop((nowMs) => {
   if (director) {
     structWorld.sync();
     towerCombat.update(simDt, director.enemies);
+    // §3.3 heap contract: the browser consumes shot events through the
+    // onEvent callback (towerFx), so the core's pull queue is dead weight
+    // here — drain it every frame. Undrained, `pending` retained every
+    // event ever emitted (~1.5 KB/s of combat): the G10 soak's reproduced
+    // tail drift (CR t_eb4d96b3). The gates consume via drainEvents().
+    towerCombat.drainEvents();
     // Registry-driven mesh diff-sync: place/upgrade/destroy/rebuild from ANY
     // path (UI click, API, ruin rebuild) land on screen through one source of
     // truth. Cheap — geometry only rebuilds when the modelId changes.
