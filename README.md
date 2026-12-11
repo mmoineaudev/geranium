@@ -20,7 +20,7 @@ acceptance). Phase P0 (scaffold) is the first dispatched card; `launch.sh` arriv
 - **All code, integration, gates, testing** — `gamedev` hermes profile
 - **3D models, landmarks, renders** — `blender` hermes profile (via `assets/MANIFEST.json`, §4.10 of the spec)
 
-## Running (once P0 lands)
+## Running
 
 ```
 ./launch.sh          # dev server + play URL
