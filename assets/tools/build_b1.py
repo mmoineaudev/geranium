@@ -374,6 +374,24 @@ def cleanup_orphans():
             bpy.data.materials.remove(m)
 
 
+def clear_scene(scene):
+    """Remove every object (factory Cube/Light/Camera included) and purge
+    orphan data, so each render sees exactly one entity."""
+    for ob in list(scene.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    cleanup_orphans()
+
+
+def build_entity(eid, x_offset=0.0):
+    b = Builder(eid)
+    BUILDERS[eid](b)
+    obj, tris, dims = b.finish()
+    if x_offset:
+        obj.location.x = x_offset
+        bpy.context.view_layer.update()
+    return obj, tris, dims
+
+
 def main(argv):
     args = argv[argv.index("--") + 1:] if "--" in argv else []
     only = None
@@ -383,15 +401,17 @@ def main(argv):
     scene = bpy.context.scene
     ents = {e["id"]: e for e in all_entities()}
     order = [e["id"] for e in all_entities() if e["batch"] == "B1"]
+
+    # ---- pass 1: deliverables. Each entity is built, exported and rendered
+    # in an otherwise-empty scene (a stray factory cube or a previously parked
+    # entity would contaminate the frame).
     results = {}
-    slot = 0
     for eid in order:
         if only is not None and eid not in only:
             continue
         ent = ents[eid]
-        b = Builder(eid)
-        BUILDERS[eid](b)
-        obj, tris, dims = b.finish()
+        clear_scene(scene)
+        obj, tris, dims = build_entity(eid)
         check_caps(eid, ent["class"], tris, dims, CAPS[ent["class"]])
         glb = os.path.join(MODELS, eid + ".glb")
         export_glb(obj, glb)
@@ -406,10 +426,6 @@ def main(argv):
         render_pair(scene, eid, dims, ra, rb, RENDERS)
         print("  renders: %s %s" % (os.path.basename(ra), os.path.basename(rb)),
               flush=True)
-        # park for the master blend, then drop orphan data
-        obj.location.x = slot * 10.0
-        slot += 1
-        cleanup_orphans()
 
     # ---- manifest: populate B1 rows in place (B0/B2 rows untouched)
     with open(MANIFEST) as f:
@@ -435,7 +451,11 @@ def main(argv):
           % (n, sum(1 for r in man["entities"] if r["status"] == "ready"),
              len(man["entities"])), flush=True)
 
-    # master blend: all B1 entities laid out in a row (review aid)
+    # ---- pass 2: master blend — rebuild every B1 entity laid out in a row
+    # (review aid only; nothing is rendered here).
+    clear_scene(scene)
+    for i, eid in enumerate(order):
+        build_entity(eid, x_offset=(i - len(order) / 2.0) * 8.0)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(BLENDS, "b1_all.blend"))
     print("blend saved: assets/blends/b1_all.blend", flush=True)
 
