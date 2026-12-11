@@ -30,6 +30,9 @@
 //   [6] no tower cap (D13): 300+ funded placements on the real island ALL
 //       succeed (incl. 150 of one family and the D8 pair on the road) — the
 //       economy is the only limit; plus the build-source cap scan
+//   [7] path-tile overlap (CR t_bac04472): the occupancy law is universal —
+//       an occupied road tile refuses ANY second placement ('occupied');
+//       the D8 pair is a type exemption, not a stacking exemption
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G5: numbered checks,
 // loud failure, no silent passes.
@@ -807,11 +810,101 @@ function makeRng(seed) {
 }
 
 // ---------------------------------------------------------------------------
+// [7] Path-tile overlap (CR t_bac04472): the occupancy law is universal —
+//     an occupied road tile refuses ANY second placement (reason 'occupied').
+//     The D8 pair is a TYPE exemption from "ground only", NOT an exemption
+//     from one-structure-per-tile. Before the fix, classifyTile classified
+//     'path' before 'overlap', so a second road tower silently overwrote the
+//     first in the placed registry (P8 repro: barricade + ember_vent on the
+//     same tile — the first structure vanished while its mesh/funds
+//     bookkeeping had already moved on). Pins: refusal, registry kept,
+//     ledger atomic, D14 rebuild on the road still legal.
+// ---------------------------------------------------------------------------
+{
+  let roadTile = null;
+  for (let z = 1; z < grid - 1 && !roadTile; z++) {
+    for (let x = 1; x < grid - 1 && !roadTile; x++) {
+      if (island.isPath(x, z)) roadTile = [x, z];
+    }
+  }
+  if (!roadTile) {
+    fail('path-tile overlap: no road tile on the committed island');
+  } else {
+    const [x, z] = roadTile;
+    const bad = [];
+    const b = createBuilder({ island, coins: 100_000 });
+
+    // First placement on the empty road tile: the D8 pair still lands
+    // (regression guard — the fix must not break legal road placement).
+    const r1 = b.place('barricade', x, z);
+    if (!r1.ok) bad.push(`first road placement (barricade): ${r1.reason}`);
+    const coins0 = b.coins;
+    const spent0 = b.spent;
+
+    // Classification: an occupied road tile is 'overlap', never 'path'.
+    const cls = classifyTile(island, x, z, { occupied: b.placedRegistry() });
+    if (cls !== 'overlap') bad.push(`classifyTile(occupied road tile) → '${cls}', want 'overlap'`);
+
+    // Second placement, DIFFERENT D8-pair member (the P8 repro): refused.
+    const r2 = b.place('ember_vent', x, z);
+    if (r2.ok) bad.push('ember_vent on the occupied barricade road tile: ACCEPTED — silent-overwrite regression');
+    else if (r2.reason !== 'occupied') bad.push(`ember_vent on occupied road tile: reason '${r2.reason}', want 'occupied'`);
+
+    // Second placement, SAME type: also refused (no replace-in-place).
+    const r3 = b.place('barricade', x, z);
+    if (r3.ok || r3.reason !== 'occupied') {
+      bad.push(`same-type re-place on occupied road tile: ${JSON.stringify({ ok: r3.ok, reason: r3.reason })}`);
+    }
+
+    // A ground tower on the occupied road tile: refused too (occupancy
+    // fires before the road-type law — the precedence the fix pins).
+    const r4 = b.place('frost_spire', x, z);
+    if (r4.ok || r4.reason !== 'occupied') {
+      bad.push(`ground tower on occupied road tile: ${JSON.stringify({ ok: r4.ok, reason: r4.reason })}`);
+    }
+
+    // The refusals are atomic: registry keeps the FIRST structure, the
+    // ledger does not move.
+    const rec = b.towerAt(x, z);
+    if (!rec || rec.towerId !== 'barricade' || rec.level !== 1) {
+      bad.push(`registry after refusals: ${JSON.stringify(rec)}`);
+    }
+    if (b.towerCount !== 1) bad.push(`towerCount ${b.towerCount} ≠ 1 after refusals`);
+    if (b.coins !== coins0 || b.spent !== spent0) {
+      bad.push(`ledger moved on refused placements: coins ${b.coins} ≠ ${coins0}, spent ${b.spent} ≠ ${spent0}`);
+    }
+
+    // D14 unaffected: destroy → ruin voucher → rebuild on the road tile
+    // (same type at 50 %).
+    const rm = b.removeTower(x, z);
+    if (!rm.ok) bad.push(`removeTower on road tile: ${rm.reason}`);
+    const coins1 = b.coins;
+    const r5 = b.place('barricade', x, z);
+    const wantCost = Math.round(TOWERS.barricade.costs[0] * TOWER_REBUILD_FRACTION);
+    if (!r5.ok || r5.rebuilt !== true || r5.cost !== wantCost) {
+      bad.push(`road-tile rebuild: ${JSON.stringify({ ok: r5.ok, reason: r5.reason, cost: r5.cost, rebuilt: r5.rebuilt })}`);
+    } else if (coins1 - b.coins !== wantCost) {
+      bad.push(`road-tile rebuild ledger moved ${coins1 - b.coins} ≠ ${wantCost}`);
+    }
+
+    if (bad.length > 0) {
+      fail(`path-tile overlap (CR t_bac04472): ${bad.join(' | ')}`);
+    } else {
+      ok(
+        `path-tile overlap: occupied road tiles (${x},${z}) refuse every second placement — other D8-pair member, ` +
+          `same type, and ground towers all get 'occupied'; registry keeps the first structure, ledger atomic; ` +
+          `first road placement + D14 rebuild (${wantCost} = 50 % of base) still legal`,
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG6 BUILD: RED — ${failures} failure(s).`);
   process.exit(1);
 }
 console.log(
-  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13).',
+  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13), occupied road tiles refuse a second structure (CR t_bac04472).',
 );
 process.exit(0);

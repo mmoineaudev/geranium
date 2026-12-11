@@ -1108,28 +1108,23 @@ function restartRun() {
 // of a real (extreme) run. rearmStressWave() lets a long soak re-arm the
 // wave after the kit clears it; it drives the same public APIs.
 let setupInfo = null;
-// Tiles the stress scene has placed on. builder.place() on a PATH tile never
-// sees the occupied check (classifyTile classifies 'path' before 'overlap', a
-// pre-existing D8-legality quirk), so a second road tower would silently
-// overwrite the first in the placed registry. The setup tracks its own tiles
-// so the kit is always 7 DISTINCT structures. (The underlying path-tile
-// overwrite is a separate, pre-existing bug — reported, not fixed here.)
-const setupUsedTiles = new Set();
 
 function findTowerSpot(family, sx, sz, maxR = 24) {
   // Ring-spiral outward from the seed; place() is atomic, so failed
-  // candidates mutate nothing and the first ok wins.
+  // candidates mutate nothing and the first ok wins. One structure per tile
+  // is enforced by the game core itself — classifyTile checks 'overlap'
+  // before 'path' (CR t_bac04472, pinned by G6 [7]) — so an occupied tile
+  // simply fails place() and the spiral moves on. The harness used to keep
+  // its own setupUsedTiles set to work around the path-tile overwrite bug;
+  // that workaround is obsolete and was removed with the fix.
   for (let r = 0; r <= maxR; r++) {
     for (let dx = -r; dx <= r; dx++) {
       for (let dz = -r; dz <= r; dz++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         const x = Math.floor(sx) + dx;
         const z = Math.floor(sz) + dz;
-        const key = `${x},${z}`;
-        if (setupUsedTiles.has(key)) continue; // one tower per tile, always
         const res = builder.place(family, x, z);
         if (res.ok) {
-          setupUsedTiles.add(key);
           return { x, z, cost: res.cost };
         }
       }
@@ -1140,7 +1135,6 @@ function findTowerSpot(family, sx, sz, maxR = 24) {
 
 function setupWave15Scene() {
   if (!builder || !director || !corridor) return;
-  setupUsedTiles.clear();
   setupInfo = { armed: true, wave: 15, towersPlaced: [], towersFailed: [] };
   builder.credit(100000, 'setup:wave15'); // test funds — the ledger stays conserved
   const mid = corridor.positionAt(corridor.lengthM * 0.5);

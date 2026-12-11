@@ -8,7 +8,14 @@
 // The legality law (D8, §1.5, §4.3):
 //   - path (road) tiles accept EXACTLY two buildables — the Barricade and the
 //     Ember Vent (committed meta.roadPlaceable, G3-checked; the catalog's
-//     `road` flags must match it exactly — G6 diffs them)
+//     `road` flags must match it exactly — G6 diffs them). The D8 pair is a
+//     TYPE exemption from "ground only" — not an exemption from the
+//     one-structure-per-tile law below (CR t_bac04472)
+//   - ONE structure per tile, everywhere: a tile that already holds a placed
+//     structure refuses ANY second placement (reason 'occupied'), road tiles
+//     included — classifyTile checks 'overlap' BEFORE 'path' so the road
+//     branch can never swallow the occupancy law (it used to: 'path' first
+//     meant a second road tower silently overwrote the first in the registry)
 //   - ground tiles: the committed buildable mask, and — re-checked here from
 //     the height field so the ghost never trusts a single array — not water,
 //     no prop instance, slope law maxdh ≤ 1 (the discrete form of §4.8
@@ -77,6 +84,13 @@ export function tileSlopeOk(island, x, z) {
  * prop / slope / overlap). Priority order matters: a tile is classified by
  * the first law it hits, so every matrix cell is unambiguous.
  *
+ * 'overlap' is checked right after 'oob' and BEFORE 'path' (CR t_bac04472):
+ * the one-structure-per-tile law is universal, so an occupied road tile is
+ * an overlap tile like any other — the road branch must never swallow the
+ * occupancy law and let a second structure overwrite the first. Terrain
+ * classes (path/water/prop/slope) only classify tiles that are NOT already
+ * occupied.
+ *
  * ctx = { occupied?: Map|Set with .has(tileKey), propAt?: (x, z) => boolean }
  * — `occupied` is the builder's placed-tower registry; `propAt` is the prop
  * instance query (props scatter at runtime from the committed propZones; P4
@@ -84,11 +98,11 @@ export function tileSlopeOk(island, x, z) {
  */
 export function classifyTile(island, x, z, ctx = {}) {
   if (x < 0 || z < 0 || x >= island.grid || z >= island.grid) return 'oob';
+  if (ctx.occupied && ctx.occupied.has(tileKey(x, z))) return 'overlap';
   if (island.isPath(x, z)) return 'path';
   if (island.isWater(x, z)) return 'water';
   if (ctx.propAt && ctx.propAt(x, z)) return 'prop';
   if (!tileSlopeOk(island, x, z)) return 'slope';
-  if (ctx.occupied && ctx.occupied.has(tileKey(x, z))) return 'overlap';
   if (!island.isBuildable(x, z)) return 'blocked'; // landmark footprint etc.
   return 'buildable';
 }
