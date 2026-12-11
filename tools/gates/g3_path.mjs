@@ -1,0 +1,244 @@
+// GERANIUM gate G3 — path connectivity + walkability + collision (SPEC §3.1).
+//
+//   node tools/gates/g3_path.mjs
+//
+// Pure Node (no browser): G3 protects the committed map's connectivity law —
+// the corridor is one walkable component from every fixed gate to the
+// cottage, the buildable mask keeps off the road except the D8 pair, and the
+// voxel AABB collision kernel rests, blocks, and never tunnels.
+//
+// Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
+// loud failure, no silent passes.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { decodeIslandData } from '../../src/world/island.js';
+import { createVoxelCollision } from '../../src/world/collision.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+let failures = 0;
+const fail = (msg) => { failures++; console.log(`  ✗ ${msg}`); };
+const ok = (msg) => console.log(`  ✓ ${msg}`);
+
+// ---------------------------------------------------------------------------
+// Load the committed island (the same file the game loads — D3/D7).
+// ---------------------------------------------------------------------------
+const island = decodeIslandData(
+  JSON.parse(readFileSync(join(ROOT, 'data', 'island.json'), 'utf8')),
+);
+const { meta, grid } = island;
+const mIdx = (z, x) => z * grid + x;
+
+// Every tile flagged as path (decode the mask once, scan flat).
+const pathTiles = [];
+for (let z = 0; z < grid; z++) {
+  for (let x = 0; x < grid; x++) {
+    if (island.isPath(x, z)) pathTiles.push([x, z]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [1] BFS: every fixed gate reaches the cottage over the path mask.
+// ---------------------------------------------------------------------------
+{
+  const gates = island.landmarks.filter((l) => l.kind === 'gate_arch');
+  if (gates.length === 0) fail('no gate_arch landmarks in island.json');
+
+  const cottage = meta.cottage;
+  const visited = new Set();
+  // BFS per gate (the acceptance law is per-gate connectivity).
+  for (const gate of gates) {
+    if (!island.isPath(gate.x, gate.z)) {
+      fail(`gate (${gate.x},${gate.z}) is not a path tile`);
+      continue;
+    }
+    const seen = new Set([mIdx(gate.z, gate.x)]);
+    const q = [[gate.x, gate.z]];
+    // Full BFS to exhaustion — do NOT break on reaching the cottage: the
+    // component-coverage check below needs every tile the gate can reach,
+    // and an early break once hid 4 legitimately-reached tiles as "orphans".
+    while (q.length > 0) {
+      const [x, z] = q.shift();
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= grid || nz >= grid) continue;
+        if (!island.isPath(nx, nz)) continue;
+        const k = mIdx(nz, nx);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        q.push([nx, nz]);
+      }
+    }
+    const reached = seen.has(mIdx(cottage.z, cottage.x));
+    if (!reached) fail(`gate (${gate.x},${gate.z}) → cottage BFS FAILED`);
+    else ok(`gate (${gate.x},${gate.z}) → cottage connected (${seen.size} path tiles reached)`);
+    for (const k of seen) visited.add(k);
+  }
+
+  // The path mask must be ONE component: BFS from the first gate must have
+  // covered every path tile (no orphan road segments anywhere).
+  if (visited.size !== pathTiles.length) {
+    fail(`path mask has orphan tiles: reached ${visited.size} of ${pathTiles.length}`);
+  } else {
+    ok(`path mask is one component: ${pathTiles.length} tiles (meta.pathTiles=${meta.pathTiles})`);
+  }
+  if (pathTiles.length !== meta.pathTiles) {
+    fail(`path tile count ${pathTiles.length} != meta.pathTiles ${meta.pathTiles}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [2] Every path tile is walkable: above sea, dry, 2 rows of headroom, and
+//     the authored centreline lies entirely on the path mask.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  let firstBad = '';
+  for (const [x, z] of pathTiles) {
+    const surf = island.surfaceY(x, z);
+    const reasons = [];
+    if (surf < 1) reasons.push('submerged/void');
+    if (island.isWater(x, z)) reasons.push('water tile');
+    // Headroom against the VOXELS (catches mask↔voxel drift on path tiles).
+    if (surf >= 1 && (island.matAt(x, surf, z) !== 0 || island.matAt(x, surf + 1, z) !== 0)) {
+      reasons.push('no headroom');
+    }
+    if (reasons.length > 0) {
+      bad++;
+      if (!firstBad) firstBad = `(${x},${z}): ${reasons.join(', ')}`;
+    }
+  }
+  if (bad > 0) fail(`${bad} unwalkable path tiles, e.g. ${firstBad}`);
+  else ok(`all ${pathTiles.length} path tiles walkable (above sea, dry, 2-row headroom)`);
+
+  let offPath = 0;
+  for (const [x, z] of island.path.centerline) {
+    if (!island.isPath(x, z)) offPath++;
+  }
+  if (offPath > 0) fail(`${offPath} centreline tiles are not path tiles`);
+  else ok(`centreline ${island.path.centerline.length} tiles all on the path mask`);
+}
+
+// ---------------------------------------------------------------------------
+// [3] Buildable mask excludes path tiles; D8 flags exactly two road-placeable
+//     structure types (Barricade, Ember Vent).
+// ---------------------------------------------------------------------------
+{
+  let onPath = 0;
+  for (const [x, z] of pathTiles) {
+    if (island.isBuildable(x, z)) onPath++;
+  }
+  if (onPath > 0) fail(`${onPath} path tiles are buildable (must be 0)`);
+  else ok('buildable mask excludes every path tile');
+
+  const rp = [...meta.roadPlaceable].sort();
+  const want = ['barricade', 'ember_vent'];
+  if (rp.length !== 2 || rp[0] !== want[0] || rp[1] !== want[1]) {
+    fail(`roadPlaceable = ${JSON.stringify(meta.roadPlaceable)} (want exactly ${JSON.stringify(want)})`);
+  } else {
+    ok('D8: exactly two road-placeable types — barricade, ember_vent');
+  }
+
+  let buildable = 0;
+  for (let z = 0; z < grid; z++) {
+    for (let x = 0; x < grid; x++) {
+      if (island.isBuildable(x, z)) buildable++;
+    }
+  }
+  if (buildable === 0) fail('buildable mask is empty');
+  else ok(`${buildable} buildable tiles remain after the exclusion`);
+}
+
+// ---------------------------------------------------------------------------
+// [4] Collision kernel (src/world/collision.js) on the real island:
+//     rest, fall, wall block, no tunneling, ceiling.
+// ---------------------------------------------------------------------------
+{
+  const col = createVoxelCollision(island);
+  const half = { x: 0.4, y: 0.9, z: 0.4 }; // ~1.8 m tall player box
+  const settle = (pos) => {
+    for (let i = 0; i < 300; i++) {
+      pos = col.moveAndSlide(pos, half, { x: 0, y: -1, z: 0 }).pos;
+    }
+    return pos;
+  };
+
+  // 4a. rest on the cottage plateau
+  {
+    const rest = col.restY(meta.cottage.x, meta.cottage.z, half);
+    const pos = settle({ x: meta.cottage.x + 0.5, y: 20, z: meta.cottage.z + 0.5 });
+    const good = Math.abs(pos.y - rest) < 0.01 && col.grounded(pos, half) && !col.overlapsSolid(pos, half);
+    good ? ok(`rest on cottage plateau: y=${pos.y.toFixed(3)} (surface ${meta.cottage.height} + half)`)
+         : fail(`rest failed: y=${pos.y.toFixed(3)} want ${rest}`);
+  }
+
+  // 4b. fall onto the hill peak — no penetration, no oscillation
+  {
+    const hill = meta.hill;
+    const rest = col.restY(hill.x, hill.z, half);
+    const pos = settle({ x: hill.x + 0.5, y: 40, z: hill.z + 0.5 });
+    const good = Math.abs(pos.y - rest) < 0.01 && col.grounded(pos, half) && !col.overlapsSolid(pos, half);
+    good ? ok(`fall to hill peak: y=${pos.y.toFixed(3)} grounded`)
+         : fail(`fall failed: y=${pos.y.toFixed(3)} want ${rest}`);
+  }
+
+  // 4c/4d. wall block + no tunneling: find a ≥3 m step-up column west of the
+  // corridor, stand on the low side, fire a huge displacement into it.
+  {
+    const z = 200;
+    let wallX = -1;
+    for (let x = 30; x > 2; x--) {
+      if (island.heightAt(x, z) - island.heightAt(x + 1, z) >= 3) { wallX = x; break; }
+    }
+    if (wallX < 0) {
+      fail('no ≥3 m wall found west of the corridor for the collision test');
+    } else {
+      const feetY = island.surfaceY(wallX + 1, z);
+      const faceX = wallX + 1;
+      for (const [label, dist] of [['wall block', -40], ['no tunneling', -200]]) {
+        const pos = { x: wallX + 2.5, y: feetY + half.y, z: z + 0.5 };
+        const r = col.moveAndSlide(pos, half, { x: dist, y: 0, z: 0 });
+        const good = r.hitX && !col.overlapsSolid(r.pos, half) && r.pos.x - half.x >= faceX - 0.01;
+        good ? ok(`${label}: stopped at x=${r.pos.x.toFixed(3)} (wall face ${faceX}), no penetration`)
+             : fail(`${label} failed: x=${r.pos.x.toFixed(3)} hitX=${r.hitX} overlap=${col.overlapsSolid(r.pos, half)}`);
+      }
+    }
+  }
+
+  // 4e. ceiling: the gate cave — stand on the tunnel floor, jump into the
+  //     cliff above; the head must stop below the first solid row.
+  {
+    const gate = meta.gate;
+    const surf = island.surfaceY(gate.x, gate.z);
+    if (surf < 1) {
+      fail(`gate cave: no tunnel floor at (${gate.x},${gate.z})`);
+    } else {
+      // first solid row above the tunnel floor = the ceiling
+      let ceil = -1;
+      for (let y = surf; y < island.maxY; y++) {
+        if (island.isSolid(gate.x, y, gate.z)) { ceil = y; break; }
+      }
+      if (ceil < 0) {
+        fail(`gate cave: no ceiling above the tunnel floor at (${gate.x},${gate.z})`);
+      } else {
+        const pos = { x: gate.x + 0.5, y: surf + half.y, z: gate.z + 0.5 };
+        const r = col.moveAndSlide(pos, half, { x: 0, y: 6, z: 0 });
+        const headY = r.pos.y + half.y;
+        const good = r.hitY && !col.overlapsSolid(r.pos, half) && headY <= ceil + 0.01;
+        good ? ok(`cave ceiling: head at ${headY.toFixed(3)} under solid row ${ceil}`)
+             : fail(`cave ceiling failed: head=${headY.toFixed(3)} ceil=${ceil} hitY=${r.hitY}`);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+if (failures > 0) {
+  console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
+  process.exit(1);
+}
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels.');
+process.exit(0);
