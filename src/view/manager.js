@@ -105,7 +105,9 @@ export function tdMetersPerPixel(zoomM, fovDeg, viewportHeightPx) {
 
 /**
  * @param {object} o
- *   surfaceY(x, z)      ground height under the rig (terrain-aware altitude)
+ *   surfaceY(x, z)      ground height under the rig — receives integer tile
+ *                       coordinates (the manager floors the pan target; the
+ *                       island loader is tile-indexed, like collision.js)
  *   bounds              {minX, maxX, minZ, maxZ} — pan target clamp
  *   start               {x, z, zoom} — initial rig state
  * @returns the view manager (mode/zoom/target/getPose/toggleView/
@@ -140,7 +142,17 @@ export function createViewManager(opts = {}) {
 
   function tdPose() {
     return {
-      pos: { x: rig.x, y: surfaceY(rig.x, rig.z) + rig.zoom, z: rig.z },
+      // The rig altitude queries the voxel column under the camera: the
+      // island loader is tile-indexed (integer coordinates only — the same
+      // convention collision.js follows), so floor the pan target first.
+      // A fractional query here once produced a NaN camera altitude that
+      // rendered empty sky (caught by the P3 browser smoke; the G5 fixture
+      // now mimics the loader's integer-only contract).
+      pos: {
+        x: rig.x,
+        y: surfaceY(Math.floor(rig.x), Math.floor(rig.z)) + rig.zoom,
+        z: rig.z,
+      },
       quat: TD_NADIR_QUAT,
     };
   }

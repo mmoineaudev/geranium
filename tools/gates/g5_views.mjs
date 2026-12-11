@@ -61,9 +61,21 @@ const quatClose = (a, b, tol = 1e-9) =>
 const FIXTURE_FPS_POS = { x: 100, y: 50, z: 300 };
 const FIXTURE_FPS_QUAT = quatFromAxisAngle(0, 1, 0, Math.PI / 4);
 
+/** Fixture surface: flat ground at y=3, but the function MIMICS THE REAL
+ *  island loader — tile-indexed, integer coordinates only, undefined for
+ *  fractional or out-of-grid queries (exactly like the mask lookup). The
+ *  manager must floor the rig target before querying; a regression there
+ *  turns the camera altitude into NaN and renders empty sky — the bug the
+ *  P3 browser smoke caught. This fixture makes G5 catch it too. */
+function fixtureSurfaceY(x, z) {
+  if (!Number.isInteger(x) || !Number.isInteger(z)) return undefined;
+  if (x < 0 || x > 384 || z < 0 || z > 384) return undefined;
+  return 3;
+}
+
 function newManager(over = {}) {
   return createViewManager({
-    surfaceY: () => 3, // flat fixture ground at y=3, altitude = 3 + zoom
+    surfaceY: fixtureSurfaceY,
     bounds: { minX: 0, maxX: 384, minZ: 0, maxZ: 384 }, // like the real island
     start: { x: 192, z: 192, zoom: 75 },
     ...over,
@@ -211,6 +223,20 @@ function newManager(over = {}) {
     fail(`tdMetersPerPixel(120, 60, 800) = ${mpp} != ${want}`);
   } else {
     ok(`drag scale helper: ${mpp.toFixed(4)} m/px at zoom 120, fov 60°, 800 px tall`);
+  }
+
+  // Fractional pan targets keep the altitude finite: the rig queries the
+  // voxel column (floored), never the raw float — a NaN altitude here once
+  // rendered empty sky in the browser (the fixture surface is loader-faithful,
+  // so this check fails the moment the flooring regresses).
+  const mN = newManager();
+  mN.pan(1, 0, 0.003); // target z = 191.8875 — fractional
+  mN.update(DT); // recompute the rig pose from the fractional target
+  const pN = mN.getPose();
+  if (!Number.isFinite(pN.pos.y) || !near(pN.pos.y, 3 + 75, 1e-9)) {
+    fail(`fractional pan target produced altitude ${pN.pos.y} (want ${3 + 75}) — the rig must query tile columns`);
+  } else {
+    ok('fractional pan targets keep the altitude finite (rig queries floored tile columns)');
   }
 }
 
