@@ -48,6 +48,73 @@
     white-space: nowrap;
   }
   #buildtip[hidden] { display: none; }
+  /* §1.13 (D27): build palette — 7 slots with costs, armed slot highlighted
+     (slots + costs are generated from the §4.3 catalog in main.js, never
+     hardcoded here). Bottom centre, above the build tip. */
+  #palette {
+    position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px;
+  }
+  #palette[hidden] { display: none; }
+  .pslot {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    color: #e8f2e8; font: 700 11px/1.2 system-ui, sans-serif;
+    letter-spacing: .04em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(160, 220, 160, .35);
+    border-radius: 8px; padding: 6px 9px; cursor: pointer;
+  }
+  .pslot:hover { border-color: rgba(160, 220, 160, .8); }
+  .pslot.armed {
+    border-color: #35d46a; color: #35d46a;
+    background: rgba(53, 212, 106, .14);
+  }
+  .pslotkey { color: #8fa39b; }
+  .pslot.armed .pslotkey { color: #35d46a; }
+  .pslotcost { color: #ffd27a; }
+  /* §1.13 (D27): palette hover tooltip — same language as the build tip:
+     name, cost, DPS, range, HP and the next-level upgrade price, all read
+     from the §4.3 catalog (no duplicated numbers). */
+  #palettetip {
+    position: fixed; bottom: 112px; left: 50%; transform: translateX(-50%);
+    color: #e8f2e8; font: 600 13px/1 system-ui, sans-serif;
+    letter-spacing: .04em;
+    background: rgba(14, 17, 22, .85); border: 1px solid rgba(160, 220, 160, .45);
+    border-radius: 8px; padding: 9px 14px; pointer-events: none;
+    white-space: nowrap;
+  }
+  #palettetip[hidden] { display: none; }
+  /* §1.13 (D27): next-wave composition preview — icons × counts, ALWAYS
+     visible (day included, D27). Top-right, under the wave chip; the counts
+     come from the §4.2 published row (waveRow) at runtime. */
+  #waveprev {
+    position: fixed; top: 52px; right: 14px;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    justify-content: flex-end; max-width: 460px;
+    color: #ffd27a; font: 700 11px/1 system-ui, sans-serif;
+    letter-spacing: .06em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(255, 210, 122, .4);
+    border-radius: 10px; padding: 7px 12px; pointer-events: none;
+  }
+  #waveprev[hidden] { display: none; }
+  .wprevchip { display: inline-flex; align-items: center; gap: 5px; color: #e8f2e8; }
+  .wprevdot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+  /* §1.13 (D27): selected-tower panel — TD click or hammer aim on a placed
+     tower; name, level, live stats, upgrade + repair (rebuild) cost.
+     Bottom-right card, same language as the build tip. */
+  #towerpanel {
+    position: fixed; bottom: 18px; right: 14px;
+    color: #e8f2e8; font: 600 12px/1.5 system-ui, sans-serif;
+    background: rgba(14, 17, 22, .85); border: 1px solid rgba(160, 220, 160, .45);
+    border-radius: 8px; padding: 10px 14px; pointer-events: none;
+    min-width: 200px;
+  }
+  #towerpanel[hidden] { display: none; }
+  #towerpanelname {
+    color: #35d46a; font-weight: 700; letter-spacing: .06em;
+    text-transform: uppercase; margin-bottom: 4px;
+  }
+  #towerpanel .trow { display: flex; justify-content: space-between; gap: 16px; }
+  #towerpanel .tkey { color: #8fa39b; }
   /* §4.1 wave chip (P5 slice): wave state + field count, cottage HP, dawn
      Seeds. Top-right, opposite the economy chip. */
   #wavehud {
@@ -191,6 +258,16 @@
   <div id="shopmsg"></div>
 </div>
 <div id="buildtip" hidden></div>
+<!-- D27 (§1.13): build palette (slots generated from the §4.3 catalog in
+     main.js) + its hover tooltip + the always-visible next-wave preview +
+     the selected-tower panel. -->
+<div id="palette" hidden></div>
+<div id="palettetip" hidden></div>
+<div id="waveprev" hidden></div>
+<div id="towerpanel" hidden>
+  <div id="towerpanelname"></div>
+  <div id="towerpanelrows"></div>
+</div>
 <!-- P8 overlays (§1.2 Esc pause menu, §1.12 homestead, §1.11 run end). -->
 <div id="pause" class="overlay" hidden>
   <h1>Paused</h1>

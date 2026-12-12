@@ -28,6 +28,8 @@ import {
   TOWERS,
   TOWER_ORDER,
   TOWER_MODEL_FAMILY,
+  TOWER_REBUILD_FRACTION,
+  HAMMER_MAX_LEVEL,
   WEAPONS,
   WEAPON_ORDER,
   BUFFS,
@@ -36,7 +38,9 @@ import {
   ROCK_MINE_R,
   SHOP_INTERACT_R,
   ENEMIES,
+  ENEMY_ORDER,
   BOSSES,
+  waveRow,
 } from './constants.js';
 import { decodeIslandData } from './world/island.js';
 import { meshAllChunks } from './world/chunk-mesher.js';
@@ -325,6 +329,195 @@ function updateBuildHud() {
   buildCountEl.textContent = `${n} tower${n === 1 ? '' : 's'}`;
 }
 
+// --- §1.13 (D27): build palette + hover tooltips -------------------------------
+// The palette DOM is generated ONCE from the §4.3 catalog (TOWER_ORDER +
+// TOWERS) — the same constants source the ghost tooltip reads — so slot
+// names/costs and every hover number follow the catalog by construction;
+// there are no duplicated numbers anywhere in the UI code.
+const paletteEl = document.getElementById('palette');
+const paletteTipEl = document.getElementById('palettetip');
+const paletteSlots = new Map(); // towerId → slot button
+
+/** Compact number for HUD text (catalog floats: 34 × 2.2 = 74.80000…4). */
+const fmtNum = (x) => String(Math.round(x * 100) / 100);
+
+/**
+ * Display stats of a tower at a level (1–3), ALL read from the §4.3 catalog:
+ *   dps   — dmg × rate per level; rate-less towers (Ember Vent: its Dmg
+ *           column IS the burn dps) report the dmg cell; non-attackers
+ *           (Barricade, Amber Beacon) report null.
+ *   range — per-level array, or the scalar cell (Ember Vent "1 cell").
+ *   hp    — per-level HP (D14).
+ *   upg   — the incremental hammer cost of the NEXT level (costs[level]),
+ *           null at L3.
+ */
+function towerDisplayStats(towerId, level) {
+  const t = TOWERS[towerId];
+  const c = t.combat;
+  const l = Math.max(0, Math.min(HAMMER_MAX_LEVEL - 1, level - 1));
+  const dps = c.dmg == null ? null : c.rate == null ? c.dmg[l] : c.dmg[l] * c.rate[l];
+  const range = c.range == null ? null : Array.isArray(c.range) ? c.range[l] : c.range;
+  return {
+    dps,
+    range,
+    hp: t.hp[l],
+    upg: level >= HAMMER_MAX_LEVEL ? null : t.costs[level],
+  };
+}
+
+/** The hover-tooltip line: name · cost · DPS · range · HP · upgrade price. */
+function paletteTipText(towerId) {
+  const t = TOWERS[towerId];
+  const s = towerDisplayStats(towerId, 1);
+  return (
+    `${t.name} — cost ${t.costs[0]} coins · DPS ${s.dps == null ? '—' : fmtNum(s.dps)}` +
+    ` · range ${s.range == null ? '—' : `${fmtNum(s.range)} m`} · HP ${s.hp}` +
+    ` · upgrade → L2: ${s.upg} coins`
+  );
+}
+
+function buildPaletteDom() {
+  if (!paletteEl) return;
+  paletteEl.innerHTML = '';
+  TOWER_ORDER.forEach((id, i) => {
+    const t = TOWERS[id]; // catalog: name + placement cost
+    const b = document.createElement('button');
+    b.className = 'pslot';
+    b.dataset.tower = id;
+    const key = document.createElement('span');
+    key.className = 'pslotkey';
+    key.textContent = String(i + 1);
+    const name = document.createElement('span');
+    name.textContent = t.name;
+    const cost = document.createElement('span');
+    cost.className = 'pslotcost';
+    cost.textContent = `${t.costs[0]}`;
+    b.append(key, name, cost);
+    // Click = arm the ghost (§1.2 keys 1–7 do the same; the slot mirrors it).
+    b.addEventListener('click', () => {
+      if (!builder) return;
+      releaseTipLock();
+      builder.arm(id);
+      updateBuildHud();
+    });
+    // Hover tooltip (D27) — populated from the catalog on every enter.
+    b.addEventListener('mouseenter', () => {
+      paletteTipEl.textContent = paletteTipText(id);
+      paletteTipEl.hidden = false;
+    });
+    b.addEventListener('mouseleave', () => {
+      paletteTipEl.hidden = true;
+    });
+    paletteSlots.set(id, b);
+    paletteEl.append(b);
+  });
+}
+buildPaletteDom();
+
+// Per-frame visibility + armed highlight (signature-guarded like every chip).
+// The palette is build UI: live in both views and through time stop (D11),
+// hidden while an overlay owns the screen (uiMode ≠ 'game').
+let lastPaletteSig = '';
+function updatePalette() {
+  if (!paletteEl) return;
+  const show = Boolean(builder) && uiMode === 'game';
+  if (!show) {
+    paletteTipEl.hidden = true; // no zombie tooltip behind an overlay
+  }
+  const sig = `${show}|${builder ? builder.ghost.armed : ''}`;
+  if (sig === lastPaletteSig) return;
+  lastPaletteSig = sig;
+  paletteEl.hidden = !show;
+  for (const [id, b] of paletteSlots) {
+    b.classList.toggle('armed', show && builder.ghost.armed === id);
+  }
+}
+
+// --- §1.13 (D27): selected-tower panel ------------------------------------------
+// Selection feeds: a TD click on a placed tower (build mode disengaged —
+// §1.5 keeps LMB for building while engaged) and the hammer aim (existing
+// targeting: updateBuildAim's aimTower, both views). The panel closes on
+// deselect (click elsewhere, hammer off, tower gone, overlay, run teardown —
+// no zombie state, G11 class). Every number reads the §4.3 catalog; the live
+// HP/maxHP read the structure world (D14 towers carry HP).
+const towerPanelEl = document.getElementById('towerpanel');
+const towerPanelNameEl = document.getElementById('towerpanelname');
+const towerPanelRowsEl = document.getElementById('towerpanelrows');
+let selectedTile = null; // {x, z} — the TD-click selection, or null
+let lastPanelSig = '';
+
+function selectTowerAtCursor() {
+  if (!builder) return;
+  raycaster.setFromCamera(mouseNdc, camera);
+  const hits = raycaster.intersectObjects([...towerMeshes.values()], true);
+  let rec = null;
+  if (hits.length > 0) {
+    // Tower meshes are GLB groups — walk up to the tagged root.
+    let o = hits[0].object;
+    while (o && o.userData.tileKey == null) o = o.parent;
+    if (o) {
+      const [xs, zs] = o.userData.tileKey.split(',').map(Number);
+      rec = builder.towerAt(xs, zs);
+    }
+  }
+  if (!rec) {
+    // A click on the tower's tile but grazing the model's geometry still
+    // selects it — the same tile-snap semantics the hammer aim uses
+    // (updateBuildAim snaps hits[0].point to a tile): raycast the world,
+    // snap the hit point, take the tower standing on that tile.
+    const world = raycaster.intersectObjects(
+      terrainMeshes.concat([...towerMeshes.values()]),
+      true,
+    );
+    if (world.length > 0) {
+      const t = snapTile(world[0].point.x, world[0].point.z);
+      rec = builder.towerAt(t.x, t.z);
+    }
+  }
+  selectedTile = rec ? { x: rec.x, z: rec.z } : null; // click elsewhere closes
+}
+
+const panelRow = (k, v) =>
+  `<div class="trow"><span class="tkey">${k}</span><span>${v}</span></div>`;
+
+function updateTowerPanel() {
+  if (!towerPanelEl) return;
+  let rec = null;
+  if (builder && uiMode === 'game') {
+    if (builder.ghost.hammer && aimTower) rec = aimTower; // hammer aim (§1.2 H)
+    else if (selectedTile) rec = builder.towerAt(selectedTile.x, selectedTile.z);
+  }
+  if (!rec) {
+    lastPanelSig = '';
+    towerPanelEl.hidden = true;
+    return;
+  }
+  const t = TOWERS[rec.towerId];
+  const s = towerDisplayStats(rec.towerId, rec.level);
+  // Live HP from the structure world (s.rec links the placed record).
+  const st = structWorld
+    ? structWorld.structures().find((x) => x.rec === rec)
+    : null;
+  const hpText = st ? `${Math.round(st.hp)}/${st.maxHp}` : `${t.hp[rec.level - 1]}`;
+  const upgText =
+    rec.level >= HAMMER_MAX_LEVEL ? 'max level' : `${s.upg} coins`;
+  // Repair cost (§1.5/D14/D21): a destroyed tower's foundation comes back as
+  // a rebuild voucher at TOWER_REBUILD_FRACTION of the base cost — the one
+  // existing coin-priced restoration path; surfaced, never reinvented.
+  const repair = Math.round(t.costs[0] * TOWER_REBUILD_FRACTION);
+  const sig = `${rec.towerId}|${rec.level}|${hpText}`;
+  if (sig === lastPanelSig) return;
+  lastPanelSig = sig;
+  towerPanelEl.hidden = false;
+  towerPanelNameEl.textContent = `${t.name} — L${rec.level}`;
+  towerPanelRowsEl.innerHTML =
+    panelRow('DPS', s.dps == null ? '—' : fmtNum(s.dps)) +
+    panelRow('Range', s.range == null ? '—' : `${fmtNum(s.range)} m`) +
+    panelRow('HP', hpText) +
+    panelRow('Upgrade', upgText) +
+    panelRow('Repair (rebuild)', `${repair} coins`);
+}
+
 // --- P5 wave HUD (§4.1/§4.2) -------------------------------------------------
 // Top-right chip: wave state + field count, cottage HP, dawn Seeds. Written
 // only when the text changes (the loop calls it every frame).
@@ -345,13 +538,62 @@ function updateWaveHud() {
   const cotText = cottage.destroyed
     ? 'Cottage destroyed'
     : `Cottage ${cottage.hp}`;
-  const seedText = `Seeds ${director.seedsAtDawn()}`;
+  // §1.13 (D27): income/seed readout — the seed count (the run's Seeds at
+  // dawn, §4.11) plus the day-income the economy module already exposes:
+  // day.js's forageEarnedToday (stash + rock coins, Gold Tooth applied;
+  // reset every dawn). Existing data only — nothing new is simulated.
+  const income = dayCycle ? dayCycle.forageEarnedToday : 0;
+  const seedText = `Seeds ${director.seedsAtDawn()} · +${income} coins today`;
   const sig = `${waveText}|${cotText}|${seedText}`;
   if (sig === lastWaveHud) return;
   lastWaveHud = sig;
   waveInfoEl.textContent = waveText;
   cottageHpEl.textContent = cotText;
   seedsEl.textContent = seedText;
+}
+
+// --- §1.13 (D27): next-wave composition preview — ALWAYS visible ---------------
+// Icons × counts of the next wave, day included (D27: "not only from dusk
+// onward"). The counts are the §4.2 published row (waveRow) — the same
+// constants function G1/G7 diff against the document. Wave n = day n (D12);
+// during the night that wave already runs, so the next one is day + 1.
+const wavePrevEl = document.getElementById('waveprev');
+let lastWavePrevSig = '';
+
+/** Chip hue per enemy type — derived from the unlock order (cosmetic only). */
+function wavePrevDotColor(type, isBoss) {
+  if (isBoss) return 'hsl(350, 85%, 62%)';
+  const i = ENEMY_ORDER.indexOf(type);
+  return `hsl(${((i < 0 ? 0 : i) * 137) % 360}, 70%, 60%)`;
+}
+
+function updateWavePreview() {
+  if (!wavePrevEl) return;
+  if (!dayCycle) {
+    lastWavePrevSig = '';
+    wavePrevEl.hidden = true;
+    return;
+  }
+  const n = dayCycle.phase === 'night' ? dayCycle.day + 1 : dayCycle.day;
+  const row = waveRow(n); // §4.2 published row — constants source
+  const parts = [`<span>NEXT — wave ${n}</span>`];
+  for (const [type, count] of Object.entries(row.composition)) {
+    parts.push(
+      `<span class="wprevchip"><span class="wprevdot" style="background:${wavePrevDotColor(type, false)}"></span>` +
+        `${type} ×${count}</span>`,
+    );
+  }
+  if (row.boss) {
+    parts.push(
+      `<span class="wprevchip"><span class="wprevdot" style="background:${wavePrevDotColor(row.boss, true)}"></span>` +
+        `${row.boss} ×1</span>`,
+    );
+  }
+  const sig = `${n}|${parts.length}|${row.boss ?? ''}`;
+  if (sig === lastWavePrevSig) return;
+  lastWavePrevSig = sig;
+  wavePrevEl.hidden = false;
+  wavePrevEl.innerHTML = parts.join('');
 }
 
 // --- P7 weapon + day HUD, cottage shop (§1.2, §1.11, §4.7) ------------------
@@ -623,6 +865,7 @@ function syncTowerMeshes() {
         m.userData.silhouette = silhouetteFor(rec.towerId, rec.level);
       }
       m.userData.isTower = true; // probe/gate counting (the ghost shares unitBox)
+      m.userData.tileKey = k; // D27: TD click-selection maps a hit back to a tile
       towerMeshes.set(k, m);
       scene.add(m);
     }
@@ -1080,6 +1323,15 @@ function destroyRun() {
   aimValid = null;
   aimTower = null;
   ghostMesh.visible = false;
+  // §1.13 (D27): the selected-tower panel + palette tooltip die with the run
+  // — no zombie state across the restart cycles (G11 class).
+  selectedTile = null;
+  lastPanelSig = '';
+  if (towerPanelEl) towerPanelEl.hidden = true;
+  if (paletteTipEl) paletteTipEl.hidden = true;
+  lastPaletteSig = '';
+  lastWavePrevSig = '';
+  if (wavePrevEl) wavePrevEl.hidden = true;
   structWorld = null;
   towerCombat = null;
   director = null;
@@ -1511,6 +1763,10 @@ renderer.domElement.addEventListener('mousedown', (e) => {
       return;
     }
     if (viewManager.mode === 'td') {
+      // §1.13 (D27): TD click on a placed tower selects it (build mode is
+      // disengaged here — while engaged, LMB stays the build action above);
+      // a click elsewhere deselects and the panel closes.
+      selectTowerAtCursor();
       dragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
@@ -1886,6 +2142,8 @@ renderer.setAnimationLoop((nowMs) => {
   // TD cursor or FPS crosshair — through time stop included (D11).
   updateBuildAim();
   updateBuildHud(); // coins/tower-count fresh from any source (signature-guarded)
+  updatePalette(); // §1.13 (D27): palette visibility + armed highlight
+  updateTowerPanel(); // §1.13 (D27): selected-tower panel (TD click / hammer aim)
 
   // The P5/P6 wave sim (§2.3): structures sync from the builder registry,
   // the tower combat core fires (D20 events → FX meshes), the director
@@ -1914,6 +2172,7 @@ renderer.setAnimationLoop((nowMs) => {
       scout: scoutShimmer(metaState),
     });
     updateWaveHud();
+    updateWavePreview(); // §1.13 (D27): next-wave preview, always visible (D27)
     // §1.11 run end (P8): the cottage falling ends the run — bank the Seeds
     // and freeze the world behind the run-over screen (the loop is the only
     // watcher; the pause menu's Quit banks through the same path).

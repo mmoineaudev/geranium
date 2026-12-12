@@ -26,11 +26,22 @@
 //       the sim 0 dt (ticks invariant, render + camera live) in BOTH views;
 //       F1 or Esc closes → ticks resume. The wiring is pinned to main.js /
 //       index.html by source-text drift alarms, G5 [1] style.
+//   [8] D27 HUD additions (§1.13): the real DOM under headless chromium
+//       (G11's harness pattern — the game's own boot path): the 7 palette
+//       slots populate from the §4.3 catalog, every slot's hover tooltip
+//       matches the constants (name, cost, DPS, range, HP, upgrade price),
+//       the next-wave preview is visible during DAY with the §4.2
+//       composition, the income/seed readout carries the seed count + the
+//       day-income the economy module exposes, and the selected-tower panel
+//       (TD click AND hammer aim) matches the catalog for a placed tower.
+//       The new DOM rides the section's console-error sweep (G5 had none
+//       before D27 — G11 style: zero pageerror/console errors).
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G4: numbered checks,
 // loud failure, no silent passes.
 
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
@@ -46,6 +57,12 @@ import {
 } from '../../src/view/manager.js';
 import { createSimClock } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
+import {
+  TOWERS,
+  TOWER_ORDER,
+  waveRow,
+  TOWER_REBUILD_FRACTION,
+} from '../../src/constants.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DT = 1 / 60;
@@ -656,11 +673,334 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [8] D27 HUD additions (§1.13): palette hover tooltips + selected-tower
+//     panel + always-visible wave preview + income/seed readout — the REAL
+//     DOM under headless chromium (G11's harness pattern: the game's own
+//     boot path, real pointer events). Every expected number is recomputed
+//     here from constants.js — the catalog, the UI and the gate cannot
+//     drift. The section's console-error sweep covers the new DOM (G5 had
+//     no browser sweep before D27; G11 style).
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G5_PORT || 8992);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1500); // steady state: pools filled, no pending loads
+
+    // 8a. The four D27 elements exist; the palette carries exactly one slot
+    //     per catalog entry, each populated with the catalog's name + cost.
+    const dom = await page.evaluate(() => {
+      const q = (id) => document.getElementById(id);
+      const slots = [...document.querySelectorAll('#palette .pslot')];
+      return {
+        palette: Boolean(q('palette')),
+        palettetip: Boolean(q('palettetip')),
+        towerpanel: Boolean(q('towerpanel')),
+        waveprev: Boolean(q('waveprev')),
+        paletteHidden: q('palette').hidden,
+        waveprevHidden: q('waveprev').hidden,
+        slots: slots.map((s) => ({ tower: s.dataset.tower, text: s.textContent })),
+      };
+    });
+    if (
+      !dom.palette || !dom.palettetip || !dom.towerpanel || !dom.waveprev
+    ) {
+      fail(`[8a] missing D27 DOM: palette=${dom.palette} palettetip=${dom.palettetip} towerpanel=${dom.towerpanel} waveprev=${dom.waveprev}`);
+    } else if (dom.slots.length !== TOWER_ORDER.length) {
+      fail(`[8a] palette has ${dom.slots.length} slots ≠ ${TOWER_ORDER.length} catalog entries`);
+    } else {
+      let drift = null;
+      for (let i = 0; i < TOWER_ORDER.length; i++) {
+        const id = TOWER_ORDER[i];
+        const slot = dom.slots[i];
+        const t = TOWERS[id];
+        if (slot.tower !== id || !slot.text.includes(t.name) || !slot.text.includes(String(t.costs[0]))) {
+          drift = `slot ${i + 1}: tower=${slot.tower} text="${slot.text}" vs catalog ${id} (${t.name}, ${t.costs[0]})`;
+          break;
+        }
+      }
+      if (drift) fail(`[8a] palette slot drift from the §4.3 catalog: ${drift}`);
+      else if (dom.paletteHidden) fail('[8a] palette hidden during a live run (uiMode=game)');
+      else ok(`[8a] D27 DOM exists: #palette (${TOWER_ORDER.length} slots, names + costs == the §4.3 catalog), #palettetip, #towerpanel, #waveprev — palette visible in the run`);
+    }
+
+    // 8b. Hover EVERY slot → the tooltip populates with the catalog numbers
+    //     (name, cost, DPS, range, HP, upgrade price); leaving hides it.
+    {
+      const drifts = [];
+      for (let i = 1; i <= TOWER_ORDER.length; i++) {
+        await page.hover(`#palette .pslot:nth-child(${i})`);
+        const tip = await page.evaluate(() => {
+          const el = document.getElementById('palettetip');
+          return { hidden: el.hidden, text: el.textContent };
+        });
+        const id = TOWER_ORDER[i - 1];
+        const t = TOWERS[id];
+        const c = t.combat;
+        const dps = c.dmg == null ? '—' : String(c.rate == null ? c.dmg[0] : c.dmg[0] * c.rate[0]);
+        const range = c.range == null ? '—' : `${Array.isArray(c.range) ? c.range[0] : c.range} m`;
+        const want =
+          `${t.name} — cost ${t.costs[0]} coins · DPS ${dps} · range ${range} · HP ${t.hp[0]}` +
+          ` · upgrade → L2: ${t.costs[1]} coins`;
+        if (tip.hidden) drifts.push(`${id}: tooltip hidden on hover`);
+        else if (tip.text !== want) drifts.push(`${id}: "${tip.text}" != "${want}"`);
+      }
+      // Leave the palette: the tooltip must die (no zombie state).
+      await page.mouse.move(640, 300);
+      await sleep(100);
+      const after = await page.evaluate(() => document.getElementById('palettetip').hidden);
+      if (drifts.length > 0) {
+        fail(`[8b] palette hover tooltips drift from the catalog: ${drifts.join(' | ')}`);
+      } else if (!after) {
+        fail('[8b] palette tooltip survived mouseleave — zombie state');
+      } else {
+        ok(`[8b] all ${TOWER_ORDER.length} slot tooltips == the §4.3 catalog (name, cost, DPS = dmg×rate, range, HP, upgrade price), recomputed cell-by-cell; mouseleave hides the tooltip`);
+      }
+    }
+
+    // 8c. The next-wave preview is visible during DAY (D27: not only from
+    //     dusk onward) and carries the §4.2 published composition.
+    {
+      const state = await page.evaluate(() => ({
+        dayPhase: window.GERANIUM.dayPhase,
+        hidden: document.getElementById('waveprev').hidden,
+        text: document.getElementById('waveprev').textContent,
+      }));
+      const row1 = waveRow(1);
+      const drifts = [];
+      if (state.dayPhase !== 'day') drifts.push(`dayPhase=${state.dayPhase} (want day)`);
+      if (state.hidden) drifts.push('waveprev hidden during DAY');
+      if (!state.text.includes(`NEXT — wave 1`)) drifts.push(`missing the wave-1 header: "${state.text}"`);
+      for (const [type, count] of Object.entries(row1.composition)) {
+        if (!state.text.includes(`${type} ×${count}`)) drifts.push(`missing chip "${type} ×${count}" in "${state.text}"`);
+      }
+      if (drifts.length > 0) fail(`[8c] day-visible wave preview: ${drifts.join(' | ')}`);
+      else ok(`[8c] wave preview visible during DAY: "${state.text.trim()}" == waveRow(1) (${Object.entries(row1.composition).map(([t, c]) => `${t} ×${c}`).join(', ')})`);
+    }
+
+    // 8d. Income/seed readout: seed count + the day-income the economy
+    //     module exposes (day.js forageEarnedToday) — read through the
+    //     probes, asserted against the DOM text.
+    {
+      const r = await page.evaluate(() => ({
+        seeds: window.GERANIUM.seeds,
+        forage: window.GERANIUM.forageToday,
+        text: document.getElementById('seedshud').textContent,
+      }));
+      const wantSeeds = `Seeds ${r.seeds}`;
+      const wantIncome = `+${r.forage.earned} coins today`;
+      if (!r.text.includes(wantSeeds) || !r.text.includes(wantIncome)) {
+        fail(`[8d] income/seed readout: "${r.text}" does not carry "${wantSeeds}" + "${wantIncome}" (probe: seeds=${r.seeds}, forage=${JSON.stringify(r.forage)})`);
+      } else {
+        ok(`[8d] income/seed readout populated from existing module state: "${r.text}" (seedsAtDawn + day.js forageEarnedToday)`);
+      }
+    }
+
+    // 8e. The selected-tower panel, BOTH feeds: place a tower through the
+    //     real UI (palette click → aim → LMB — the only tower the starting
+    //     ledger affords is the Barricade, §4.1), then (i) hammer-aim it
+    //     and (ii) TD-click it — the panel must match the catalog for the
+    //     known tower, and close on deselect. The Barricade also exercises
+    //     the null-DPS/range path (a chew-blocker, not an attacker).
+    {
+      const spot = await page.evaluate(() => {
+        const G = window.GERANIUM;
+        const cot = G.island.meta.cottage;
+        for (let r = 4; r < 34; r += 1) {
+          for (let a = 0; a < 32; a += 1) {
+            const x = Math.round(cot.x + r * Math.cos((a / 32) * Math.PI * 2));
+            const z = Math.round(cot.z + r * Math.sin((a / 32) * Math.PI * 2));
+            if (G.builder.validityAt('barricade', x, z).valid) return { x, z };
+          }
+        }
+        return null;
+      });
+      if (!spot) {
+        fail('[8e] no valid barricade tile near the cottage — the selection flow cannot run');
+      } else {
+        // Center the TD rig on the tile (pan is speed = K × zoom; dt = 1 s).
+        await page.evaluate(
+          ({ x, z, kBase }) => {
+            const G = window.GERANIUM;
+            const K = kBase * G.zoom;
+            G.view.pan(-(z + 0.5 - G.view.target.z) / K, (x + 0.5 - G.view.target.x) / K, 1);
+          },
+          { ...spot, kBase: TD_PAN_SPEED_K },
+        );
+        await sleep(300);
+        // Project the tile centre to screen pixels through the live camera.
+        const screen = await page.evaluate(async ({ x, z }) => {
+          const THREE = await import('/vendor/three/three.module.js');
+          const G = window.GERANIUM;
+          const v = new THREE.Vector3(x + 0.5, G.island.surfaceY(x, z) + 0.6, z + 0.5).project(G.camera);
+          const r = G.renderer.domElement.getBoundingClientRect();
+          return {
+            sx: r.left + ((v.x + 1) / 2) * r.width,
+            sy: r.top + ((1 - v.y) / 2) * r.height,
+          };
+        }, spot);
+
+        // Arm through the palette slot (click = the keys 1–7 binding).
+        // Barricade is catalog slot 5 (TOWER_ORDER).
+        const slotNo = TOWER_ORDER.indexOf('barricade') + 1;
+        await page.click(`#palette .pslot:nth-child(${slotNo})`);
+        await sleep(350); // a few frames: updatePalette's signature must turn over
+        const armedState = await page.evaluate(() => ({
+          armed: window.GERANIUM.buildArmed,
+          slotArmed: document.querySelectorAll('#palette .pslot.armed').length,
+        }));
+        if (armedState.armed !== 'barricade' || armedState.slotArmed !== 1) {
+          fail(`[8e] palette click did not arm Barricade (armed=${armedState.armed}, highlighted=${armedState.slotArmed})`);
+        } else {
+          // Aim + place through the real build path.
+          await page.mouse.move(screen.sx, screen.sy);
+          await sleep(250);
+          const aim = await page.evaluate(() => ({
+            tile: window.GERANIUM.aimTile,
+            valid: window.GERANIUM.aimValid,
+          }));
+          await page.mouse.click(screen.sx, screen.sy);
+          await sleep(200);
+          const placed = await page.evaluate(() => window.GERANIUM.buildCount);
+          if (
+            !aim.tile || aim.tile.x !== spot.x || aim.tile.z !== spot.z || aim.valid !== true
+          ) {
+            fail(`[8e] aim did not land on the target tile: ${JSON.stringify(aim)} vs (${spot.x}, ${spot.z})`);
+          } else if (placed !== 1) {
+            fail(`[8e] placement through the palette click failed (buildCount=${placed})`);
+          } else {
+            ok(`[8e] palette click armed Barricade (slot highlighted) and placed it at (${spot.x}, ${spot.z}) through the real build path`);
+          }
+          // RMB cancels the ghost (§1.2).
+          await page.mouse.click(screen.sx, screen.sy, { button: 'right' });
+          await sleep(150);
+
+          // Feed (i): hammer aim — the existing targeting (updateBuildAim's
+          // aimTower) drives the panel.
+          await page.keyboard.press('h');
+          await sleep(100);
+          await page.mouse.move(screen.sx, screen.sy);
+          await sleep(300);
+          const hammer = await page.evaluate(() => ({
+            aim: window.GERANIUM.aimTowerTile,
+            panelHidden: document.getElementById('towerpanel').hidden,
+          }));
+          const aimOk =
+            hammer.aim && hammer.aim[0] === spot.x && hammer.aim[1] === spot.z;
+          if (!aimOk || hammer.panelHidden) {
+            fail(`[8e] hammer aim did not feed the panel: aimTowerTile=${JSON.stringify(hammer.aim)}, panelHidden=${hammer.panelHidden}`);
+          } else {
+            ok('[8e] hammer aim on the placed tower feeds the panel (existing targeting reused)');
+          }
+          await page.mouse.click(screen.sx, screen.sy, { button: 'right' }); // cancel hammer
+          // Poll until hidden (≤2 s): a zombie panel never hides, so the
+          // poll still fails on a real leak — a frame hitch just can't flake.
+          let hammerOff = false;
+          for (let i = 0; i < 20 && !hammerOff; i++) {
+            hammerOff = await page.evaluate(() => document.getElementById('towerpanel').hidden);
+            if (!hammerOff) await sleep(100);
+          }
+          if (!hammerOff) fail('[8e] panel survived hammer cancel — zombie state');
+
+          // Feed (ii): TD click selection — the panel must match the catalog.
+          await page.mouse.click(screen.sx, screen.sy);
+          await sleep(250);
+          const panel = await page.evaluate(() => ({
+            hidden: document.getElementById('towerpanel').hidden,
+            name: document.getElementById('towerpanelname').textContent,
+            rows: document.getElementById('towerpanelrows').textContent,
+          }));
+          const barr = TOWERS.barricade;
+          const dpsWant = barr.combat.dmg == null ? '—' : String(barr.combat.dmg[0]);
+          const rangeWant = barr.combat.range == null ? '—' : `${barr.combat.range[0]} m`;
+          const repairWant = String(Math.round(barr.costs[0] * TOWER_REBUILD_FRACTION));
+          const want = [
+            `DPS${dpsWant}`,
+            `Range${rangeWant}`,
+            `HP${barr.hp[0]}/${barr.hp[0]}`,
+            `Upgrade${barr.costs[1]} coins`,
+            `Repair (rebuild)${repairWant} coins`,
+          ];
+          const miss = want.filter((w) => !panel.rows.includes(w));
+          if (panel.hidden) {
+            fail('[8e] TD click on the tower did not open the panel');
+          } else if (!panel.name.includes('Barricade') || !panel.name.includes('L1')) {
+            fail(`[8e] panel name "${panel.name}" != Barricade L1`);
+          } else if (miss.length > 0) {
+            fail(`[8e] panel rows drift from the catalog: missing ${miss.join(', ')} — got "${panel.rows}"`);
+          } else {
+            ok(`[8e] selected-tower panel == the §4.3 catalog for the known tower (TD click): "${panel.name}" · ${want.join(' · ')}`);
+          }
+
+          // Deselect: click elsewhere → the panel closes (no zombie state).
+          await page.mouse.click(screen.sx + 160, screen.sy + 120);
+          let closed = false;
+          for (let i = 0; i < 20 && !closed; i++) {
+            closed = await page.evaluate(() => document.getElementById('towerpanel').hidden);
+            if (!closed) await sleep(100);
+          }
+          if (!closed) fail('[8e] click elsewhere did not close the panel');
+          else ok('[8e] click elsewhere closes the panel (deselect, no zombie state)');
+        }
+      }
+    }
+
+    // 8f. Console-error sweep over the whole window — boot + every D27
+    //     interaction above (G5's sweep for the new DOM, G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[8f] zero pageerror/console errors across boot + the full D27 interaction window');
+      } else {
+        fail(`[8f] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (e) {
+    fail(`[8] D27 window crashed: ${e && e.message ? e.message : e}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, zero console errors, §1.10 constants match the doc.',
 );
 process.exit(0);
