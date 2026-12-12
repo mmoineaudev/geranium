@@ -15,31 +15,41 @@
 //   [3] paid-ammo caps (D15): resupply never crosses the reserve cap, costs
 //       exactly rounds × the §4.4 per-round price, failed buys move nothing,
 //       Pip's reserve is infinite and free
-//   [4] day-income band (§1.6/O3/R11): §4.7 counts + ranges parsed live from
-//       SPEC.html; the typical-sweep income curve stays in the published
-//       90–160 band over 20 simulated days
+//   [4] day-income band (§1.6/O3/R11): §4.7 counts + ranges and the §4.1
+//       day-income row parsed live from SPEC.html; the typical-sweep income
+//       curve stays in the published 108–192 band (D30: 90–160 ×1.2) over
+//       20 simulated days
 //   [5] buff expiry at dusk (§4.7/D12): uncollected buffs fade when the bell
 //       rings, "until dusk" buffs end with it, War Bloom ends at dawn, Gold
 //       Tooth pays the NEXT day only, dusk is the published 60 s
 //   [6] rock law: one payout per rock per day, F-reach distance-checked,
 //       rocks repopulate at dawn
-//   [7] determinism (D7 extended): the same day number always lays out the
-//       same island pickups
-//   [8] dawn income: the Beacon's +8 lands on the ledger at every dawn
+//   [7] determinism (D7 extended) + daily re-randomization (D30): the same
+//       day number always lays out the same island pickups, AND consecutive
+//       days lay out DIFFERENT pickups (loot appears randomly each day)
+//   [8] dawn income: the Beacon's +10 lands on the ledger at every dawn
 //   [9] meta (P8, §1.11/§1.12/§4.11, D6/D21): the §1.12 catalog diffed live
 //       against SPEC.html; the Seeds formula vs §1.12's worked example;
 //       purchase caps/atomicity; every effect law (purse/roots/hands/thumb/
 //       bell/scout) incl. the builder/day-cycle/cottage/scout wiring; the
 //       §4.11 storage contract — corruption fallback, bounds on load and on
 //       purchase, run state never persisted
+//   [10] economy ratio band (D30, §4.1/§4.2): the §4.2 checkpoint table's
+//       derived rows recompute from the constants (reqDPS = EHP/CLEAR_T via
+//       waveEHP, availDPS = cumCoins × 44/120 × COVERAGE, ratio = their
+//       quotient); every ratio inside [RATIO_BAND_MIN, RATIO_BAND_MAX] =
+//       [1.2, 6.8] and the published cells match the recompute exactly —
+//       the doc↔code drift alarm the §4.1 row promises ("G7/G9")
 //
-// The income band is an EXPECTED-VALUE target (§1.6: "90–160 coins typical
-// sweep", adopted per D21/O3). Per-day strictness is arithmetically impossible
-// under the published per-item ranges: a FULL sweep already bottoms out at
-// 10×5 + 8×15 = 170 > 160, and any partial policy has uniform-value variance
-// wide enough to cross 90/160 on individual days. G9 therefore asserts the
-// 20-day MEAN inside the published band plus a documented per-day envelope
-// [60, 200] — drift in either direction (too rich / too poor, R11) breaks it.
+// The income band is an EXPECTED-VALUE target (§1.6: "108–192 coins typical
+// sweep", D30 ruling — the D21/O3 90–160 band ×1.2 on every coin source).
+// Per-day strictness is arithmetically impossible under the published
+// per-item ranges: a FULL sweep already bottoms out at 10×6 + 8×18 = 204 >
+// 192, and any partial policy has uniform-value variance wide enough to
+// cross 108/192 on individual days. G9 therefore asserts the 20-day MEAN
+// inside the published band plus a documented per-day envelope [72, 240]
+// (the pre-D30 [60, 200] envelope ×1.2) — drift in either direction (too
+// rich / too poor, R11) breaks it.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G8: numbered checks, loud
 // failure, no silent passes. P8 lands the meta section [9] (§3.1 gate
@@ -70,6 +80,14 @@ import {
   META_SCHEMA_VERSION,
   META_UPGRADES,
   META_ORDER,
+  DAY_INCOME_MIN,
+  DAY_INCOME_MAX,
+  RATIO_BAND_MIN,
+  RATIO_BAND_MAX,
+  CLEAR_T_S,
+  DPS_PER_COIN,
+  COVERAGE,
+  waveEHP,
 } from '../../src/constants.js';
 import { decodeIslandData } from '../../src/world/island.js';
 import { createBuilder } from '../../src/build/place.js';
@@ -421,6 +439,19 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
     }
   }
 
+  // §4.1 "Day income target" row ↔ DAY_INCOME_MIN/MAX (D30 drift alarm).
+  {
+    const sec = spec.slice(spec.indexOf('<h2 id="constants">'), spec.indexOf('<h2 id="wavestable">'));
+    const m = sec.match(/Day income target<\/td><td>(\d+)–(\d+) coins/);
+    if (!m) {
+      bBad('§4.1 parse: "Day income target" row not found');
+    } else if (+m[1] !== DAY_INCOME_MIN || +m[2] !== DAY_INCOME_MAX) {
+      bBad(`§4.1 doc↔code drift: day income ${m[1]}–${m[2]} ≠ constants ${DAY_INCOME_MIN}–${DAY_INCOME_MAX}`);
+    } else {
+      ok(`§4.1 doc↔code: day income target ${m[1]}–${m[2]} == DAY_INCOME_MIN/MAX (D30 band)`);
+    }
+  }
+
   // 20 simulated days, typical sweep = 1/4 coverage (documented above).
   const e = makeEconomy();
   const { builder, dayCycle } = e;
@@ -473,14 +504,17 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
   const mean = incomes.reduce((a, b) => a + b, 0) / incomes.length;
   const min = Math.min(...incomes);
   const max = Math.max(...incomes);
-  if (!(mean >= 90 && mean <= 160)) {
-    bBad(`income band: 20-day mean ${mean.toFixed(1)} outside the published 90–160 (§1.6/O3)`);
+  // Documented per-day envelope: the pre-D30 [60, 200] ×1.2 (D30 ruling).
+  const ENV_MIN = 72;
+  const ENV_MAX = 240;
+  if (!(mean >= DAY_INCOME_MIN && mean <= DAY_INCOME_MAX)) {
+    bBad(`income band: 20-day mean ${mean.toFixed(1)} outside the published ${DAY_INCOME_MIN}–${DAY_INCOME_MAX} (§1.6/O3, D30)`);
   }
-  if (min < 60 || max > 200) {
-    bBad(`income envelope: day range [${min}, ${max}] outside the documented [60, 200] envelope`);
+  if (min < ENV_MIN || max > ENV_MAX) {
+    bBad(`income envelope: day range [${min}, ${max}] outside the documented [${ENV_MIN}, ${ENV_MAX}] envelope`);
   }
   if (bad === 0) {
-    ok(`income band: 20-day typical sweep (1/4 coverage) — mean ${mean.toFixed(1)} ∈ [90, 160], per-day [${min}, ${max}] ⊂ [60, 200] envelope`);
+    ok(`income band: 20-day typical sweep (1/4 coverage) — mean ${mean.toFixed(1)} ∈ [${DAY_INCOME_MIN}, ${DAY_INCOME_MAX}], per-day [${min}, ${max}] ⊂ [${ENV_MIN}, ${ENV_MAX}] envelope`);
   }
   check(bad === 0, bad === 0 ? 'G9 [4] day-income band GREEN' : `income band: ${bad} violation(s)`);
 }
@@ -663,8 +697,11 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
 }
 
 // ---------------------------------------------------------------------------
-// [7] Determinism (D7 extended): the same day number lays out the same
-//     pickups — two independent cycles must agree exactly.
+// [7] Determinism (D7 extended) + daily re-randomization (D30): the same day
+//     number lays out the same pickups — two independent cycles must agree
+//     exactly — AND consecutive days must lay out DIFFERENT positions (the
+//     owner order: loot appears randomly each day; the day number seeds the
+//     mulberry32 stream, so day 2's dawn never re-uses day 1's layout).
 // ---------------------------------------------------------------------------
 {
   let bad = 0;
@@ -687,20 +724,37 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
     bad++;
     fail('determinism: two cycles diverged — pickup layouts differ');
   }
+  // D30: consecutive days differ — full layout AND position set (a day that
+  // re-used the previous day's positions with new values would violate the
+  // owner order "loot appears randomly each day").
+  for (let d = 0; d < 4; d++) {
+    if (sigA[d] === sigA[d + 1]) { bad++; fail(`daily randomization: day ${d + 2} re-used day ${d + 1}'s layout`); }
+  }
+  {
+    const posSig = (e) => e.dayCycle.pickups().map((p) => `${p.x},${p.z}`).sort().join('|');
+    const c = makeEconomy();
+    let prev = posSig(c);
+    for (let day = 2; day <= 5; day++) {
+      endDay(c, 0);
+      const cur = posSig(c);
+      if (cur === prev) { bad++; fail(`daily randomization: day ${day} position set == day ${day - 1}'s`); }
+      prev = cur;
+    }
+  }
   if (daySeed(3) !== daySeed(3) || daySeed(3) === daySeed(4)) {
     bad++;
     fail('determinism: daySeed unstable or colliding across days');
   }
-  if (bad === 0) ok(`determinism: 5 days × two independent cycles — identical layouts (D7 "identical map" extended to pickups)`);
-  check(bad === 0, bad === 0 ? 'G9 [7] determinism GREEN' : `determinism: ${bad} violation(s)`);
+  if (bad === 0) ok(`determinism + daily randomization: 5 days × two independent cycles — identical layouts day-for-day (D7); 4 consecutive-day pairs all differ in positions (D30 "loot appears randomly each day")`);
+  check(bad === 0, bad === 0 ? 'G9 [7] determinism + daily randomization GREEN' : `determinism: ${bad} violation(s)`);
 }
 
 // ---------------------------------------------------------------------------
-// [8] Dawn income: the Beacon's +8 per dawn lands on the ledger.
+// [8] Dawn income: the Beacon's +10 per dawn lands on the ledger (D30: 8 → 10).
 // ---------------------------------------------------------------------------
 {
   let bad = 0;
-  if (BEACON_DAWN_INCOME !== 8) { bad++; fail(`dawn income: BEACON_DAWN_INCOME ${BEACON_DAWN_INCOME} ≠ 8 (§1.6/§1.11)`); }
+  if (BEACON_DAWN_INCOME !== 10) { bad++; fail(`dawn income: BEACON_DAWN_INCOME ${BEACON_DAWN_INCOME} ≠ 10 (§1.6/§1.11, D30)`); }
   const e = makeEconomy();
   e.dayCycle.ringBell();
   let guard = 0;
@@ -1089,9 +1143,92 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
 }
 
 // ---------------------------------------------------------------------------
+// [10] Economy ratio band (D30, §4.1/§4.2) — the §4.2 checkpoint table's
+//      derived rows recompute from the constants, every ratio stays inside
+//      the published band, and the §4.1 band row matches RATIO_BAND_MIN/MAX.
+//      Model: reqDPS(n) = waveEHP(n) / CLEAR_T_S (the EHP law is unchanged —
+//      D30 moved coins, not HP); availDPS(n) = cumCoins(n) × DPS_PER_COIN ×
+//      COVERAGE; ratio = availDPS/reqDPS. cumCoins is the published model
+//      input (D30: ×1.2 on every coin source, integer-rounded at source).
+//      Integer cells round half-up-ish via Math.round, ratios to 2 decimals —
+//      the published table's own convention (verified against the pre-D30
+//      rows: 5.61 = round2(140 × 0.1283…/3.2), etc.).
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (msg) => { bad++; fail(msg); };
+  const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+
+  // §4.1 band row ↔ RATIO_BAND_MIN/MAX.
+  {
+    const m = spec.match(/Economy ratio band<\/td><td>[^<]*<strong>\[([\d.]+), ([\d.]+)\]<\/strong>/);
+    if (!m) bBad('§4.1 parse: "Economy ratio band" row not found');
+    else if (+m[1] !== RATIO_BAND_MIN || +m[2] !== RATIO_BAND_MAX) {
+      bBad(`§4.1 doc↔code drift: ratio band [${m[1]}, ${m[2]}] ≠ constants [${RATIO_BAND_MIN}, ${RATIO_BAND_MAX}]`);
+    } else ok(`§4.1 doc↔code: ratio band [${m[1]}, ${m[2]}] == RATIO_BAND_MIN/MAX (D30: 6.0 → 6.8)`);
+  }
+
+  // §4.2 checkpoint table: derived rows recompute + band assertion.
+  const i = spec.indexOf('<p><strong>Economy checkpoints</strong>');
+  const j = spec.indexOf('<h2 id="towertable">');
+  if (i < 0 || j < 0 || j <= i) {
+    bBad('SPEC.html: §4.2 economy checkpoint block not found');
+  } else {
+    const block = spec.slice(i, j);
+    const cellsOf = (label) => {
+      const m = block.match(new RegExp(`<tr><td>${label}</td>([\\s\\S]*?)</tr>`));
+      if (!m) return null;
+      return [...m[1].matchAll(/<td>([\s\S]*?)<\/td>/g)]
+        .map((c) => c[1].replace(/<[^>]+>/g, '').trim());
+    };
+    const waveM = block.match(/<tr><th>wave<\/th>([\s\S]*?)<\/tr>/);
+    const waves = waveM ? [...waveM[1].matchAll(/<th>(\d+)<\/th>/g)].map((m) => +m[1]) : [];
+    const rows = {
+      cumCoins: cellsOf('cumCoins'),
+      reqDPS: cellsOf('reqDPS'),
+      availDPS: cellsOf('availDPS'),
+      ratio: cellsOf('ratio'),
+    };
+    if (!waves.length || Object.values(rows).some((r) => !r || r.length !== waves.length)) {
+      bBad('§4.2 checkpoint table: wave header or cumCoins/reqDPS/availDPS/ratio rows not parseable');
+    } else {
+      const intOf = (s) => Number.parseInt(s.replace(/[^\d]/g, ''), 10); // '1 639' → 1639
+      const r2 = (x) => Math.round(x * 100) / 100;
+      let minR = Infinity; let maxR = -Infinity; let minW = 0; let maxW = 0;
+      let cellBad = 0;
+      for (let k = 0; k < waves.length; k++) {
+        const n = waves[k];
+        const cum = intOf(rows.cumCoins[k]);
+        const reqExact = waveEHP(n) / CLEAR_T_S;
+        const availExact = cum * DPS_PER_COIN * COVERAGE;
+        const ratioExact = availExact / reqExact;
+        if (intOf(rows.reqDPS[k]) !== Math.round(reqExact)) {
+          cellBad++; bBad(`§4.2 wave ${n}: reqDPS cell ${rows.reqDPS[k]} ≠ round(${waveEHP(n)}/${CLEAR_T_S}) = ${Math.round(reqExact)}`);
+        }
+        if (intOf(rows.availDPS[k]) !== Math.round(availExact)) {
+          cellBad++; bBad(`§4.2 wave ${n}: availDPS cell ${rows.availDPS[k]} ≠ round(${cum} × 44/120 × ${COVERAGE}) = ${Math.round(availExact)}`);
+        }
+        if (Math.abs(Number.parseFloat(rows.ratio[k]) - r2(ratioExact)) > 1e-9) {
+          cellBad++; bBad(`§4.2 wave ${n}: ratio cell ${rows.ratio[k]} ≠ ${r2(ratioExact).toFixed(2)} (recompute)`);
+        }
+        if (!(ratioExact >= RATIO_BAND_MIN && ratioExact <= RATIO_BAND_MAX)) {
+          bBad(`§4.2 wave ${n}: ratio ${ratioExact.toFixed(2)} outside [${RATIO_BAND_MIN}, ${RATIO_BAND_MAX}]`);
+        }
+        if (ratioExact < minR) { minR = ratioExact; minW = n; }
+        if (ratioExact > maxR) { maxR = ratioExact; maxW = n; }
+      }
+      if (cellBad === 0 && bad === 0) {
+        ok(`§4.2 economy checkpoints: ${waves.length} waves recompute from constants (reqDPS = EHP/${CLEAR_T_S}, availDPS = cumCoins × 44/120 × ${COVERAGE}) — ratios [min ${minR.toFixed(2)} @ wave ${minW}, max ${maxR.toFixed(2)} @ wave ${maxW}] all inside [${RATIO_BAND_MIN}, ${RATIO_BAND_MAX}] (D30 band)`);
+      }
+    }
+  }
+  check(bad === 0, bad === 0 ? 'G9 [10] economy ratio band GREEN' : `ratio band: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
 console.log('');
 if (failures === 0) {
-  console.log('G9: GREEN — ledger conservation (20 days), paid-ammo caps (D15), day-income band 90–160, buff dusk expiry, rock law, determinism, dawn income, meta (§1.11/§1.12/§4.11)');
+  console.log('G9: GREEN — ledger conservation (20 days), paid-ammo caps (D15), day-income band 108–192 (D30), buff dusk expiry, rock law, determinism + daily-random loot, dawn income, ratio band [1.2, 6.8], meta (§1.11/§1.12/§4.11)');
   process.exit(0);
 } else {
   console.log(`G9: RED (${failures} failure${failures === 1 ? '' : 's'})`);

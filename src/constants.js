@@ -115,28 +115,32 @@ export function bossForWave(n) {
 // Catalogs — base stats at wave 1 (§4.5 enemies, §4.6 bosses)
 // --------------------------------------------------------------------------
 
+// D30 (owner order 2026-12-12): every coin income source ×1.2, rounded to
+// the nearest integer at source. Mb(n) slope and all costs UNCHANGED — coins
+// only. Old → new: 4→5 5→6 12→14 8→10 9→11 14→17 12→14 6→7 10→12 11→13.
 export const ENEMIES = Object.freeze({
-  creepling: Object.freeze({ unlock: 1, hp: 30, bounty: 4, siege: 5, speed: 2.2 }),
-  skitter: Object.freeze({ unlock: 3, hp: 18, bounty: 5, siege: 3, speed: 3.4 }),
-  boulder: Object.freeze({ unlock: 5, hp: 140, bounty: 12, siege: 20, speed: 1.4 }),
-  moth: Object.freeze({ unlock: 7, hp: 26, bounty: 8, siege: 6, speed: 2.8 }),
-  mole: Object.freeze({ unlock: 9, hp: 45, bounty: 9, siege: 8, speed: 2.0 }),
-  carapace: Object.freeze({ unlock: 11, hp: 80, bounty: 14, siege: 12, speed: 1.6 }),
-  spore: Object.freeze({ unlock: 13, hp: 40, bounty: 12, siege: 7, speed: 1.8 }),
-  blob: Object.freeze({ unlock: 15, hp: 55, bounty: 6, siege: 6, speed: 2.0 }),
-  sapper: Object.freeze({ unlock: 17, hp: 25, bounty: 10, siege: 15, speed: 3.8 }),
-  phantom: Object.freeze({ unlock: 19, hp: 35, bounty: 11, siege: 8, speed: 2.4 }),
+  creepling: Object.freeze({ unlock: 1, hp: 30, bounty: 5, siege: 5, speed: 2.2 }),
+  skitter: Object.freeze({ unlock: 3, hp: 18, bounty: 6, siege: 3, speed: 3.4 }),
+  boulder: Object.freeze({ unlock: 5, hp: 140, bounty: 14, siege: 20, speed: 1.4 }),
+  moth: Object.freeze({ unlock: 7, hp: 26, bounty: 10, siege: 6, speed: 2.8 }),
+  mole: Object.freeze({ unlock: 9, hp: 45, bounty: 11, siege: 8, speed: 2.0 }),
+  carapace: Object.freeze({ unlock: 11, hp: 80, bounty: 17, siege: 12, speed: 1.6 }),
+  spore: Object.freeze({ unlock: 13, hp: 40, bounty: 14, siege: 7, speed: 1.8 }),
+  blob: Object.freeze({ unlock: 15, hp: 55, bounty: 7, siege: 6, speed: 2.0 }),
+  sapper: Object.freeze({ unlock: 17, hp: 25, bounty: 12, siege: 15, speed: 3.8 }),
+  phantom: Object.freeze({ unlock: 19, hp: 35, bounty: 13, siege: 8, speed: 2.4 }),
 });
 
 /** Enemy ids in unlock order — the round-robin distribution order (§4.2). */
 export const ENEMY_ORDER = Object.freeze(Object.keys(ENEMIES));
 
+// D30: boss bounties ×1.2 (90→108 80→96 85→102 85→102 150→180); HP/siege/speed unchanged.
 export const BOSSES = Object.freeze({
-  warden: Object.freeze({ hp: 900, bounty: 90, siege: 20, speed: 1.2 }),
-  brood_mother: Object.freeze({ hp: 700, bounty: 80, siege: 12, speed: 2.0 }),
-  tunnel_king: Object.freeze({ hp: 800, bounty: 85, siege: 15, speed: 1.8 }),
-  frost_revenant: Object.freeze({ hp: 750, bounty: 85, siege: 12, speed: 1.6 }),
-  geranium: Object.freeze({ hp: 1400, bounty: 150, siege: 15, speed: 1.0 }),
+  warden: Object.freeze({ hp: 900, bounty: 108, siege: 20, speed: 1.2 }),
+  brood_mother: Object.freeze({ hp: 700, bounty: 96, siege: 12, speed: 2.0 }),
+  tunnel_king: Object.freeze({ hp: 800, bounty: 102, siege: 15, speed: 1.8 }),
+  frost_revenant: Object.freeze({ hp: 750, bounty: 102, siege: 12, speed: 1.6 }),
+  geranium: Object.freeze({ hp: 1400, bounty: 180, siege: 15, speed: 1.0 }),
 });
 
 // --------------------------------------------------------------------------
@@ -241,10 +245,10 @@ export function waveRow(n) {
 export const DAY_LENGTH_S = 240; // §4.1: day ≈ 4 min, or until bell/Enter (D12)
 export const DUSK_LENGTH_S = 60; // §4.1: dusk window (D12) <amber>
 export const COTTAGE_HP = 100; // §4.1: no base-game repair <amber>
-export const START_COINS = 50; // §4.1 <amber>
-export const ONE_TIME_ROCK_PAYOUT = 90; // §4.1 note: "+≈90 one-time rock payout" <amber>
-export const DAY_INCOME_MIN = 90; // §4.1: 90–160 coins typical sweep (G9 band)
-export const DAY_INCOME_MAX = 160;
+export const START_COINS = 50; // §4.1 <amber> — NOT income: the starting grant, D30 leaves it
+export const ONE_TIME_ROCK_PAYOUT = 108; // §4.1 note: "+≈108 one-time rock payout" (D30: 90 ×1.2) <amber>
+export const DAY_INCOME_MIN = 108; // §4.1: 108–192 coins typical sweep (D30: 90–160 ×1.2; G9 band)
+export const DAY_INCOME_MAX = 192;
 export const SEEDS_PER_WAVE = 10; // §4.1: waves × 10 + coins // 100 <amber>
 export const SEEDS_COIN_DIVISOR = 100;
 export const TOWER_REBUILD_FRACTION = 0.5; // §4.1: 50 % of base cost (D14) <amber>
@@ -254,17 +258,17 @@ export const BOLT_L1_DPS = 44; // §4.1 baseline: Bolt Turret L1
 export const BOLT_L1_COST = 120;
 export const DPS_PER_COIN = BOLT_L1_DPS / BOLT_L1_COST; // §4.1: ≈ 0.367
 export const RATIO_BAND_MIN = 1.2; // §4.1: coverage-folded availDPS/reqDPS band
-export const RATIO_BAND_MAX = 6.0;
-// §4.7 daily pickups (adopted counts, D21)
+export const RATIO_BAND_MAX = 6.8; // D30: 6.0 → 6.8 — cumCoins ×1.2 scales every ratio (owner order)
+// §4.7 daily pickups (adopted counts, D21; D30 values ×1.2, integer-rounded)
 export const STASH_COUNT = 10;
-export const STASH_COIN_MIN = 5;
-export const STASH_COIN_MAX = 40;
+export const STASH_COIN_MIN = 6; // D30: 5 → 6
+export const STASH_COIN_MAX = 48; // D30: 40 → 48
 export const ROCK_COUNT = 8;
-export const ROCK_PAYOUT_MIN = 15;
-export const ROCK_PAYOUT_MAX = 40;
+export const ROCK_PAYOUT_MIN = 18; // D30: 15 → 18
+export const ROCK_PAYOUT_MAX = 48; // D30: 40 → 48
 export const BUFF_PICKUP_MIN = 3;
 export const BUFF_PICKUP_MAX = 5;
-export const BEACON_DAWN_INCOME = 8; // §1.6/§1.11: +8 coins at every dawn
+export const BEACON_DAWN_INCOME = 10; // §1.6/§1.11: +10 coins at every dawn (D30: 8 ×1.2 = 9.6 → 10)
 
 // --------------------------------------------------------------------------
 // Weapon kit (§4.4 catalog, §1.7, D10/D15 — added at P7; G8 diffs the table
@@ -502,7 +506,7 @@ export const TOWERS = Object.freeze({
       range: Object.freeze([6, 7, 8]),         // "aura 6/7/8 m"
       auraPct: Object.freeze([0.15, 0.20, 0.25]), // "+15/+20/+25 % tower damage"
       auraCap: 0.30,                           // "(stacks to +30 %)"
-      dawnCoins: Object.freeze([8, 12, 16]),   // "+8/+12/+16 coins/dawn"
+      dawnCoins: Object.freeze([10, 14, 19]), // "+10/+14/+19 coins/dawn" (D30: 8/12/16 ×1.2 → 10/14/19)
       revealR: Object.freeze([8, 9, 10]),      // "reveals Phantoms r8/9/10"
       lightR: Object.freeze([5, 6, 7]),        // "light r5/6/7"
     }),

@@ -2,7 +2,7 @@
 //
 // Three-free: G9 gates the exact code main.js runs. Owns the run's clock
 // beyond the wave:
-//   DAY   — free roam; forage 10 coin stashes (5–40), mine 8 rocks (15–40,
+//   DAY   — free roam; forage 10 coin stashes (6–48), mine 8 rocks (18–48,
 //           ONE payout per rock per day, §4.7), grab 3–5 buff pickups
 //   DUSK  — bell/Enter (§1.2/D12) starts the 60 s window; uncollected buffs
 //           fade at its start; the collected "until dusk" buffs end with it
@@ -12,9 +12,12 @@
 //           side through the builder ledger), pickups and rocks repopulate,
 //           the next day begins; War Bloom ("one night") ends here
 //
-// Determinism: placement and values come from a mulberry32 stream seeded by
-// the day number — the same day always lays out the same island (the D7
-// "identical map" law extended to pickups), and G9 replays 20 days exactly.
+// Determinism (D7) + daily re-randomization (D30, owner order): placement
+// and values come from a mulberry32 stream seeded by the day number — so
+// POSITIONS change every dawn (loot appears randomly each day) while the
+// same day always re-lays out the same island (same day+seed → same layout;
+// the D7 "identical map" law extended to pickups). G9 [7] asserts both laws:
+// independent cycles agree day-for-day, and consecutive days differ.
 //
 // Coins: every stash/rock payout lands on the builder ledger through
 // credit(kind) — G9 replays the log for conservation. Gold Tooth (§4.7,

@@ -818,7 +818,7 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
     else ok('director wave 1: 8 spawns on the fixed corridor, all leak at 5 siege each, cottage 100 → 60, wave ends on a clear field, dawn hook counts 10 Seeds');
   }
 
-  // -- Director: wave 1 kill run — bounty ledger conservation: 8 × 4 = 32.
+  // -- Director: wave 1 kill run — bounty ledger conservation: 8 × 5 = 40 (D30).
   {
     const coins = [];
     const dir = createWaveDirector({
@@ -833,10 +833,10 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
     else {
       for (const e of dir.enemies) damageEnemy(e, 99999);
       dir.update(DT); // resolve the kills
-      if (coins.length !== 8 || coins.some((c) => c !== 4)) fail(`kill run: coins ${JSON.stringify(coins)} ≠ 8 × 4 (Mb(1) = 1.00)`);
-      else if (dir.coinLedger !== 32) fail(`ledger ${dir.coinLedger} ≠ 32`);
-      else if (dir.seedsAtDawn() !== 10) fail(`dawn hook: ${dir.seedsAtDawn()} ≠ 10 (32 // 100 = 0)`);
-      else ok('director kill run: 8 kills pay exactly 4 coins each (ledger conserved, 32), dawn hook 10 + 32//100 = 10 Seeds');
+      if (coins.length !== 8 || coins.some((c) => c !== 5)) fail(`kill run: coins ${JSON.stringify(coins)} ≠ 8 × 5 (Mb(1) = 1.00, D30 bounty)`);
+      else if (dir.coinLedger !== 40) fail(`ledger ${dir.coinLedger} ≠ 40`);
+      else if (dir.seedsAtDawn() !== 10) fail(`dawn hook: ${dir.seedsAtDawn()} ≠ 10 (40 // 100 = 0)`);
+      else ok('director kill run: 8 kills pay exactly 5 coins each (ledger conserved, 40), dawn hook 10 + 40//100 = 10 Seeds');
     }
   }
 
@@ -868,8 +868,8 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
         damageEnemy(w2, 99999);
         dir2.update(DT);
         const bossCoin = coins.find((x) => x.boss);
-        const wantBossCoin = bountyCoins(null, 3, 'warden'); // 90 × Mb(3) × 1.00 = 94
-        if (!bossCoin || bossCoin.c !== wantBossCoin) fail(`boss bounty ${bossCoin?.c} ≠ ${wantBossCoin} (90 × Mb(3) × cycle 1.00)`);
+        const wantBossCoin = bountyCoins(null, 3, 'warden'); // 108 × Mb(3) × 1.00 = 112 (D30 base)
+        if (!bossCoin || bossCoin.c !== wantBossCoin) fail(`boss bounty ${bossCoin?.c} ≠ ${wantBossCoin} (108 × Mb(3) × cycle 1.00)`);
         else ok(`director boss wave 3: Warden leads at t = 0 with 1 440 HP, 6 regulars, boss kill pays ${wantBossCoin} (base × Mb(n) × cycle factor)`);
       }
     }

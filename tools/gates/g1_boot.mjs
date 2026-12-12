@@ -61,26 +61,26 @@ const T = {
     creepling: 1, skitter: 3, boulder: 5, moth: 7, mole: 9,
     carapace: 11, spore: 13, blob: 15, sapper: 17, phantom: 19,
   },
-  // §4.5 enemy base stats at wave 1
+  // §4.5 enemy base stats at wave 1 (D30: bounties ×1.2, integer-rounded)
   enemies: {
-    creepling: { hp: 30, bounty: 4, siege: 5, speed: 2.2 },
-    skitter: { hp: 18, bounty: 5, siege: 3, speed: 3.4 },
-    boulder: { hp: 140, bounty: 12, siege: 20, speed: 1.4 },
-    moth: { hp: 26, bounty: 8, siege: 6, speed: 2.8 },
-    mole: { hp: 45, bounty: 9, siege: 8, speed: 2.0 },
-    carapace: { hp: 80, bounty: 14, siege: 12, speed: 1.6 },
-    spore: { hp: 40, bounty: 12, siege: 7, speed: 1.8 },
-    blob: { hp: 55, bounty: 6, siege: 6, speed: 2.0 },
-    sapper: { hp: 25, bounty: 10, siege: 15, speed: 3.8 },
-    phantom: { hp: 35, bounty: 11, siege: 8, speed: 2.4 },
+    creepling: { hp: 30, bounty: 5, siege: 5, speed: 2.2 },
+    skitter: { hp: 18, bounty: 6, siege: 3, speed: 3.4 },
+    boulder: { hp: 140, bounty: 14, siege: 20, speed: 1.4 },
+    moth: { hp: 26, bounty: 10, siege: 6, speed: 2.8 },
+    mole: { hp: 45, bounty: 11, siege: 8, speed: 2.0 },
+    carapace: { hp: 80, bounty: 17, siege: 12, speed: 1.6 },
+    spore: { hp: 40, bounty: 14, siege: 7, speed: 1.8 },
+    blob: { hp: 55, bounty: 7, siege: 6, speed: 2.0 },
+    sapper: { hp: 25, bounty: 12, siege: 15, speed: 3.8 },
+    phantom: { hp: 35, bounty: 13, siege: 8, speed: 2.4 },
   },
-  // §4.6 boss base stats
+  // §4.6 boss base stats (D30: bounties ×1.2)
   bosses: {
-    warden: { hp: 900, bounty: 90, siege: 20, speed: 1.2 },
-    brood_mother: { hp: 700, bounty: 80, siege: 12, speed: 2.0 },
-    tunnel_king: { hp: 800, bounty: 85, siege: 15, speed: 1.8 },
-    frost_revenant: { hp: 750, bounty: 85, siege: 12, speed: 1.6 },
-    geranium: { hp: 1400, bounty: 150, siege: 15, speed: 1.0 },
+    warden: { hp: 900, bounty: 108, siege: 20, speed: 1.2 },
+    brood_mother: { hp: 700, bounty: 96, siege: 12, speed: 2.0 },
+    tunnel_king: { hp: 800, bounty: 102, siege: 15, speed: 1.8 },
+    frost_revenant: { hp: 750, bounty: 102, siege: 12, speed: 1.6 },
+    geranium: { hp: 1400, bounty: 180, siege: 15, speed: 1.0 },
   },
 };
 

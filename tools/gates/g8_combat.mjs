@@ -321,7 +321,7 @@ function fatTarget(type, x, z, wave = 1) {
       } else if (id === 'amber_beacon') {
         const pct = { 1: '+15 %', 2: '+20 %', 3: '+25 %' };
         const pctNum = { 1: 0.15, 2: 0.2, 3: 0.25 };
-        const coins = { 1: 8, 2: 12, 3: 16 };
+        const coins = { 1: 10, 2: 14, 3: 19 }; // D30: 8/12/16 ×1.2 → 10/14/19
         const rev = { 1: 8, 2: 9, 3: 10 };
         const lit = { 1: 5, 2: 6, 3: 7 };
         want.push([new RegExp(`\\+${Math.round(pctNum[lvl] * 100)} %`), c.auraPct[li] === pctNum[lvl]]);
@@ -833,14 +833,17 @@ if (failures > 0) {
 
   // --- Beacon dawn income + Barricade dawn repair --------------------------
   {
-    for (const [level, want] of [[1, 8], [2, 12], [3, 16]]) {
+    // D30: want derives from TOWERS.amber_beacon.combat.dawnCoins (the doc
+    // parse above diffs those constants against §4.3 — one source chain).
+    const dawnCoins = TOWERS.amber_beacon.combat.dawnCoins;
+    for (const [level, want] of [[1, dawnCoins[0]], [2, dawnCoins[1]], [3, dawnCoins[2]]]) {
       const w = makeWorld();
       const [bx, bz] = placeAt(w.builder, 'amber_beacon', corridor.start.x, corridor.start.z, level);
       w.structWorld.sync();
       const income = w.structWorld.dawn();
       if (income !== want) bBad(`beacon dawn L${level}: income ${income} ≠ ${want}`);
     }
-    ok('beacon dawn income: +8/+12/+16 coins by level (§4.3)');
+    ok(`beacon dawn income: +${dawnCoins[0]}/+${dawnCoins[1]}/+${dawnCoins[2]} coins by level (§4.3, D30)`);
     const w = makeWorld();
     const [rx, rz] = placeAt(w.builder, 'barricade', corridor.start.x, corridor.start.z, 1);
     w.structWorld.sync();

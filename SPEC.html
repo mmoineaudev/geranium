@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.7</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.8</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.7 · owner-approved<br>2026-12-10 · owner rulings D1–D29 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.8 · owner-approved<br>2026-12-10 · owner rulings D1–D30 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.7 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D29 ratified 2026-12-12</span>
+  <span class="badge b-new">SPEC v1.8 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D30 ratified 2026-12-12</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -177,7 +177,7 @@ pointer-locked in FPS view.</p>
 cottage HP reaches 0; there is no win screen — the score is the wave survived (D4).</p>
 <div class="box">
 <strong>DAY (~4 min, or until you ring the bell).</strong> Free FPS roam, no enemies. Forage coin
-stashes (5–40 each) and buff pickups, mine rocks (one-time 15–40 payout per rock per day), build
+stashes (6–48 each) and buff pickups, mine rocks (one-time 18–48 payout per rock per day), build
 and upgrade freely. Warm palette, long soft shadows, birds and wind. You decide when the day ends:
 ring the <strong>bell at the cottage</strong> (F) or press <strong>Enter</strong> anywhere (D12).<br>
 <strong>DUSK (60 s).</strong> Fog rolls in, the sky deepens, uncollected buffs fade, the next-wave
@@ -249,7 +249,7 @@ and can <strong>destroy</strong> towers, which then cost coins to rebuild.</li>
 <tr><td>3</td><td class="tier4">Mortar</td><td>splash</td><td>Slow arcing shell, huge splash, minimum range 5 m, <strong>cannot hit flyers</strong>. The valley's best friend.</td></tr>
 <tr><td>4</td><td class="tier3">Arc Coil</td><td>swarm</td><td>Chain lightning across 4–6 targets, short range, weak per hit. The swarm answer.</td></tr>
 <tr><td>5</td><td class="tier1">Barricade</td><td>road blocker</td><td>No damage, cheap, 200–550 HP, <strong>placeable on the road</strong> (the only damage-dealer exception besides Ember Vents). Ground enemies stop and chew through it; it self-repairs between waves. Skitters climb it.</td></tr>
-<tr><td>6</td><td class="tier4">Amber Beacon</td><td>economy + light</td><td>+15 % tower damage aura (r 6 m), +8 coins at every dawn, and the only light that reveals Phantoms at night (r 8 m).</td></tr>
+<tr><td>6</td><td class="tier4">Amber Beacon</td><td>economy + light</td><td>+15 % tower damage aura (r 6 m), +10 coins at every dawn, and the only light that reveals Phantoms at night (r 8 m).</td></tr>
 <tr><td>7</td><td class="tier5">Ember Vent</td><td>road trap</td><td>Placeable on the road: ignites the cell, 8 dps burn for 3 s, refreshes while enemies stand in it. Useless versus flyers, brutal versus columns.</td></tr>
 </table>
 <p>Every tower fires <strong>visible</strong> projectiles or beams (§4.9): tracers, arcing shells with
@@ -323,8 +323,8 @@ mid-swing.</li>
 <h2 id="economy">1.11 Economy — coins, ammo, Seeds</h2>
 <ul>
 <li><strong>Coins</strong> (run currency): start 50 <span class="tag t-prop">adopted (D21)</span>. Income:
-coin stashes (8–12/day, 5–40 each, respawn daily), mineable rocks (15–40, one payout per rock per
-day), kill bounties (§4.5, scaled ×Mb(n)), Beacon income (+8/dawn). Sinks: towers and upgrades,
+coin stashes (8–12/day, 6–48 each, respawn daily), mineable rocks (18–48, one payout per rock per
+day), kill bounties (§4.5, scaled ×Mb(n)), Beacon income (+10/dawn). Sinks: towers and upgrades,
 weapon purchases and upgrades, <strong>paid ammo resupply</strong> (D15).</li>
 <li><strong>Cottage shop</strong> (F inside): buy weapons, upgrade weapons (3 levels, +25 % damage
 each), resupply ammo (per-round prices, §4.4). No tower sales — towers are built in the field.</li>
@@ -375,7 +375,7 @@ the valley floor is widest.</li>
 <li><strong>The hill is yours.</strong> Longlook ×2 headshots and full-island sight lines; but the
 climb is slow and Moths come for towers beside it.</li>
 <li><strong>Beacons are streetlights.</strong> One Amber Beacon per Phantom approach lane pays for
-itself: +15 % aura, +8/dawn, and Phantoms become shootable in FPS view.</li>
+itself: +15 % aura, +10/dawn, and Phantoms become shootable in FPS view.</li>
 <li><strong>Barricade timing.</strong> A Barricade dropped at a corner stacks the column inside
 Ember Vent burn range and frost aura — but Skitters climb it and the Warden flattens it. Re-place
 between waves (it self-repairs, but a destroyed one is gone).</li>
@@ -608,11 +608,11 @@ infinite reserve. Viewmodels from B2 via manifest.<br>
 <span class="verify">Verify:</span> G9 conservation: every coin ledger entry balanced; resupply
 never exceeds reserve cap; no negative balances.<br>
 <span class="commit">Commit: "P7: cottage shop + paid ammo (G9, D15)"</span></li>
-<li><code>src/economy/day.js</code>: day loop — 10 stashes (5–40), 8 rocks (15–40, one payout per
+<li><code>src/economy/day.js</code>: day loop — 10 stashes (6–48), 8 rocks (18–48, one payout per
 rock per day), 3–5 buff pickups (§4.7) that fade at dusk; bell/Enter → 60 s dusk → night (D12);
 dawn counts bounties + Beacon income.<br>
 <span class="verify">Verify:</span> G9 asserts the day-income curve stays within the published
-band (90–160 coins/day typical sweep) over 20 simulated days, and buff expiry at dusk.<br>
+band (108–192 coins/day typical sweep, D30) over 20 simulated days, and buff expiry at dusk.<br>
 <span class="commit">Commit: "P7: day loop + dusk + dawn (G9)"</span></li>
 </ol>
 <div class="box exit"><strong>P7 exit:</strong> G9 green; a full day → dusk → night → dawn cycle is
@@ -662,7 +662,7 @@ commits never edit <code>assets/</code>.</li>
 <tr><td><strong>G6</strong> build</td><td><code>node tools/gates/g6_build.mjs</code></td><td>full 7×6 legality matrix; cost conservation on place/upgrade/cancel; placement during time stop; no cap field exists (D13)</td><td>illegal placements, coin leaks, cap resurrection</td><td>P4</td></tr>
 <tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type</td><td>silent balance drift, boss order bugs, one-shot cottage</td><td>P5</td></tr>
 <tr><td><strong>G8</strong> combat</td><td><code>node tools/gates/g8_combat.mjs</code></td><td>visible mesh per shot; tower DPS ±5 % of catalog; 5 tower-killers destroy + rebuild fraction; weapon DPS/spread/knockback/headshot; Geranium petal 15 %/100 %; Phantom light rule</td><td>invisible fire, stat drift, invincible towers, unkillable Phantoms</td><td>P6–P7</td></tr>
-<tr><td><strong>G9</strong> economy</td><td><code>node tools/gates/g9_econ.mjs</code></td><td>coin ledger conservation; paid-ammo caps (D15); day-income band 90–160 over 20 sim days; buff dusk expiry; Seeds formula; corrupt-storage fallback; meta caps</td><td>infinite money, ammo exploits, meta save corruption</td><td>P7–P8</td></tr>
+<tr><td><strong>G9</strong> economy</td><td><code>node tools/gates/g9_econ.mjs</code></td><td>coin ledger conservation; paid-ammo caps (D15); day-income band 108–192 over 20 sim days; buff dusk expiry; daily-random loot layouts; economy ratio band [1.2, 6.8]; Seeds formula; corrupt-storage fallback; meta caps</td><td>infinite money, ammo exploits, meta save corruption</td><td>P7–P8</td></tr>
 <tr><td><strong>G10</strong> perf</td><td><code>./launch.sh perf</code></td><td>p99 ≤ 16.7 ms @1080p budget asserted per D23 (§3.3): 0 frames &gt; 33.4 ms, p99 ≤ same-run blank-page floor + 1.5 ms, ≤ 20.9 ms absolute ceiling, floor self-measured every run; ≤ 260 draw calls; ≤ 12 night lights; zero steady-state heap growth (§3.3)</td><td>frame-rate collapse on the target hardware</td><td>P8</td></tr>
 <tr><td><strong>G11</strong> leak</td><td><code>node tools/gates/g11_leak.mjs</code></td><td>3 full restart cycles: geometry/texture/material/listener counts return to baseline ±2 %</td><td>restart leaks, zombie audio nodes</td><td>P8</td></tr>
 <tr><td><strong>G12</strong> manifest</td><td><code>node tools/gates/g12_manifest.mjs</code></td><td>every asset row: file exists, sha256 matches, tris ≤ cap, dims ≤ cap, render pair exists, owner-review flag; gates read the manifest only — no hardcoded lists</td><td>tampered/stale assets, silent scope creep, partial-batch confusion</td><td>P6+</td></tr>
@@ -747,11 +747,11 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Clear time</td><td><code>CLEAR_T = 75</code> s</td><td>economy model: wave EHP must die within this; held in the D26 re-derivation (§5.1)</td></tr>
 <tr><td>Coverage factor</td><td><code>COVERAGE = 0.35</code></td><td>share of placed DPS effectively engaged; held in the D26 re-derivation (§5.1)</td></tr>
 <tr><td>DPS per coin</td><td><code>44/120 ≈ 0.367</code></td><td>baseline: Bolt Turret L1 = 44 DPS for 120</td></tr>
-<tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.0]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9)</td></tr>
+<tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.8]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9); D30: cumCoins ×1.2 scales every ratio — 6.0 → 6.8 (owner order)</td></tr>
 <tr><td>Corridor</td><td>≈1063 m full-penetration route (3.41× straight, D29), 3 tiles wide, gate→cottage</td><td>D8; authored, committed; stepped terrain-following band riding the profile ±1 m, valley section flush at 4 m (D28/D29); coverage ≥ 25 % + four quadrants (D29) <span class="tag t-prop">adopted length (D29)</span></td></tr>
 <tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
-<tr><td>Starting coins</td><td>50 (+≈90 one-time rock payout)</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
-<tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span></td></tr>
+<tr><td>Starting coins</td><td>50 (+≈108 one-time rock payout)</td><td><span class="tag t-prop">adopted (D21)</span>; rock payout D30: 90 → 108 (×1.2); the 50 grant is a starting grant, not income — unchanged</td></tr>
+<tr><td>Day income target</td><td>108–192 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span>; D30: 90–160 ×1.2 (owner order)</td></tr>
 <tr><td>Seeds formula</td><td><code>waves_survived × 10 + coins_earned // 100</code></td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower rebuild</td><td>50 % of base cost</td><td>D14 fraction <span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Tower kit &amp; build laws</td><td>7 towers — §4.3 costs/HP, palette slots 1–7; hammer L1→L3; snap 1 m; build slope law maxdh ≤ 1 (= §4.8 30° discretized); no tower cap</td><td>added at P4; G6 diffs the §4.3 table, runs the 7×6 legality matrix and the coin ledger; D8/D11/D13</td></tr>
@@ -800,15 +800,19 @@ the M slope in +0.05 steps — a published law change via G7, never a silent ret
 <p><strong>Economy checkpoints</strong> (coverage-folded, §4.1 assumptions):</p>
 <table>
 <tr><th>wave</th><th>1</th><th>3</th><th>5</th><th>6</th><th>9</th><th>12</th><th>15</th><th>18</th><th>21</th><th>24</th><th>27</th><th>30</th><th>45</th><th>60</th></tr>
-<tr><td>cumCoins</td><td>140</td><td>271</td><td>428</td><td>428</td><td>946</td><td>1 639</td><td>2 560</td><td>3 633</td><td>4 921</td><td>6 415</td><td>8 133</td><td>10 006</td><td>23 601</td><td>39 575</td></tr>
+<tr><td>cumCoins</td><td>168</td><td>325</td><td>514</td><td>514</td><td>1 135</td><td>1 967</td><td>3 072</td><td>4 360</td><td>5 905</td><td>7 698</td><td>9 760</td><td>12 007</td><td>28 321</td><td>47 490</td></tr>
 <tr><td>reqDPS</td><td>3</td><td>22</td><td>28</td><td>42</td><td>62</td><td>93</td><td>161</td><td>189</td><td>200</td><td>258</td><td>293</td><td>436</td><td>731</td><td>1 085</td></tr>
-<tr><td>availDPS</td><td>18</td><td>35</td><td>55</td><td>55</td><td>121</td><td>210</td><td>329</td><td>466</td><td>632</td><td>823</td><td>1 044</td><td>1 284</td><td>3 029</td><td>5 079</td></tr>
-<tr><td>ratio</td><td>5.61</td><td>1.56</td><td>1.93</td><td><strong>1.30</strong></td><td>1.96</td><td>2.27</td><td>2.05</td><td>2.47</td><td>3.15</td><td>3.19</td><td>3.57</td><td>2.94</td><td>4.14</td><td>4.68</td></tr>
+<tr><td>availDPS</td><td>22</td><td>42</td><td>66</td><td>66</td><td>146</td><td>252</td><td>394</td><td>560</td><td>758</td><td>988</td><td>1 253</td><td>1 541</td><td>3 635</td><td>6 095</td></tr>
+<tr><td>ratio</td><td>6.74</td><td>1.87</td><td>2.32</td><td><strong>1.57</strong></td><td>2.35</td><td>2.72</td><td>2.46</td><td>2.96</td><td>3.78</td><td>3.83</td><td>4.28</td><td>3.53</td><td>4.97</td><td>5.62</td></tr>
 </table>
-<p class="small">Ratio stays inside [1.2, 6.0] at every checkpoint: the economy never starves the
+<p class="small">Ratio stays inside [1.2, 6.8] at every checkpoint: the economy never starves the
 defence, and late-game pressure comes from mechanics (Phantoms, Sappers, boss cycles, coverage),
-not coin shortage. Wave 6 is the tightest point (1.30) — the first Brood Mother must be answered
-with the Chatter + Frost kit, not a scatter of L3 towers.</p>
+not coin shortage. Wave 6 is the tightest point (1.57) — the first Brood Mother must be answered
+with the Chatter + Frost kit, not a scatter of L3 towers. D30 provenance: cumCoins ×1.2 on every
+coin source (owner order) scales every ratio ×1.2; the cells recompute from the scaled cumCoins
+with this table's own rounding (integer cells rounded, ratios to 2 dp), so the published max/min
+are 6.74/1.57 rather than the ruling's rounded-cell arithmetic 6.73/1.56 — G9 [10] asserts every
+cell against the recompute and the band against RATIO_BAND_MIN/MAX.</p>
 
 <h2 id="towertable">4.3 Tower catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Baseline: 44 DPS for 120 coins (Bolt L1). Upgrade costs ≈ 1.7× base (L2) and ≈ 2.8× base (L3).
@@ -832,9 +836,9 @@ beside it (D8). No cap (D13).</p>
 <tr><td rowspan="3">Barricade <em>(road)</em></td><td>1</td><td>25</td><td>—</td><td>—</td><td>—</td><td>200</td><td>ground enemies stop &amp; chew; self-repairs 25 % max HP each dawn; Skitters climb over</td></tr>
 <tr><td>2</td><td>40</td><td>—</td><td>—</td><td>—</td><td>350</td><td>—</td></tr>
 <tr><td>3</td><td>65</td><td>—</td><td>—</td><td>—</td><td>550</td><td>spiked crown: chewers take 4 dps</td></tr>
-<tr><td rowspan="3">Amber Beacon</td><td>1</td><td>90</td><td>—</td><td>—</td><td>aura 6 m</td><td>150</td><td>+15 % tower damage (stacks to +30 %); +8 coins/dawn; reveals Phantoms r8; light r5</td></tr>
-<tr><td>2</td><td>150</td><td>—</td><td>—</td><td>aura 7 m</td><td>250</td><td>+20 %; +12/dawn; reveal r9; light r6</td></tr>
-<tr><td>3</td><td>250</td><td>—</td><td>—</td><td>aura 8 m</td><td>400</td><td>+25 %; +16/dawn; reveal r10; light r7</td></tr>
+<tr><td rowspan="3">Amber Beacon</td><td>1</td><td>90</td><td>—</td><td>—</td><td>aura 6 m</td><td>150</td><td>+15 % tower damage (stacks to +30 %); +10 coins/dawn; reveals Phantoms r8; light r5</td></tr>
+<tr><td>2</td><td>150</td><td>—</td><td>—</td><td>aura 7 m</td><td>250</td><td>+20 %; +14/dawn; reveal r9; light r6</td></tr>
+<tr><td>3</td><td>250</td><td>—</td><td>—</td><td>aura 8 m</td><td>400</td><td>+25 %; +19/dawn; reveal r10; light r7</td></tr>
 <tr><td rowspan="3">Ember Vent <em>(road)</em></td><td>1</td><td>70</td><td>8 dps</td><td>—</td><td>1 cell</td><td>80</td><td>burn 3 s, refreshes in cell; useless vs flyers</td></tr>
 <tr><td>2</td><td>120</td><td>12 dps</td><td>—</td><td>1 cell</td><td>120</td><td>—</td></tr>
 <tr><td>3</td><td>200</td><td>18 dps</td><td>—</td><td>1 cell</td><td>180</td><td>scorch: exiters keep burning 1.5 s</td></tr>
@@ -860,37 +864,46 @@ blast <strong>knocks you back</strong> (D10 — shove, never damage). Chatter sp
 
 <h2 id="enemytable">4.5 Enemy catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Base stats at wave 1; HP × M(n), bounty × Mb(n), leak siege × Dg(n) cap 40. Unlock = first wave
-the type appears (§4.2). Speeds in m/s on the road.</p>
+the type appears (§4.2). Speeds in m/s on the road. Bounties are the D30 ×1.2 values
+(integer-rounded at source — old → new: 4→5 · 5→6 · 12→14 · 8→10 · 9→11 · 14→17 · 12→14 · 6→7 ·
+10→12 · 11→13); HP, siege and speed are unchanged — coins only.</p>
 <table>
 <tr><th>Enemy</th><th>Unlock</th><th>HP</th><th>Bounty</th><th>Siege</th><th>Speed</th><th>Road interaction</th><th>Signature</th></tr>
-<tr><td>Creepling</td><td>1</td><td>30</td><td>4</td><td>5</td><td>2.2</td><td>walks; chews 10 dps</td><td>the baseline</td></tr>
-<tr><td>Skitter</td><td>3</td><td>18</td><td>5</td><td>3</td><td>3.4</td><td>climbs Barricades (1 s hop)</td><td>fast, low HP; ignores chew economy</td></tr>
-<tr><td>Boulder</td><td>5</td><td>140</td><td>12</td><td>20</td><td>1.4</td><td>smashes 40 dps</td><td>slow-immune beyond −30 %</td></tr>
-<tr><td>Moth</td><td>7</td><td>26</td><td>8</td><td>6</td><td>2.8</td><td>flies; ignores road &amp; walls</td><td>dives nearest tower for 40 <strong>(D14)</strong></td></tr>
-<tr><td>Mole</td><td>9</td><td>45</td><td>9</td><td>8</td><td>2.0</td><td>burrows under Barricades</td><td>burrows at 30 % road progress, untargetable 6 s, resurfaces +25 %</td></tr>
-<tr><td>Carapace</td><td>11</td><td>80</td><td>14</td><td>12</td><td>1.6</td><td>walks; chews 12 dps</td><td>frontal armour −70 % in 120° front arc</td></tr>
-<tr><td>Spore</td><td>13</td><td>40</td><td>12</td><td>7</td><td>1.8</td><td>walks; chews 8 dps</td><td>heals 5 HP/s r4 (no stack); priority target</td></tr>
-<tr><td>Blob</td><td>15</td><td>55</td><td>6</td><td>6</td><td>2.0</td><td>walks; chews 10 dps</td><td>splits into 2 × 28 HP on death</td></tr>
-<tr><td>Sapper</td><td>17</td><td>25</td><td>10</td><td>15</td><td>3.8</td><td>leaves road; seeks nearest tower</td><td>detonates r1.5 for <strong>80 tower dmg</strong>; cottage only if no tower within 10 m</td></tr>
-<tr><td>Phantom</td><td>19</td><td>35</td><td>11</td><td>8</td><td>2.4</td><td>phases through Barricades</td><td><strong>invisible in FPS at night</strong> outside light (Beacon r8 / tower light r5); always visible in TD</td></tr>
+<tr><td>Creepling</td><td>1</td><td>30</td><td>5</td><td>5</td><td>2.2</td><td>walks; chews 10 dps</td><td>the baseline</td></tr>
+<tr><td>Skitter</td><td>3</td><td>18</td><td>6</td><td>3</td><td>3.4</td><td>climbs Barricades (1 s hop)</td><td>fast, low HP; ignores chew economy</td></tr>
+<tr><td>Boulder</td><td>5</td><td>140</td><td>14</td><td>20</td><td>1.4</td><td>smashes 40 dps</td><td>slow-immune beyond −30 %</td></tr>
+<tr><td>Moth</td><td>7</td><td>26</td><td>10</td><td>6</td><td>2.8</td><td>flies; ignores road &amp; walls</td><td>dives nearest tower for 40 <strong>(D14)</strong></td></tr>
+<tr><td>Mole</td><td>9</td><td>45</td><td>11</td><td>8</td><td>2.0</td><td>burrows under Barricades</td><td>burrows at 30 % road progress, untargetable 6 s, resurfaces +25 %</td></tr>
+<tr><td>Carapace</td><td>11</td><td>80</td><td>17</td><td>12</td><td>1.6</td><td>walks; chews 12 dps</td><td>frontal armour −70 % in 120° front arc</td></tr>
+<tr><td>Spore</td><td>13</td><td>40</td><td>14</td><td>7</td><td>1.8</td><td>walks; chews 8 dps</td><td>heals 5 HP/s r4 (no stack); priority target</td></tr>
+<tr><td>Blob</td><td>15</td><td>55</td><td>7</td><td>6</td><td>2.0</td><td>walks; chews 10 dps</td><td>splits into 2 × 28 HP on death</td></tr>
+<tr><td>Sapper</td><td>17</td><td>25</td><td>12</td><td>15</td><td>3.8</td><td>leaves road; seeks nearest tower</td><td>detonates r1.5 for <strong>80 tower dmg</strong>; cottage only if no tower within 10 m</td></tr>
+<tr><td>Phantom</td><td>19</td><td>35</td><td>13</td><td>8</td><td>2.4</td><td>phases through Barricades</td><td><strong>invisible in FPS at night</strong> outside light (Beacon r8 / tower light r5); always visible in TD</td></tr>
 </table>
 
 <h2 id="bosstable">4.6 Boss catalog <span class="tag t-prop">derived — adopted (D21)</span></h2>
 <p>Order: Warden → Brood Mother → Tunnel King → Frost Revenant → Geranium, repeating. Stats scale
 × M(n) × (1 + 0.35(cycle−1)); bounty × Mb(n) × same cycle factor (D18/D19). Published HP/bounty at
-first appearance in §4.2.</p>
+first appearance in §4.2. Bounties are the D30 ×1.2 values (90→108 · 80→96 · 85→102 · 85→102 ·
+150→180, integer-rounded); HP, siege and speed unchanged — coins only.</p>
 <table>
 <tr><th>Boss</th><th>HP</th><th>Bounty</th><th>Siege</th><th>Speed</th><th>Mechanics</th></tr>
-<tr><td><strong>Warden</strong></td><td>900</td><td>90</td><td>20</td><td>1.2</td><td>smash 200 dmg to towers/Barricades within 2 m every 3 s; spawns 2 Boulders every 10 s</td></tr>
-<tr><td><strong>Brood Mother</strong></td><td>700</td><td>80</td><td>12</td><td>2.0</td><td>hovers mid-road; releases 3 Moths / 12 s; dive-bombs a tower for 60 <strong>(D14)</strong></td></tr>
-<tr><td><strong>Tunnel King</strong></td><td>800</td><td>85</td><td>15</td><td>1.8</td><td>burrows; resurfaces <em>inside</em> your last tower cluster; slam 100 tower dmg r5 / 6 s</td></tr>
-<tr><td><strong>Frost Revenant</strong></td><td>750</td><td>85</td><td>12</td><td>1.6</td><td>immune to slows; chill aura −30 % tower fire rate r8</td></tr>
-<tr><td><strong>Geranium</strong></td><td>1 400</td><td>150</td><td>15</td><td>1.0</td><td>petals = weak points: towers 15 %, FPS 100 %; root-grab disables 1 tower 6 s / 8 s; summons 3 Creplings / 12 s; spore cloud 5 dps r3 / 5 s; blooms at ≤ 50 % HP (speed +50 %)</td></tr>
+<tr><td><strong>Warden</strong></td><td>900</td><td>108</td><td>20</td><td>1.2</td><td>smash 200 dmg to towers/Barricades within 2 m every 3 s; spawns 2 Boulders every 10 s</td></tr>
+<tr><td><strong>Brood Mother</strong></td><td>700</td><td>96</td><td>12</td><td>2.0</td><td>hovers mid-road; releases 3 Moths / 12 s; dive-bombs a tower for 60 <strong>(D14)</strong></td></tr>
+<tr><td><strong>Tunnel King</strong></td><td>800</td><td>102</td><td>15</td><td>1.8</td><td>burrows; resurfaces <em>inside</em> your last tower cluster; slam 100 tower dmg r5 / 6 s</td></tr>
+<tr><td><strong>Frost Revenant</strong></td><td>750</td><td>102</td><td>12</td><td>1.6</td><td>immune to slows; chill aura −30 % tower fire rate r8</td></tr>
+<tr><td><strong>Geranium</strong></td><td>1 400</td><td>180</td><td>15</td><td>1.0</td><td>petals = weak points: towers 15 %, FPS 100 %; root-grab disables 1 tower 6 s / 8 s; summons 3 Creplings / 12 s; spore cloud 5 dps r3 / 5 s; blooms at ≤ 50 % HP (speed +50 %)</td></tr>
 </table>
 
 <h2 id="buffs">4.7 Buffs &amp; pickups <span class="tag t-prop">adopted counts (D21)</span></h2>
-<p><strong>Daily pickups (respawn at dawn):</strong> 10 coin stashes (5–40 each) · 8 mineable rocks
-(15–40, one payout per rock per day, F to mine) · 3–5 buff pickups (fade at dusk if uncollected).</p>
+<p><strong>Daily pickups (respawn at dawn):</strong> 10 coin stashes (6–48 each) · 8 mineable rocks
+(18–48, one payout per rock per day, F to mine) · 3–5 buff pickups (fade at dusk if uncollected).
+Value ranges are the D30 ×1.2 values, integer-rounded at source; counts invariant (D21).</p>
+<p><strong>Daily randomization (D30, owner order):</strong> loot POSITIONS re-randomize every dawn —
+the day-number-seeded mulberry32 stream (<code>src/economy/day.js</code>) lays out a different island
+each day, while the same day + same run seed always reproduces the same layout (the D7 determinism
+law extended to pickups; G9 [7] asserts both laws: independent cycles agree day-for-day, and
+consecutive days differ).</p>
 <p><strong>Buffs (5 — the concept's "+1 tower" buff is removed by D13):</strong></p>
 <table>
 <tr><th>Buff</th><th>Effect</th><th>Duration</th></tr>
@@ -1024,6 +1037,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D27</strong></td><td>Owner playtest feedback (2026-12-11, verbatim): "HUD should show tooltips and more informations". Ruled via clarify, verbatim: "My proposal: hover tooltips on all 7 palette slots (cost, DPS, range, HP, upgrade price) + selected-tower panel (stats, upgrade/repair cost) + always-visible next-wave preview (not only from dusk) + income/seed readout". Shipped: (1) hover tooltip on every palette slot — name, cost, DPS, range, HP, upgrade price — generated from the §4.3 catalog at build time (TOWERS/TOWER_ORDER, the same source the ghost tooltip reads); (2) selected-tower panel — name, level, live stats (DPS, range, HP/maxHP), upgrade cost, repair cost; two feeds: a TD click on a placed tower (build mode disengaged) and the hammer aim (the existing updateBuildAim targeting, both views); closes on deselect; (3) next-wave preview (icons × counts) always visible, day included — not only from dusk; (4) income/seed readout — seed count (seedsAtDawn) + the day-income the economy module already exposes (day.js forageEarnedToday), nothing new simulated. All numbers derive from the existing constants/economy modules by construction — no duplicated tower numbers in UI code; if the catalog moves, the HUD follows. Spec bumped v1.4 → v1.5.</td><td>Owner feedback + clarify ruling, 2026-12-11, verbatim above.</td><td>index.html (palette/tooltip/preview/panel DOM + CSS), src/main.js (palette generated from the §4.3 catalog, hover tooltips, TD click selection via tower-mesh tile tagging, hammer-aim panel feed, day-visible wave preview, income/seed readout, run-destroy cleanup — no zombie state), G5 [8] (additions only), SPEC §1.13/§5.1 (this row), version strings; README status.</td><td>G5 green incl. new [8] under real chromium: 7 slots == the catalog; all 7 hover tooltips recomputed cell-by-cell; day-visible preview == waveRow(1); income/seed readout == seedsAtDawn + day.js forage; selected-tower panel on both feeds == the catalog for a real placed tower; zero console errors; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D28</strong></td><td>Owner playtest feedback (2026-12-12, after D26/D27, verbatim): "One fix is still to be done : the path should be lowered : it is currently "out of the ground", one or 2 blocks higher" + "that makes turrets not efficient". Root cause (boss-verified): D26's corridor is a graded causeway — the constant ~6 m band stood 1–2 m above the 4 m valley floor (valley noise 3–5 m), so its low sections carried 2 m+ faces; the build slope law (src/build/ghost.js tileSlopeOk lines 65–80 — a tower tile is legal only if ALL 4 neighbour columns are within BUILD_SLOPE_MAX_STEP = 1 m; the same law is baked into gen-island's buildable mask, tools/gen-island.mjs line 32 pre-fix) refused exactly those path-adjacent ground tiles, so turret coverage collapsed along the corridor. Range itself is pure 2D (src/towers/combat.js:295 — hypot(dx,dz) ≤ range, no elevation term): the loss was build-legality + the visual causeway, not range. Shipped: the profile band lowered 6 → 4 m — the committed valley floor: cave floor 10 m → the same 36 m ramp now 10→4 (1:6, unchanged steepness, 2 m lower at the bottom) → one constant 4 m band for the whole serpentine → 22 m final grade 4→8 (1:5.5) to the doorstep; the shoulder clamp keeps its law (a shoulder never trenches &gt;1 m below the profile) but with the band at 4 m its floor is 3 m — the lowest valley-noise tile — so the grading now embeds the road instead of walling a causeway. Horizontal waypoints, the 694.6 m authored length, sinuosity 2.231 and every economy constant untouched (CORRIDOR_LENGTH_M 695, CLEAR_T 75, COVERAGE 0.35, DPS baseline 44/120). Amends D26's constant ~6 m elevation; D26's sinuosity + constant-band character stands. G3: band window 5–7 → 3–5 m; new additive check [7] — no in-band path tile stands &gt;1 m above adjacent non-path ground, the two transition windows published (a 10 m cliff exit cannot be flush with 4 m ground — D26's "cave mouth kept with a short ramp" stands). Spec bumped v1.5 → v1.6.</td><td>Owner playtest feedback, 2026-12-12, verbatim above.</td><td>tools/gen-island.mjs (profile band elevation + ramps/grade + clamp comment; waypoints untouched), data/island.json (regenerated; G2 three-way sha256 stable), G3 [6] window + [7] (additive), SPEC §1.1/§1.2/§1.4/§1.14/§4.8 (this row), version strings; README status. No runtime source edits: src/player/*, src/towers/combat.js, src/build/* untouched; no .glb.</td><td>G3 green incl. new [7]: 0 of 1 166 measured in-band path tiles &gt;1 m above adjacent ground (1 946 path-enclosed skipped; transition windows published — cave/ramp + cottage approach max face +4 m); flat band — all 2 886 in-band path tiles 3–5 m; post-fix probe: band-window invariant violations 254 → 0 (total 345 → 42, all inside the two published transition windows), path-face slope-law refusals 359 → 49 (band 261 → 0), surviving buildable ring 72.3 % → 95.1 %; G2 three-way sha256 stable; G7 corridor band 708.4/694.6 = 1.020 within ±10 %; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D29</strong></td><td>Owner playtest feedback (2026-12-12, after D28, verbatim): "Most of the space in the map is unused, please make the path go more deeply in the map." Ruled via clarify, verbatim: route ambition "Full penetration (Recommended): cave → pond shore → hill foot (170,150) → north terraces → sweep back to the cottage; ~1000–1100 m, traverse ~465–510 s, all four quadrants used, 25 m coverage ~25–30 % (from 17.4 %)"; night cap "No cap — coverage first". Boss-measured baseline at cd160fa: route bbox 292×140 of 384×384, entire route in the south half; 25 m coverage 17.4 % (12.2 % at 16 m), quadrant shares NE 0.0 / NW 3.4 / SE 26.1 / SW 40.0; lengthM 694.6, traverse 322 s, sinuosity 2.231; hill + pond both ≥ 40.4 m from path, north terraces unused. Shipped: the corridor re-authored as a full-penetration route crossing the whole island — gate (8,192) → cave ramp → pond shore (within ~16 m of (90,250), on land, never through the water bowl) → hill foot (skirts (170,150) at 20.1 m, never climbs the 22 m peak, slope law maxdh ≤ 1) → north terraces → east sweep → cottage (300,300); authored 1062.7 m = 3.413× the 311.33 m straight line (sinuosity law ≥ 2.0, G3 [5]); 25 m coverage 17.8 % → 31.8 % (G3 [8] additive check: ≥ 25 % + all four quadrants used), route bbox 292×140 → 334×236. The D26 first leg (8,192)→(40,198) and its G3 wall (z=200, x=27) are replaced — the wall test re-derived against the new entrance as a ≥3 m walkable-surface step west of the corridor, keyed on surfaceY not heightAt (a heightAt scan selects the cave tunnel portal, where the carve hollows the column under a ceiling); G3 [4c/4d] + G4 [6d]. Profile: the constant 4 m band becomes a stepped terrain-following band riding the committed profile (path.profile) within ±1 m — cave floor 10 m → 36 m ramp to the 4 m valley band → 1:5/1:6 climbs to 10/14/18 m across the terrace grades at the hill foot → stepped descents → 1:11 grade to the 8 m cottage; the valley cut is profile-driven (the hill's 40 m influence zone exempt) so the grading embeds the road at every terrace elevation instead of walling a causeway (D28's embed-don't-wall clamp generalised; a flat 4 m band would have trenched 6–14 m through the terrace risers, breaking the slope law — invariant 7's graded cuts). D26's laws stand — sinuosity ≥ 2.0, serialized waves (field-empty gate + dawn waits for clear), corridor-free economy ratio model (§4.2 table + band [1.2, 6.0] unchanged); D28's flush invariant stands (G3 [7], transition windows re-published) and its 4 m valley-band character is preserved (the longest constant run); no economy constants moved (CLEAR_T 75, COVERAGE 0.35, DPS 44/120); CORRIDOR_LENGTH_M 695 → 1063. Amends D26's route authoring and lifts the band from one constant elevation to a stepped profile following the terrace grades; D26's laws and D28's flush invariant all stand. Spec bumped v1.6 → v1.7.</td><td>Owner feedback + both clarify rulings, 2026-12-12, verbatim above (clarify form).</td><td>tools/gen-island.mjs (full-penetration waypoints, stepped profile, profile-driven valley cut + hill exemption, staircase-arclength map, path.profile committed), data/island.json (regenerated; G2 three-way sha256 stable), G3 [4c/4d]+[6]+[7]+[8] (wall re-derived on surfaceY, stepped-band ±1 m law, flush windows re-published, coverage/quadrant check added), G4 [6d] (wall re-derived), G7 leak-run frame guard scaled to the corridor, src/constants.js (CORRIDOR_LENGTH_M 695 → 1063), comment sync in src/enemies/corridor.js + g2/g7 gate headers, SPEC §1.4/§3.1-P1/§4.1/§4.8 + this row + version strings; README status. No runtime economy constants moved; src/player/*, src/towers/combat.js, src/build/* untouched; no .glb.</td><td>G3 green incl. new [8]: 25 m coverage 31.8 % ≥ 25 % of 147456 cells, all four quadrants used (centreline pts NE 337 · NW 142 · SE 115 · SW 420; coverage NE 36.2 / NW 22.6 / SE 18.9 / SW 49.6 %); stepped band — all 1014 centreline tiles ride path.profile within 0.62 m (≤1 m); D28 flush — 0 of 1759 measured in-band path tiles &gt;1 m above adjacent ground (windows published); sinuosity 3.413 ≥ 2.0; G2 three-way sha256 stable; G7 corridor band 1150.1/1062.7 = 1.082 within ±10 %; Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s; the stepped profile walks 8.2 % over the authored polyline vs D26's 1.02, so the traverse sits just above the ~465–510 s estimate — length 1062.7 m is within the 1000–1100 m target); turret path-face refusals 49 → 37, buildable ring 95.1 % → 97.3 %; full suite 11/11 green at the commit.</td></tr>
+<tr><td><strong>D30</strong></td><td>Owner test feedback (2026-12-12, after D29, verbatim): "the money obtained seems insufficient, it should increased by 20%." + "loot on the map should appear randomly each day". Boss formalization on card t_043d7b00 (flags published to owner, veto window open until the card started). Ruled: (1) uniform ×1.2 on ALL coin income sources, integer-rounded at source — enemy bounties 4→5 · 5→6 · 12→14 · 8→10 · 9→11 · 14→17 · 12→14 · 6→7 · 10→12 · 11→13; boss bounties 90→108 · 80→96 · 85→102 · 85→102 · 150→180; one-time rock payout 90→108; day-income band 90–160 → 108–192; stash values 5–40 → 6–48; rock payouts 15–40 → 18–48; Beacon dawn income +8/+12/+16 → +10/+14/+19. The Mb(n) slope, all tower/weapon costs, Seeds and the 50 starting grant are UNCHANGED — coins only. (2) Arithmetic consequence, published: cumCoins ×1.2 scales every coverage ratio ×1.2 — band [1.2, 6.0] → [1.2, 6.8]; the §4.2 table recomputes from the scaled cumCoins with the table's own rounding (integer cells rounded, ratios to 2 dp): max 5.61 → 6.74 @ wave 1, min 1.30 → 1.57 @ wave 6 — the ruling's rounded-cell arithmetic gives 6.73/1.56; the exact recompute is what ships because G9 [10] asserts every cell against the constants. This is a ruling-driven contract change (owner order), NOT a tolerance loosening to make a run pass. (3) Loot re-randomized per day: the day.js mulberry32 stream takes the day number into its seed, so stash/rock/buff POSITIONS change each dawn while values draw from the same stream within the ×1.2 ranges; counts invariant (10 stashes, 8 rocks — one payout per rock per day, 3–5 buffs); same day + same seed → same layout (the D7 determinism law extended to pickups). No gameplay-logic change: daySeed(day) already mixed the day number in — D30 makes the law explicit in comments, SPEC and gates. Spec bumped v1.7 → v1.8.</td><td>Owner test remarks, 2026-12-12, verbatim above; boss formalization on card t_043d7b00 (flags published, veto window open).</td><td>§1.3, §1.6, §1.11, §1.14, §2.3, §3.1 G9 row, §4.1 (ratio band, starting coins, day income), §4.2 checkpoint table, §4.3 Beacon rows, §4.5–§4.6 bounty columns, §4.7, §5.2 R4/R11, §5.4 O3/O7; src/constants.js, src/economy/day.js (comments), tools/gates/g1/g7/g8/g9; version strings; README status</td><td>G9 [4] band 108–192 over 20 sim days + §4.1/§4.7 doc↔code drift parse; G9 [7] determinism + daily randomization (independent cycles agree day-for-day; consecutive days differ in positions); G9 [8] dawn +10; G9 [10] §4.2 recompute + band [1.2, 6.8]; G1 bounty tables; G7 kill-run ledger + boss-3 bounty; G8 Beacon dawnCoins; full suite 11/11 green at the commit.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1032,14 +1046,14 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td>R1</td><td>384² voxel island sinks frame rate on the iGPU</td><td>greedy meshing, 144 chunks, ≤ 1 draw/chunk, instancing; G2/G10 budgets; fallback: reduced view distance (published, not silent)</td><td>§3.3 perf report CSV</td></tr>
 <tr><td>R2</td><td>Fixed corridors feel rigid (no mazing)</td><td>depth comes from placement, Ember/Barricade timing, view switching; the rigidity is a ruling (D8), not an oversight</td><td>§3.4 checklist</td></tr>
 <tr><td>R3</td><td>Phantom invisibility reads as cheating</td><td>Beacon economy, always-visible TD, Scout's Eyes meta, clear light radii; G8 asserts TD visibility</td><td>§3.4 item 7</td></tr>
-<tr><td>R4</td><td>Endless balance drifts out of band</td><td>G7 recomputes the table for n ≤ 60; ratio band [1.2, 6.0] as drift alarm; law changes only via published rulings (+0.05 M steps)</td><td>§4.2 economy checkpoints</td></tr>
+<tr><td>R4</td><td>Endless balance drifts out of band</td><td>G7 recomputes the table for n ≤ 60; ratio band [1.2, 6.8] (D30) as drift alarm; law changes only via published rulings (+0.05 M steps)</td><td>§4.2 economy checkpoints</td></tr>
 <tr><td>R5</td><td>Tab transition disorients</td><td>0.4 s eased flight, G5 timing gate; manual checklist</td><td>§3.4 item 4</td></tr>
 <tr><td>R6</td><td>Blender asset pipeline stalls P6</td><td>placeholder boxes from P5, manifest-driven swap, B0 batch early, G12 partial-green rows</td><td>§2.2 batches, render reviews</td></tr>
 <tr><td>R7</td><td>localStorage corruption bricks meta</td><td>schema version + parse-failure fallback to defaults (G9)</td><td>§4.11</td></tr>
 <tr><td>R8</td><td>Scope creep (7+5+10+5 + meta + boids + audio)</td><td>staged P0–P8 with exit criteria; a phase never closes with a red gate; no phase adds un-specced features</td><td>§2.3 matrix</td></tr>
 <tr><td>R9</td><td>Sapper tower-kills feel random/unfair</td><td>TD preview shows Sappers, Beacon light reveals, checklist demands "fair not random"</td><td>§3.4 item 9</td></tr>
 <tr><td>R10</td><td>60 enemies + boss at 60 fps</td><td>InstancedMesh per type, G10 stress scene (wave-15: boss + 30 regulars + full kit)</td><td>§3.3</td></tr>
-<tr><td>R11</td><td>Day income band missed (too rich/poor)</td><td>G9: 90–160 coins/day over 20 simulated days; stash/rock counts are knobs adopted per D21 (§5.4 O7)</td><td>§4.2</td></tr>
+<tr><td>R11</td><td>Day income band missed (too rich/poor)</td><td>G9: 108–192 coins/day over 20 simulated days (D30 band); stash/rock counts are knobs adopted per D21 (§5.4 O7)</td><td>§4.2</td></tr>
 </table>
 
 <h2 id="glossary">5.3 Glossary</h2>
@@ -1072,11 +1086,11 @@ from the ruled constants.</p>
 <tr><th>#</th><th>Cluster</th><th>Adopted value (D21)</th><th>Where</th></tr>
 <tr><td>O1</td><td>Wave-law coefficients</td><td>M slope 0.30 · Dg slope 0.12 · Mb slope 0.02 · count cap 60 @ wave 27 · siege cap 40/leak · boss cycle ×1.35</td><td>§4.1, §4.2</td></tr>
 <tr><td>O2</td><td>Stat tables</td><td>towers / weapons / enemies / bosses as published, derived around the 44 DPS-per-120-coin baseline</td><td>§4.3–§4.6</td></tr>
-<tr><td>O3</td><td>Economy assumptions</td><td>start 50 · rocks +90 one-time · day income band 90–160 · CLEAR_T 75 · COVERAGE 0.35 · ratio band [1.2, 6.0]</td><td>§4.1, §4.2</td></tr>
+<tr><td>O3</td><td>Economy assumptions</td><td>start 50 · rocks +90 one-time · day income band 90–160 · CLEAR_T 75 · COVERAGE 0.35 · ratio band [1.2, 6.0] — D30 supersedes the coin figures: rocks +108, band 108–192, ratio band [1.2, 6.8]</td><td>§4.1, §4.2</td></tr>
 <tr><td>O4</td><td>Meta catalog</td><td>6 upgrades, caps 1–3, linear Seed costs, Seeds = waves×10 + coins//100</td><td>§1.12, §4.11</td></tr>
 <tr><td>O5</td><td>Cottage</td><td>HP 100, no base-game repair (Deep Roots meta adds dawn regen)</td><td>§1.11</td></tr>
 <tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction was proposed — adopted per D21)</td><td>§1.5, §4.3</td></tr>
-<tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day</td><td>§4.7</td></tr>
+<tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day — D30 supersedes the value ranges: stashes 6–48, rocks 18–48; counts invariant</td><td>§4.7</td></tr>
 <tr><td>O8</td><td>Island authoring</td><td>corridor ≈1063 m full-penetration (D29 supersedes the D26 ≈695 m) · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
 <tr><td>O9</td><td>Speeds &amp; spawn</td><td>enemy speeds §4.5 · W(n) = min(20+2n, 80) s</td><td>§4.1, §4.5</td></tr>
 <tr><td>O10</td><td>Repo location</td><td>~/gamedev/geranium (one dir per game, per the standing convention)</td><td>§2.1</td></tr>
@@ -1085,7 +1099,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.7 · owner-approved 2026-12-10 · owner rulings D1–D29
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.8 · owner-approved 2026-12-10 · owner rulings D1–D30
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>
