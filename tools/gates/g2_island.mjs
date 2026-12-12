@@ -8,7 +8,7 @@
 //        (sha256, three-way)
 //     2. committed data decodes through the game's own loader (island.js) and
 //        obeys the §4.8 laws (grid 384, sea y=0, terrain y∈[1,24], corridor
-//        ≈1063 m, D8 road-placeable law)
+//        ≈1063 m, D8 road-placeable law, D34 central mountain = visual max)
 //     3. the committed surfaces mask equals the voxel-derived walker surface
 //        on every tile (mask ↔ voxels cannot drift)
 //     4. chunk meshing (chunk-mesher.js, three-free): exactly 144 chunks,
@@ -115,9 +115,43 @@ check(
     island.landmarks.some((l) => l.kind === 'cottage'),
   'landmarks: gate_arch + cottage missing',
 );
+// D34: the central mountain is committed, respects the terrain law, and is
+// the island's visual maximum (peak > the hill's 22 m, and the island's
+// highest walker surface sits on the mountain — nowhere else).
+const mountain = meta.mountain;
+check(
+  mountain &&
+    Number.isFinite(mountain.x) &&
+    Number.isFinite(mountain.z) &&
+    Number.isFinite(mountain.peak) &&
+    Number.isFinite(mountain.r) &&
+    mountain.peak <= TERRAIN_MAX_Y &&
+    mountain.peak > meta.hill.peak,
+  `D34 mountain meta: ${JSON.stringify(mountain)} — peak must be ≤ ${TERRAIN_MAX_Y} and > the hill's ${meta.hill.peak} (the new visual maximum)`,
+);
+if (mountain) {
+  let maxSurf = 0;
+  let peakOutside = 0;
+  for (let z = 0; z < island.grid; z++) {
+    for (let x = 0; x < island.grid; x++) {
+      const s = island.surfaceY(x, z);
+      if (s > maxSurf) maxSurf = s;
+      if (s === mountain.peak && Math.hypot(x - mountain.x, z - mountain.z) > mountain.r) peakOutside++;
+    }
+  }
+  check(
+    maxSurf === mountain.peak,
+    `island max walker surface ${maxSurf} ≠ mountain peak ${mountain.peak} (D34: the mountain is the visual maximum)`,
+  );
+  check(
+    peakOutside === 0,
+    `${peakOutside} peak-height tile(s) outside the mountain footprint (D34)`,
+  );
+}
 console.log(
   `  [2] laws: grid 384 · sea 0 · terrain 1..${TERRAIN_MAX_Y} · corridor ${meta.corridorLengthM} m · ` +
-    `D8 roadPlaceable ${JSON.stringify(meta.roadPlaceable)}`,
+    `D8 roadPlaceable ${JSON.stringify(meta.roadPlaceable)}` +
+    (mountain ? ` · D34 mountain ${mountain.peak} m @ (${mountain.x},${mountain.z}) r=${mountain.r} = visual max (hill ${meta.hill.peak} m)` : ''),
 );
 
 // ---------------------------------------------------------------------------

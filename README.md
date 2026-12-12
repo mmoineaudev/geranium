@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D33), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D34), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.11 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D33 ratified 2026-12-12**. Pipeline **P0–P8 complete**, B0–B2 assets
+Spec **v1.12 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12**. Pipeline **P0–P8 complete**, B0–B2 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -24,6 +24,13 @@ Blender space but attached to the camera without the matching yaw — every gun 
 player (the owner's "first weapon has its handle reversed"). The view layer now yaws the holder
 180°, and G5 [9] proves the grip→muzzle axis of all five weapons against the camera look under
 the real scene graph (dot = 1.000).
+
+**Central mountain (D34):** the missing middle landmark is in — a 24 m peak at (202, 204), the
+island's visual maximum (the terrain-law ceiling; the hill's 22 m is no longer the top). Rocky
+crown (summit disc + 2 m cliff faces + gentle apron, r = 18 m footprint) on off-path terrain: the
+whole footprint stays ≈50 m from the road (49.6 m minimum, G3 [9]). The walker-surface law was
+lifted to match the published terrain law (the old array-bound cap made the crown read as void) —
+proven surgical: exactly 69 tiles change (dead → honest 23/24), every other column byte-identical.
 
 ## Division of labour
 

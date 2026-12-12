@@ -49,6 +49,13 @@ export function decodeRleRuns(runs, totalCells) {
  * headroom above it, +1 (world y of the standable top). 0 when the column is
  * void (sea / pond bowl). Pure function of the voxel grid — the gates use it
  * to cross-check the committed surfaces mask.
+ *
+ * D34: rows above the array top count as open sky. The old bound-break made
+ * the headroom law emergently cap the walker surface at maxY − 2 (22 m — the
+ * hill peak), contradicting §4.8's published terrain law y ∈ [1,24] on the
+ * 24 m mountain: standable columns read as void (SURF mask lie, bullets
+ * punching through the crown via rayHitTerrain). Counting the sky keeps the
+ * surface law aligned with the terrain law; nothing else moves.
  */
 export function computeSurfaceY(voxels, grid, maxY, x, z) {
   if (x < 0 || x >= grid || z < 0 || z >= grid) return 0;
@@ -57,7 +64,11 @@ export function computeSurfaceY(voxels, grid, maxY, x, z) {
     if (voxels[vIdx(y)] === 0) continue;
     let headroom = 0;
     for (let k = 1; k <= SURF_HEADROOM; k++) {
-      if (y + k >= maxY || voxels[vIdx(y + k)] !== 0) break;
+      if (y + k >= maxY) {
+        headroom++; // open sky above the array top
+        continue;
+      }
+      if (voxels[vIdx(y + k)] !== 0) break;
       headroom++;
     }
     if (headroom === SURF_HEADROOM) return y + 1;

@@ -8,9 +8,11 @@
 // voxel AABB collision kernel rests, blocks, and never tunnels, the D26
 // serpentine law holds (sinuosity ≥ 2.0), the D29 full-penetration route
 // covers ≥ 25 % of the map with all four quadrants used, the D29 stepped band
-// rides the authored profile (path.profile) ±1 m, and the D28 flush law holds
+// rides the authored profile (path.profile) ±1 m, the D28 flush law holds
 // (no band path tile stands >1 m above adjacent ground — the 6 m causeway's
-// 2 m+ faces broke the slope law for path-adjacent tower tiles).
+// 2 m+ faces broke the slope law for path-adjacent tower tiles), and the D34
+// central mountain stays off-path terrain (footprint ≥ 30 m from the
+// centreline, no path tile inside it, peak = the island's visual maximum).
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
 // loud failure, no silent passes.
@@ -461,9 +463,68 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
+// [9] D34 central mountain: the island's visual maximum, reconciled with the
+//     D29 route (owner: "the map is missing a mountain in the middle").
+//     meta.mountain must be committed; the peak must respect the terrain law
+//     (≤ 24 m) and exceed the hill's 22 m (the mountain is the new visual
+//     maximum); and the whole footprint (d ≤ r) must stay ≥ 30 m — the
+//     valley-cut reach — from the centreline, holding no path tile: the
+//     mountain is off-path terrain, so the D26/D28/D29 machinery is untouched
+//     by it ([6]/[7]/[8] above re-prove the route laws still hold on this map).
+// ---------------------------------------------------------------------------
+{
+  const M = meta.mountain;
+  if (
+    !M ||
+    !Number.isFinite(M.x) ||
+    !Number.isFinite(M.z) ||
+    !Number.isFinite(M.peak) ||
+    !Number.isFinite(M.r)
+  ) {
+    fail('meta.mountain missing or malformed — the D34 central mountain is not committed');
+  } else {
+    let lawBad = 0;
+    if (M.peak > 24) {
+      fail(`mountain peak ${M.peak} > 24 m (terrain law y ∈ [1,24])`);
+      lawBad++;
+    }
+    if (M.peak <= meta.hill.peak) {
+      fail(`mountain peak ${M.peak} must exceed the hill's ${meta.hill.peak} m (D34: the mountain is the new visual maximum)`);
+      lawBad++;
+    }
+    const cl = island.path.centerline;
+    let minD = Infinity;
+    let footprint = 0;
+    let pathInside = 0;
+    for (let z = 0; z < grid; z++) {
+      for (let x = 0; x < grid; x++) {
+        if (Math.hypot(x - M.x, z - M.z) > M.r) continue;
+        footprint++;
+        if (island.isPath(x, z)) pathInside++;
+        for (const [cx, cz] of cl) {
+          const d = Math.hypot(x - cx, z - cz);
+          if (d < minD) minD = d;
+        }
+      }
+    }
+    if (pathInside > 0) {
+      fail(`${pathInside} path tile(s) inside the mountain footprint (the road must not cross the mountain)`);
+      lawBad++;
+    }
+    if (minD < 30) {
+      fail(`mountain footprint reaches ${minD.toFixed(1)} m of the centreline (< 30 m valley-cut reach — D34: the mountain must stay off-path terrain)`);
+      lawBad++;
+    }
+    if (lawBad === 0) {
+      ok(`D34 mountain: peak ${M.peak} m @ (${M.x},${M.z}), footprint r=${M.r} m (${footprint} tiles; hill ${meta.hill.peak} m is no longer the maximum) · 0 path tiles inside · min clearance to the D29 centreline ${minD.toFixed(1)} m ≥ 30 m (valley-cut reach) — off-path terrain; [6]/[7]/[8] route laws untouched`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds.');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds, D34 central mountain off-path (peak = visual max, footprint ≥ 30 m from the centreline).');
 process.exit(0);

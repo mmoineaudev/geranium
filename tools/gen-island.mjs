@@ -29,6 +29,9 @@
 // Terrain pipeline (all authored per §4.8 / §5.4 O8, applied in this order):
 //   radial terrace bands (6/10/14/18 m + quantized noise)
 //   → central hill (170,150) peak 22 m r≈40
+//   → central mountain (202,204) peak 24 m r≈18 (D34 — the island's visual
+//     maximum; rocky crown with 2 m cliff faces; off-path terrain, the whole
+//     footprint stays ≥ 30 m clear of the D29 route centreline)
 //   → road-profile valley cut (D29: the cut floor follows the road profile —
 //     the corridor embeds flush at every terrace elevation; D28's constant
 //     4 m floor was a graded causeway under D26, lowered in D28 so turrets
@@ -134,6 +137,23 @@ const A = {
   ],
   coastFalloff: 0.55, // m of height lost per m beyond the last band
   hill: { x: 170, z: 150, peak: 22, r: 40, exemptR: 40 }, // central hill, sniper nest — exemptR: the whole hill influence zone is exempt from the valley cut (D29: peak + flanks stay untouched terrain; the route skirts the foot at 20–22 m)
+  // Central mountain (D34). Owner test remark: "the map is missing a mountain
+  // in the middle". Position/size ruled against the committed D29 route:
+  // (202,204) sits 15.6 m from the island centre (192,192) on the innermost
+  // 18 m terrace, 62.8 m from the hill centre (no merge with the hill's
+  // add>0 zone, which ends ≈29 m out) and 67.5 m from the nearest D29
+  // centreline point — the 18 m-radius footprint therefore stays ≈47 m clear
+  // of the road, entirely outside the 30 m valley-cut reach: the mountain is
+  // off-path terrain and touches no D26/D28/D29 machinery (route geometry,
+  // profile, flush invariant, exception windows all untouched). The crown is
+  // an EXACT noise-independent profile (the terrace noise under the peak is
+  // +2 — an additive hill-style profile would clamp silently): summit disc
+  // d ≤ cragR at 24 m (the terrain-law maximum; the hill's 22 m stops being
+  // the visual maximum), a cliff band cragR < d ≤ cliffR dropping the 6 m
+  // rise to 1 m (two 2 m faces = the cliff class: unbuildable, prop-less),
+  // and an additive 1 m apron cliffR < d ≤ r blending the crown back into
+  // the terrace noise with ≤1 m steps (the gentle, walkable class).
+  mountain: { x: 202, z: 204, peak: 24, r: 18, cragR: 4, cliffR: 7 },
   // Sunken kill-box (D28). D29: the cut floor no longer is a constant 4 m —
   // it follows the road profile (profileH) so the corridor embeds flush at
   // every terrace elevation instead of trenching 6–14 m through the terraces.
@@ -296,6 +316,38 @@ function buildHill() {
       if (d > r) continue;
       const add = Math.round(Math.pow(1 - d / r, 1.6) * (peak - base));
       if (add > 0) setH(x, z, hAt(x, z) + add);
+    }
+  }
+}
+
+function buildMountain() {
+  // D34: the central mountain — the island's visual maximum (24 m, the
+  // terrain-law ceiling; the hill's 22 m stops being the top). The crown is
+  // an exact, noise-independent profile: the terrace noise under the peak is
+  // +2, so an additive hill-style profile would clamp silently at 24 and
+  // distort the published numbers. Zones (d = distance from the peak):
+  //   d ≤ cragR       summit disc, exactly `peak` (flat rocky top)
+  //   d ≤ cliffR      cliff band: peak → 1 m of rise (two 2 m faces = the
+  //                   cliff class: unbuildable, prop-less — §4.8 slope law)
+  //   d ≤ r           additive apron: 1 m → 0 onto the terrace noise (≤1 m
+  //                   steps = the gentle, walkable class)
+  // The footprint is ≥ 30 m from the D29 centreline by authoring (measured
+  // ≈47 m — asserted in selfCheck), so the valley cut never reaches it and
+  // no road machinery (profile, grading, flush invariant, windows) is touched.
+  const { x: mx, z: mz, peak, r, cragR, cliffR } = A.mountain;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - mx, z - mz);
+      if (d > r) continue;
+      if (d <= cragR) {
+        setH(x, z, peak);
+      } else if (d <= cliffR) {
+        // 6 m of rise → 1 m over the band: 24, 22, 21, 19 on the rings
+        setH(x, z, Math.round(peak - (peak - 19) * ((d - cragR) / (cliffR - cragR))));
+      } else {
+        const add = Math.round((r - d) / (r - cliffR)); // 1 → 0 apron
+        if (add > 0) setH(x, z, hAt(x, z) + add);
+      }
     }
   }
 }
@@ -812,6 +864,38 @@ function selfCheck() {
   if (hAt(A.hill.x, A.hill.z) !== A.hill.peak) {
     err(`hill peak: got ${hAt(A.hill.x, A.hill.z)}, law says ${A.hill.peak}`);
   }
+  // D34 mountain law: the peak is exact, the island maximum, and the whole
+  // footprint is off-path terrain — ≥ the valley-cut reach from the D29
+  // centreline, holding no path tile.
+  const M = A.mountain;
+  if (M.peak > TERRAIN_MAX_Y) {
+    err(`mountain peak ${M.peak} > terrain law ${TERRAIN_MAX_Y}`);
+  }
+  if (hAt(M.x, M.z) !== M.peak) {
+    err(`mountain peak: got ${hAt(M.x, M.z)}, law says ${M.peak}`);
+  }
+  let maxH = 0;
+  let minRoadD = Infinity;
+  let mountainPathTiles = 0;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const h = hAt(x, z);
+      if (h > maxH) maxH = h;
+      if (Math.hypot(x - M.x, z - M.z) > M.r) continue;
+      const { d } = roadMetrics(x, z);
+      if (d < minRoadD) minRoadD = d;
+      if (PATH[idx(x, z)]) mountainPathTiles++;
+    }
+  }
+  if (maxH !== M.peak) {
+    err(`island maximum ${maxH} ≠ mountain peak ${M.peak} (D34: the mountain is the visual maximum)`);
+  }
+  if (minRoadD < A.valley.reach) {
+    err(`mountain footprint reaches ${minRoadD.toFixed(1)} m of the centreline (< ${A.valley.reach} m valley-cut reach — the mountain must stay off-path terrain)`);
+  }
+  if (mountainPathTiles > 0) {
+    err(`${mountainPathTiles} path tile(s) inside the mountain footprint`);
+  }
   // corridor length ≈ 1063 m (D29 full-penetration adopted; band ±10 %)
   if (Math.abs(ROAD_LENGTH - CORRIDOR_LENGTH_M) > CORRIDOR_LENGTH_M * 0.1) {
     err(`corridor length ${ROAD_LENGTH} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`);
@@ -933,6 +1017,7 @@ function generate() {
   buildBands();
   resampleWaypoints();
   buildHill();
+  buildMountain();
   buildValley();
   buildCliff();
   buildPond();
@@ -984,6 +1069,18 @@ function generate() {
       roadPlaceable: ['barricade', 'ember_vent'],
       slopeLaw: 'maxdh<=1', // discrete form of §4.8 "slope ≤ 30°" (see header)
       hill: { x: A.hill.x, z: A.hill.z, peak: A.hill.peak, r: A.hill.r },
+      // D34: the central mountain — the island's visual maximum. r = the
+      // authored footprint radius; the crown (summit disc + cliff band) is an
+      // exact noise-independent profile, the apron additive. Clearance from
+      // the D29 centreline is asserted ≥ the valley-cut reach (selfCheck).
+      mountain: {
+        x: A.mountain.x,
+        z: A.mountain.z,
+        peak: A.mountain.peak,
+        r: A.mountain.r,
+        cragR: A.mountain.cragR,
+        cliffR: A.mountain.cliffR,
+      },
       valley: { floor: 4, profileDriven: true }, // D29: cut floor follows the road profile
       pond: { x: A.pond.x, z: A.pond.z, r: A.pond.r, waterLevelY: 1 },
       gate: { x: A.gate.x, z: A.gate.z },
@@ -1082,4 +1179,19 @@ if (!QUIET) {
   console.log(
     `  hill peak ${hAt(A.hill.x, A.hill.z)} m @ (${A.hill.x},${A.hill.z}) · gate @ (${A.gate.x},${A.gate.z}) surface=${surfaceYAt(A.gate.x, A.gate.z)}`,
   );
+  {
+    // D34: publish the mountain numbers with every run.
+    const M = A.mountain;
+    let minRoadD = Infinity;
+    for (let z = 0; z < N; z++) {
+      for (let x = 0; x < N; x++) {
+        if (Math.hypot(x - M.x, z - M.z) > M.r) continue;
+        const { d } = roadMetrics(x, z);
+        if (d < minRoadD) minRoadD = d;
+      }
+    }
+    console.log(
+      `  mountain peak ${hAt(M.x, M.z)} m @ (${M.x},${M.z}) · footprint r=${M.r} m (crag r≤${M.cragR}, cliff r≤${M.cliffR}) · min clearance to the D29 centreline ${minRoadD.toFixed(1)} m`,
+    );
+  }
 }
