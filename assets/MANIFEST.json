@@ -1179,7 +1179,7 @@
         "cottage_interior_a.png",
         "cottage_interior_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower_glow_pink",
@@ -1200,7 +1200,7 @@
         "prop_flower_glow_pink_a.png",
         "prop_flower_glow_pink_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_flower_glow_pink_night.png"
     },
     {
@@ -1222,7 +1222,7 @@
         "prop_flower_glow_amber_a.png",
         "prop_flower_glow_amber_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_flower_glow_amber_night.png"
     },
     {
@@ -1244,7 +1244,7 @@
         "prop_flower_glow_violet_a.png",
         "prop_flower_glow_violet_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_flower_glow_violet_night.png"
     },
     {
@@ -1266,7 +1266,7 @@
         "prop_campfire_a.png",
         "prop_campfire_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_campfire_night.png"
     },
     {
@@ -1288,7 +1288,7 @@
         "prop_campfire_pit_a.png",
         "prop_campfire_pit_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_campfire_pit_night.png"
     }
   ]
