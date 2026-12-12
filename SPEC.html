@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.6</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.7</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.6 · owner-approved<br>2026-12-10 · owner rulings D1–D28 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.7 · owner-approved<br>2026-12-10 · owner rulings D1–D29 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.6 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28 ratified 2026-12-12</span>
+  <span class="badge b-new">SPEC v1.7 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D29 ratified 2026-12-12</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -201,10 +201,12 @@ road (D7). Vertex-colour palette, no textures; chunked greedy meshing, one draw 
 (§4.8, §4.9).</p>
 <ul>
 <li><strong>One gate</strong> (D9): a cave mouth with a broken stone arch on the west cliff edge.</li>
-<li><strong>One road</strong>: the single authored enemy corridor, gate → cottage — a serpentine of
-2.23× the straight-line distance (694.6 m, D26) at one constant ground-level band (4 m, flush
-with the valley floor — D28): out of the cave mouth via a short ramp, across the valley floor,
-then three switchback rows back to the cottage doorstep. It is drawn on the map as a dirt road and is the only ground route enemies take (D8).</li>
+<li><strong>One road</strong>: the single authored enemy corridor, gate → cottage — a
+full-penetration route of 3.41× the straight-line distance (1062.7 m, D29) that crosses the whole
+island: out of the cave mouth via a short ramp, past the pond shore, around the hill foot, across
+the north terraces and the east sweep, back to the cottage doorstep. It follows the terrain in
+stepped grades — the valley section sits flush at 4 m (D28) — and is drawn on the map as a dirt
+road; it is the only ground route enemies take (D8).</li>
 <li><strong>The cottage</strong> on a south-east plateau: lit window, door that opens on approach.
 Inside: the weapon shop (buy, upgrade, resupply — §1.11). Its HP (100) is the run's health.</li>
 <li><strong>Elevation matters:</strong> 2–4 terraces, one central hill (≈22 m, the natural sniper
@@ -479,8 +481,8 @@ page; constants pass the Node import gate.</div>
 <h3>P1 — Island: generation, data, meshing</h3>
 <ol>
 <li><code>tools/gen-island.mjs</code>: deterministic generator per §4.8 (terraces, central hill,
-sunken valley, cliffs, pond, west gate, SE cottage plateau, 3-tile-wide road corridor ≈695 m
-serpentine (D26),
+sunken valley, cliffs, pond, west gate, SE cottage plateau, 3-tile-wide road corridor ≈1063 m
+full-penetration route (D29),
 buildable mask, prop spawn zones). Emits <code>data/island.json</code> (RLE voxels + path graph +
 masks); the file is committed, the generator is run once.<br>
 <span class="verify">Verify:</span> run the generator twice → identical
@@ -746,7 +748,7 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Coverage factor</td><td><code>COVERAGE = 0.35</code></td><td>share of placed DPS effectively engaged; held in the D26 re-derivation (§5.1)</td></tr>
 <tr><td>DPS per coin</td><td><code>44/120 ≈ 0.367</code></td><td>baseline: Bolt Turret L1 = 44 DPS for 120</td></tr>
 <tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.0]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9)</td></tr>
-<tr><td>Corridor</td><td>≈695 m serpentine (2.23× straight, D26), 3 tiles wide, gate→cottage</td><td>D8; authored, committed; one constant 4 m ground band, flush with the ground (D26/D28) <span class="tag t-prop">adopted length (D26)</span></td></tr>
+<tr><td>Corridor</td><td>≈1063 m full-penetration route (3.41× straight, D29), 3 tiles wide, gate→cottage</td><td>D8; authored, committed; stepped terrain-following band riding the profile ±1 m, valley section flush at 4 m (D28/D29); coverage ≥ 25 % + four quadrants (D29) <span class="tag t-prop">adopted length (D29)</span></td></tr>
 <tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Starting coins</td><td>50 (+≈90 one-time rock payout)</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Day income target</td><td>90–160 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span></td></tr>
@@ -914,13 +916,20 @@ mortar kill-box (road crosses flush at 4 m, D28); west cliffs frame the gate.</l
 landmark). One gate only (D9).</li>
 <li><strong>Cottage:</strong> SE plateau (300, 300), flattened 12 × 12 at 8 m (Blender landmark);
 shop + bell inside/beside.</li>
-<li><strong>Corridor (D8/D26/D28):</strong> serpentine waypoints gate → cave ramp → south sweep → three
-switchback rows (90° U-turns, rows 14 m apart) → cottage; sinuosity 2.23× the straight line
-(694.6 m authored); 3 tiles wide; one constant 4 m ground band, flush with the valley floor (D28 — D26's ~6 m causeway stood 1–2 m "out of the ground" and its 2 m+ faces broke the slope law for path-adjacent tower tiles); flush invariant: no in-band path tile stands &gt;1 m above adjacent non-path ground (G3 [7]) — exception windows: cave/ramp s ∈ [0, 56], cottage approach s ∈ [670.6, 694.6]; drawn as a dirt road; committed as a path graph
-(node positions); enemies follow node-to-node at their speeds. Creepling traverse ≈ 322 s
-(708.4 m walk ÷ 2.2 m/s); night ≈ spawn window + traverse, event-driven — the director serialises
-waves (field-empty gate) and dawn waits for the clear, so the longer road lengthens the night
-without ever overlapping or truncating waves.</li>
+<li><strong>Corridor (D8/D26/D28/D29):</strong> full-penetration waypoints gate → cave ramp → pond
+shore → hill foot → north terraces → east sweep → cottage; sinuosity 3.41× the straight line
+(1062.7 m authored, D29 — 2.23× / 694.6 m under D26); 3 tiles wide; a stepped terrain-following band
+that rides the committed profile (<code>path.profile</code>) within ±1 m — the valley section sits
+flush at 4 m and the profile-driven cut embeds the road at every terrace elevation instead of walling
+a causeway (D28's embed-don't-wall clamp generalised; a flat 4 m band would have trenched 6–14 m
+through the terrace risers); D28's flush invariant stands: no in-band path tile stands &gt;1 m above
+adjacent non-path ground (G3 [7]) — exception windows: cave/ramp s ∈ [0, 64], cottage approach
+s ∈ [1124.1, 1150.1] (staircase arclength); coverage law (D29): ≥ 25 % of map cells within 25 m of
+the centreline and all four quadrants used (G3 [8], measured 31.8 %); drawn as a dirt road; committed
+as a path graph (node positions + the stepped profile); enemies follow node-to-node at their speeds.
+Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s, walk ratio 1.082); night ≈ spawn
+window + traverse, event-driven — the director serialises waves (field-empty gate) and dawn waits
+for the clear, so the longer road lengthens the night without ever overlapping or truncating waves.</li>
 <li><strong>Buildable mask:</strong> off-road, non-water, slope ≤ 30°, not on props/landmarks,
 inside the island; road tiles accept only Barricade + Ember Vent (G3, G6).</li>
 <li><strong>Props:</strong> 3 tree silhouettes (wind sway), rocks, flowers, grass tufts; spawn zones
@@ -983,7 +992,7 @@ for file existence, digest, caps, render pair, review flag; partial batches stay
 bell 2, scout 1 — §1.12).</li>
 </ul>
 
-<h2 id="decisions">5.1 Decision log — owner rulings, 2026-12-10/11</h2>
+<h2 id="decisions">5.1 Decision log — owner rulings, 2026-12-10/11/12</h2>
 <table>
 <tr><th>ID</th><th>Ruling</th><th>Rationale</th><th>Sections</th><th>Verification</th></tr>
 <tr><td><strong>D1</strong></td><td>The boss does not self-arbitrate open points; every open point goes to the owner as a question before the spec is final.</td><td>Owner retired the skill's "arbitrate by ease" rule as outdated.</td><td>whole process</td><td>§5.4 lists every derived number; no unmarked defaults in prose.</td></tr>
@@ -1014,6 +1023,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D26</strong></td><td>Owner playtest feedback (2026-12-11, verbatim): "also the path should be more tortuous, and ground level : this ways towers get a better angle" + "specification is to be updated also." Ruled via clarify, verbatim: tortuosity "≥2.0× — path ~623 m: aggressive serpentine, longest possible route, bigger balance re-derivation (walk 78→156 s)"; profile "Flatten: one constant ground-level elevation (~6 m) for the whole route; valley and hill stay as terrain; cave mouth kept as the entrance with a short ramp out". Shipped: the corridor re-authored as a serpentine — gate (8,192) → cave exit → south sweep → three switchback rows (90° U-turns, rows 14 m apart) → cottage door (300,300); authored 694.6 m = 2.231× the 311.33 m straight line (sinuosity law ≥ 2.0, G3 [5]); the D8 first leg (8,192)→(40,198) preserved unchanged — the G3 collision wall test keys off the geometry it grades (the ≥3 m step at z=200, x=27 survives). Profile: cave floor 10 m → 36 m ramp to 6 m → constant 6 m band → 22 m grade 6→8 to the doorstep; valley (floor 4) and hill (22 m peak) untouched terrain; the corridor grading gained one floor clamp (a shoulder never trenches &gt;1 m below the profile) so valley-floor noise cannot break the band. Flat band: every path tile 5–7 m outside two published exception windows — cave/ramp s ∈ [0, 56] and cottage approach s ∈ [670.6, 694.6] (G3 [6], windows printed in the gate output). Economy re-derivation (owner pre-approved "bigger balance re-derivation"): Creepling traverse 145 s → 322 s (708.4 m walk ÷ 2.2 m/s); waves stay serialized — the director's field-empty gate (waves.js) plus the dawn-waits-for-clear handoff (onWaveEnd → dayCycle.dawn) make the night event-driven: longer nights, no pile-up, no truncation. reqDPS = EHP/CLEAR_T and availDPS = cumCoins × 44/120 × COVERAGE carry no corridor term, so the §4.2 checkpoint table is unchanged and the band [1.2, 6.0] holds at every checkpoint (min 1.30 wave 6, max 5.61 wave 1). Constants held — no old→new moves: scaling CLEAR_T with the traverse (×2.2) doubles every ratio (wave 1 → 12.3, wave 60 → 10.3, both outside the band); raising COVERAGE toward the serpentine's higher achievable engagement is hard-capped at 0.374 by wave 1's 7 % headroom to the 6.0 ceiling, so the conservative 0.35 stays and the coverage gain is absorbed as margin. Spec bumped v1.3 → v1.4.</td><td>Owner feedback + both clarify rulings, 2026-12-11, verbatim above.</td><td>tools/gen-island.mjs (waypoints, profile, shoulder floor clamp), data/island.json (regenerated; G2 three-way stable), G3 [5]+[6] (additions only), src/constants.js (CORRIDOR_LENGTH_M 320 → 695), comment sync in src/enemies/corridor.js + g2/g7 gate headers (312.9/≈320 → 694.6/≈695), SPEC §1.4/§1.14/§3.1-P1/§4.1/§4.8 (this row), version strings; README status. No runtime economy constants moved (CLEAR_T 75, COVERAGE 0.35, DPS baseline 44/120).</td><td>G3 green incl. new checks: sinuosity 2.231 ≥ 2.0; flat band — all 2 886 in-band path tiles 5–7 m (windows printed); G2 three-way sha256 stable; G7 corridor band 708.4/694.6 = 1.020 within ±10 %; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D27</strong></td><td>Owner playtest feedback (2026-12-11, verbatim): "HUD should show tooltips and more informations". Ruled via clarify, verbatim: "My proposal: hover tooltips on all 7 palette slots (cost, DPS, range, HP, upgrade price) + selected-tower panel (stats, upgrade/repair cost) + always-visible next-wave preview (not only from dusk) + income/seed readout". Shipped: (1) hover tooltip on every palette slot — name, cost, DPS, range, HP, upgrade price — generated from the §4.3 catalog at build time (TOWERS/TOWER_ORDER, the same source the ghost tooltip reads); (2) selected-tower panel — name, level, live stats (DPS, range, HP/maxHP), upgrade cost, repair cost; two feeds: a TD click on a placed tower (build mode disengaged) and the hammer aim (the existing updateBuildAim targeting, both views); closes on deselect; (3) next-wave preview (icons × counts) always visible, day included — not only from dusk; (4) income/seed readout — seed count (seedsAtDawn) + the day-income the economy module already exposes (day.js forageEarnedToday), nothing new simulated. All numbers derive from the existing constants/economy modules by construction — no duplicated tower numbers in UI code; if the catalog moves, the HUD follows. Spec bumped v1.4 → v1.5.</td><td>Owner feedback + clarify ruling, 2026-12-11, verbatim above.</td><td>index.html (palette/tooltip/preview/panel DOM + CSS), src/main.js (palette generated from the §4.3 catalog, hover tooltips, TD click selection via tower-mesh tile tagging, hammer-aim panel feed, day-visible wave preview, income/seed readout, run-destroy cleanup — no zombie state), G5 [8] (additions only), SPEC §1.13/§5.1 (this row), version strings; README status.</td><td>G5 green incl. new [8] under real chromium: 7 slots == the catalog; all 7 hover tooltips recomputed cell-by-cell; day-visible preview == waveRow(1); income/seed readout == seedsAtDawn + day.js forage; selected-tower panel on both feeds == the catalog for a real placed tower; zero console errors; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D28</strong></td><td>Owner playtest feedback (2026-12-12, after D26/D27, verbatim): "One fix is still to be done : the path should be lowered : it is currently "out of the ground", one or 2 blocks higher" + "that makes turrets not efficient". Root cause (boss-verified): D26's corridor is a graded causeway — the constant ~6 m band stood 1–2 m above the 4 m valley floor (valley noise 3–5 m), so its low sections carried 2 m+ faces; the build slope law (src/build/ghost.js tileSlopeOk lines 65–80 — a tower tile is legal only if ALL 4 neighbour columns are within BUILD_SLOPE_MAX_STEP = 1 m; the same law is baked into gen-island's buildable mask, tools/gen-island.mjs line 32 pre-fix) refused exactly those path-adjacent ground tiles, so turret coverage collapsed along the corridor. Range itself is pure 2D (src/towers/combat.js:295 — hypot(dx,dz) ≤ range, no elevation term): the loss was build-legality + the visual causeway, not range. Shipped: the profile band lowered 6 → 4 m — the committed valley floor: cave floor 10 m → the same 36 m ramp now 10→4 (1:6, unchanged steepness, 2 m lower at the bottom) → one constant 4 m band for the whole serpentine → 22 m final grade 4→8 (1:5.5) to the doorstep; the shoulder clamp keeps its law (a shoulder never trenches &gt;1 m below the profile) but with the band at 4 m its floor is 3 m — the lowest valley-noise tile — so the grading now embeds the road instead of walling a causeway. Horizontal waypoints, the 694.6 m authored length, sinuosity 2.231 and every economy constant untouched (CORRIDOR_LENGTH_M 695, CLEAR_T 75, COVERAGE 0.35, DPS baseline 44/120). Amends D26's constant ~6 m elevation; D26's sinuosity + constant-band character stands. G3: band window 5–7 → 3–5 m; new additive check [7] — no in-band path tile stands &gt;1 m above adjacent non-path ground, the two transition windows published (a 10 m cliff exit cannot be flush with 4 m ground — D26's "cave mouth kept with a short ramp" stands). Spec bumped v1.5 → v1.6.</td><td>Owner playtest feedback, 2026-12-12, verbatim above.</td><td>tools/gen-island.mjs (profile band elevation + ramps/grade + clamp comment; waypoints untouched), data/island.json (regenerated; G2 three-way sha256 stable), G3 [6] window + [7] (additive), SPEC §1.1/§1.2/§1.4/§1.14/§4.8 (this row), version strings; README status. No runtime source edits: src/player/*, src/towers/combat.js, src/build/* untouched; no .glb.</td><td>G3 green incl. new [7]: 0 of 1 166 measured in-band path tiles &gt;1 m above adjacent ground (1 946 path-enclosed skipped; transition windows published — cave/ramp + cottage approach max face +4 m); flat band — all 2 886 in-band path tiles 3–5 m; post-fix probe: band-window invariant violations 254 → 0 (total 345 → 42, all inside the two published transition windows), path-face slope-law refusals 359 → 49 (band 261 → 0), surviving buildable ring 72.3 % → 95.1 %; G2 three-way sha256 stable; G7 corridor band 708.4/694.6 = 1.020 within ±10 %; full suite 11/11 green at the commit.</td></tr>
+<tr><td><strong>D29</strong></td><td>Owner playtest feedback (2026-12-12, after D28, verbatim): "Most of the space in the map is unused, please make the path go more deeply in the map." Ruled via clarify, verbatim: route ambition "Full penetration (Recommended): cave → pond shore → hill foot (170,150) → north terraces → sweep back to the cottage; ~1000–1100 m, traverse ~465–510 s, all four quadrants used, 25 m coverage ~25–30 % (from 17.4 %)"; night cap "No cap — coverage first". Boss-measured baseline at cd160fa: route bbox 292×140 of 384×384, entire route in the south half; 25 m coverage 17.4 % (12.2 % at 16 m), quadrant shares NE 0.0 / NW 3.4 / SE 26.1 / SW 40.0; lengthM 694.6, traverse 322 s, sinuosity 2.231; hill + pond both ≥ 40.4 m from path, north terraces unused. Shipped: the corridor re-authored as a full-penetration route crossing the whole island — gate (8,192) → cave ramp → pond shore (within ~16 m of (90,250), on land, never through the water bowl) → hill foot (skirts (170,150) at 20.1 m, never climbs the 22 m peak, slope law maxdh ≤ 1) → north terraces → east sweep → cottage (300,300); authored 1062.7 m = 3.413× the 311.33 m straight line (sinuosity law ≥ 2.0, G3 [5]); 25 m coverage 17.8 % → 31.8 % (G3 [8] additive check: ≥ 25 % + all four quadrants used), route bbox 292×140 → 334×236. The D26 first leg (8,192)→(40,198) and its G3 wall (z=200, x=27) are replaced — the wall test re-derived against the new entrance as a ≥3 m walkable-surface step west of the corridor, keyed on surfaceY not heightAt (a heightAt scan selects the cave tunnel portal, where the carve hollows the column under a ceiling); G3 [4c/4d] + G4 [6d]. Profile: the constant 4 m band becomes a stepped terrain-following band riding the committed profile (path.profile) within ±1 m — cave floor 10 m → 36 m ramp to the 4 m valley band → 1:5/1:6 climbs to 10/14/18 m across the terrace grades at the hill foot → stepped descents → 1:11 grade to the 8 m cottage; the valley cut is profile-driven (the hill's 40 m influence zone exempt) so the grading embeds the road at every terrace elevation instead of walling a causeway (D28's embed-don't-wall clamp generalised; a flat 4 m band would have trenched 6–14 m through the terrace risers, breaking the slope law — invariant 7's graded cuts). D26's laws stand — sinuosity ≥ 2.0, serialized waves (field-empty gate + dawn waits for clear), corridor-free economy ratio model (§4.2 table + band [1.2, 6.0] unchanged); D28's flush invariant stands (G3 [7], transition windows re-published) and its 4 m valley-band character is preserved (the longest constant run); no economy constants moved (CLEAR_T 75, COVERAGE 0.35, DPS 44/120); CORRIDOR_LENGTH_M 695 → 1063. Amends D26's route authoring and lifts the band from one constant elevation to a stepped profile following the terrace grades; D26's laws and D28's flush invariant all stand. Spec bumped v1.6 → v1.7.</td><td>Owner feedback + both clarify rulings, 2026-12-12, verbatim above (clarify form).</td><td>tools/gen-island.mjs (full-penetration waypoints, stepped profile, profile-driven valley cut + hill exemption, staircase-arclength map, path.profile committed), data/island.json (regenerated; G2 three-way sha256 stable), G3 [4c/4d]+[6]+[7]+[8] (wall re-derived on surfaceY, stepped-band ±1 m law, flush windows re-published, coverage/quadrant check added), G4 [6d] (wall re-derived), G7 leak-run frame guard scaled to the corridor, src/constants.js (CORRIDOR_LENGTH_M 695 → 1063), comment sync in src/enemies/corridor.js + g2/g7 gate headers, SPEC §1.4/§3.1-P1/§4.1/§4.8 + this row + version strings; README status. No runtime economy constants moved; src/player/*, src/towers/combat.js, src/build/* untouched; no .glb.</td><td>G3 green incl. new [8]: 25 m coverage 31.8 % ≥ 25 % of 147456 cells, all four quadrants used (centreline pts NE 337 · NW 142 · SE 115 · SW 420; coverage NE 36.2 / NW 22.6 / SE 18.9 / SW 49.6 %); stepped band — all 1014 centreline tiles ride path.profile within 0.62 m (≤1 m); D28 flush — 0 of 1759 measured in-band path tiles &gt;1 m above adjacent ground (windows published); sinuosity 3.413 ≥ 2.0; G2 three-way sha256 stable; G7 corridor band 1150.1/1062.7 = 1.082 within ±10 %; Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s; the stepped profile walks 8.2 % over the authored polyline vs D26's 1.02, so the traverse sits just above the ~465–510 s estimate — length 1062.7 m is within the 1000–1100 m target); turret path-face refusals 49 → 37, buildable ring 95.1 % → 97.3 %; full suite 11/11 green at the commit.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1067,7 +1077,7 @@ from the ruled constants.</p>
 <tr><td>O5</td><td>Cottage</td><td>HP 100, no base-game repair (Deep Roots meta adds dawn regen)</td><td>§1.11</td></tr>
 <tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction was proposed — adopted per D21)</td><td>§1.5, §4.3</td></tr>
 <tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day</td><td>§4.7</td></tr>
-<tr><td>O8</td><td>Island authoring</td><td>corridor ≈695 m serpentine (D26 supersedes the D21 ≈320 m) · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
+<tr><td>O8</td><td>Island authoring</td><td>corridor ≈1063 m full-penetration (D29 supersedes the D26 ≈695 m) · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
 <tr><td>O9</td><td>Speeds &amp; spawn</td><td>enemy speeds §4.5 · W(n) = min(20+2n, 80) s</td><td>§4.1, §4.5</td></tr>
 <tr><td>O10</td><td>Repo location</td><td>~/gamedev/geranium (one dir per game, per the standing convention)</td><td>§2.1</td></tr>
 <tr><td>O11</td><td>Dusk length</td><td>60 s (D12 fixed the trigger; the length was proposed — adopted per D21; Bell Ringer meta extends it)</td><td>§1.3, §4.1</td></tr>
@@ -1075,7 +1085,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.6 · owner-approved 2026-12-10 · owner rulings D1–D28
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.7 · owner-approved 2026-12-10 · owner rulings D1–D29
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>

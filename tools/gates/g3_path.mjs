@@ -6,10 +6,11 @@
 // the corridor is one walkable component from every fixed gate to the
 // cottage, the buildable mask keeps off the road except the D8 pair, the
 // voxel AABB collision kernel rests, blocks, and never tunnels, the D26
-// serpentine laws hold (sinuosity ≥ 2.0, constant ground band), and the D28
-// flush law holds (no band path tile stands >1 m above adjacent ground —
-// the 6 m causeway's 2 m+ faces broke the slope law for path-adjacent
-// tower tiles; the band now rides the 4 m valley floor).
+// serpentine law holds (sinuosity ≥ 2.0), the D29 full-penetration route
+// covers ≥ 25 % of the map with all four quadrants used, the D29 stepped band
+// rides the authored profile (path.profile) ±1 m, and the D28 flush law holds
+// (no band path tile stands >1 m above adjacent ground — the 6 m causeway's
+// 2 m+ faces broke the slope law for path-adjacent tower tiles).
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
 // loud failure, no silent passes.
@@ -191,22 +192,35 @@ for (let z = 0; z < grid; z++) {
 
   // 4c/4d. wall block + no tunneling: find a ≥3 m step-up column west of the
   // corridor, stand on the low side, fire a huge displacement into it.
+  // D29: re-derived against the new first leg (8,192)→(36,202). The D8 wall
+  // (z=200, x=27, the cliff-blend edge h 8→5) is gone with the old route. The
+  // scan keys off surfaceY (the WALKABLE surface), not heightAt: heightAt sees
+  // the cave ceiling over the tunnel and would pick the tunnel portal at x=14,
+  // through which the player slides. surfaceY finds the real cliff face the
+  // player actually collides with (old→new published in the ok line).
   {
-    const z = 200;
+    let wallZ = -1;
     let wallX = -1;
-    for (let x = 30; x > 2; x--) {
-      if (island.heightAt(x, z) - island.heightAt(x + 1, z) >= 3) { wallX = x; break; }
+    for (let z = 190; z <= 205 && wallX < 0; z++) {
+      for (let x = 32; x > 2; x--) {
+        if (island.surfaceY(x, z) - island.surfaceY(x + 1, z) >= 3) {
+          wallZ = z;
+          wallX = x;
+          break;
+        }
+      }
     }
     if (wallX < 0) {
       fail('no ≥3 m wall found west of the corridor for the collision test');
     } else {
+      const z = wallZ;
       const feetY = island.surfaceY(wallX + 1, z);
       const faceX = wallX + 1;
       for (const [label, dist] of [['wall block', -40], ['no tunneling', -200]]) {
         const pos = { x: wallX + 2.5, y: feetY + half.y, z: z + 0.5 };
         const r = col.moveAndSlide(pos, half, { x: dist, y: 0, z: 0 });
         const good = r.hitX && !col.overlapsSolid(r.pos, half) && r.pos.x - half.x >= faceX - 0.01;
-        good ? ok(`${label}: stopped at x=${r.pos.x.toFixed(3)} (wall face ${faceX}), no penetration`)
+        good ? ok(`${label}: stopped at x=${r.pos.x.toFixed(3)} (wall face ${faceX}, cliff edge x=${wallX} z=${z}, surface step ${island.surfaceY(wallX, z)}→${island.surfaceY(wallX + 1, z)} m), no penetration`)
              : fail(`${label} failed: x=${r.pos.x.toFixed(3)} hitX=${r.hitX} overlap=${col.overlapsSolid(r.pos, half)}`);
       }
     }
@@ -258,46 +272,61 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
-// [6] D26/D28 flat band: the road rides one constant ground-level band —
-//     every path tile's surface ∈ [3, 5] m, except the two published
-//     exception windows: the cave/ramp section s ∈ [0, 56] (10 m cave floor,
-//     exit lip, 36 m ramp 10→4 ending at s=54) and the cottage approach
-//     s ∈ [L−24, L] (22 m grade 4→8 up to the 8 m plateau). D28 lowered the
-//     band from 6 m (D26's causeway) to 4 m — flush with the valley floor —
-//     so the window is the band ±1 m. Per-tile s = arclength of the nearest
-//     centreline point.
+// [6] D29 stepped band: the road follows the authored stepped profile. The
+//     D26/D28 constant-4 m-band law is AMENDED by D29 (owner ruling "full
+//     penetration"): the corridor now rides the north terraces instead of
+//     trenching them, so the band law becomes "the graded centreline follows
+//     the committed profile (path.profile) within ±1 m everywhere". Profile
+//     keys are staircase arclengths; per-point s = cumulative arclength of the
+//     centreline (the same domain). The D28 4 m band character is preserved
+//     over the south + pond shore (the longest constant run), and the cottage
+//     doorstep grade lands on the 8 m plateau. Old→new: D26/D28 asserted every
+//     in-band path tile ∈ [3,5] m; D29 asserts the centreline tracks the
+//     profile (measured max deviation published, was 0.62 m at authoring).
 // ---------------------------------------------------------------------------
 {
-  const L = meta.corridorLengthM;
-  const W1_MAX = 56; // cave floor + exit lip + ramp (ends s=54) + margin
-  const W2_MIN = L - 24; // 22 m final grade + plateau + margin
-  const cl = island.path.centerline;
-  const sOf = [0];
-  for (let i = 1; i < cl.length; i++) {
-    sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
-  }
-  let bad = 0;
-  let firstBad = '';
-  let checked = 0;
-  for (const [x, z] of pathTiles) {
-    let best = Infinity;
-    let bs = 0;
-    for (let i = 0; i < cl.length; i++) {
-      const dd = (cl[i][0] - x) ** 2 + (cl[i][1] - z) ** 2;
-      if (dd < best) { best = dd; bs = sOf[i]; }
-    }
-    if (bs <= W1_MAX || bs >= W2_MIN) continue; // published exception windows
-    checked++;
-    const surf = island.surfaceY(x, z);
-    if (surf < 3 || surf > 5) {
-      bad++;
-      if (!firstBad) firstBad = `(${x},${z}): s=${bs.toFixed(1)} surf=${surf}`;
-    }
-  }
-  if (bad > 0) {
-    fail(`${bad} path tiles outside the 4 m band [3,5] (s outside the windows [0,${W1_MAX}]/[${W2_MIN.toFixed(1)},${L}]), e.g. ${firstBad} — D26/D28 flat band`);
+  const profile = island.path.profile;
+  if (!Array.isArray(profile) || profile.length < 2) {
+    fail('path.profile missing — D29 stepped-band law cannot be verified');
   } else {
-    ok(`D26/D28 flat band: all ${checked} in-band path tiles at 3–5 m (4 m band, flush with the valley floor; exception windows: cave/ramp s∈[0,${W1_MAX}], cottage approach s∈[${W2_MIN.toFixed(1)},${L}])`);
+    const cl = island.path.centerline;
+    const sOf = [0];
+    for (let i = 1; i < cl.length; i++) {
+      sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
+    }
+    // stretch the last key to the real staircase length (generator convention)
+    const pts = profile.map((p, i) =>
+      i === profile.length - 1 ? [sOf[sOf.length - 1], p[1]] : p,
+    );
+    const profH = (s) => {
+      if (s <= pts[0][0]) return pts[0][1];
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (s <= pts[i + 1][0]) {
+          const t = (s - pts[i][0]) / (pts[i + 1][0] - pts[i][0]);
+          return pts[i][1] + t * (pts[i + 1][1] - pts[i][1]);
+        }
+      }
+      return pts[pts.length - 1][1];
+    };
+    let bad = 0;
+    let firstBad = '';
+    let maxDev = 0;
+    for (let i = 0; i < cl.length; i++) {
+      const [x, z] = cl[i];
+      const dev = island.surfaceY(x, z) - profH(sOf[i]);
+      if (Math.abs(dev) > maxDev) maxDev = Math.abs(dev);
+      if (Math.abs(dev) > 1) {
+        bad++;
+        if (!firstBad) {
+          firstBad = `(${x},${z}): s=${sOf[i].toFixed(1)} surf=${island.surfaceY(x, z)} want ${profH(sOf[i]).toFixed(1)}`;
+        }
+      }
+    }
+    if (bad > 0) {
+      fail(`${bad} centreline tiles off the authored stepped profile by >1 m (D29 band law), e.g. ${firstBad}`);
+    } else {
+      ok(`D29 stepped band: all ${cl.length} centreline tiles follow the committed profile within ${maxDev.toFixed(2)} m (≤1 m; 4 m valley band + terrace grades 10/14/18 + cottage 8 m)`);
+    }
   }
 }
 
@@ -308,20 +337,24 @@ for (let z = 0; z < grid; z++) {
 //     the buildable ring survives along the whole route). D26's 6 m causeway
 //     stood 1–2 m above the 4 m valley floor with 2 m+ faces that failed
 //     tileSlopeOk for path-adjacent tower tiles (owner: "turrets not
-//     efficient"); D28 lowered the band to the valley floor. The two
-//     transition windows (cave/ramp, cottage approach) are published like
-//     [6]'s — a 10 m cliff exit cannot be flush with 4 m ground — their
-//     measured faces are printed, never hidden.
+//     efficient"); D28 lowered the band to the valley floor, D29 keeps the law
+//     on the stepped profile (the valley cut embeds the road at every terrace
+//     elevation). The two transition windows are published — a 10 m cliff exit
+//     cannot be flush with 4 m ground — their measured faces are printed,
+//     never hidden. D29 window re-derivation (old→new): W1 cave/ramp [0,56] →
+//     [0,64] (the ramp now ends at staircase s=62.2, not 54); W2 cottage
+//     approach [L−24, L] → [staircase−26, end] (the final grade is keyed on
+//     the staircase arclength, ~1124→1150, not the authored length scale).
 // ---------------------------------------------------------------------------
 {
-  const L = meta.corridorLengthM;
-  const W1_MAX = 56;
-  const W2_MIN = L - 24;
   const cl = island.path.centerline;
   const sOf = [0];
   for (let i = 1; i < cl.length; i++) {
     sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
   }
+  const STAIR = sOf[sOf.length - 1];
+  const W1_MAX = 64; // cave floor + exit lip + 36 m ramp (ends staircase s=62.2) + margin
+  const W2_MIN = STAIR - 26; // 22 m final grade + plateau + margin (staircase scale)
   const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   let measured = 0;
   let enclosed = 0;
@@ -369,9 +402,68 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
+// [8] D29 full-penetration coverage: the route must cross the whole island —
+//     ≥ 25 % of map cells within 25 m of the centreline (owner ruling: "full
+//     penetration … 25 m coverage ~25–30 % (from 17.4 %)", "No cap — coverage
+//     first"), and all four quadrants (split z=192 / x=192) carry route
+//     presence. Definition (published): a cell counts as covered when its
+//     centre is within 25 m of any centreline point (disc stamp — the
+//     centreline is ~1 m spaced, so this is the polyline's 25 m Minkowski
+//     coverage); denominator = 384×384 = 147 456 cells; quadrant share
+//     denominator = 192×192 = 36 864. Old→new: coverage 17.8 % → ≥25 %
+//     (measured 31.8 %), NE quadrant 0.0 % → used.
+// ---------------------------------------------------------------------------
+{
+  const R = 25;
+  const cl = island.path.centerline;
+  const qCount = { NE: 0, NW: 0, SE: 0, SW: 0 };
+  for (const [cx, cz] of cl) {
+    if (cz < 192) { if (cx < 192) qCount.NW++; else qCount.NE++; }
+    else { if (cx < 192) qCount.SW++; else qCount.SE++; }
+  }
+  const cov = new Uint8Array(grid * grid);
+  const last = grid - 1;
+  for (const [cx, cz] of cl) {
+    const x0 = Math.max(0, cx - R);
+    const x1 = Math.min(last, cx + R);
+    const z0 = Math.max(0, cz - R);
+    const z1 = Math.min(last, cz + R);
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        if (Math.hypot(x - cx, z - cz) > R) continue;
+        cov[z * grid + x] = 1;
+      }
+    }
+  }
+  let covered = 0;
+  const qCov = { NE: 0, NW: 0, SE: 0, SW: 0 };
+  for (let z = 0; z < grid; z++) {
+    for (let x = 0; x < grid; x++) {
+      if (!cov[z * grid + x]) continue;
+      covered++;
+      if (z < 192) { if (x < 192) qCov.NW++; else qCov.NE++; }
+      else { if (x < 192) qCov.SW++; else qCov.SE++; }
+    }
+  }
+  const pct = (100 * covered) / (grid * grid);
+  if (pct < 25) {
+    fail(`coverage ${pct.toFixed(1)} % < 25 % within ${R} m of the centreline (D29 full-penetration law)`);
+  } else {
+    ok(`D29 coverage: ${pct.toFixed(1)} % of ${grid * grid} cells within ${R} m of the centreline (≥ 25 %; was 17.8 %)`);
+  }
+  const unused = Object.keys(qCount).filter((k) => qCount[k] === 0);
+  if (unused.length > 0) {
+    fail(`quadrants with no route presence: ${unused.join(', ')} (D29 four-quadrant law)`);
+  } else {
+    const qs = (n) => ((100 * n) / (192 * 192)).toFixed(1);
+    ok(`D29 four quadrants used: centreline pts NE ${qCount.NE} · NW ${qCount.NW} · SE ${qCount.SE} · SW ${qCount.SW} — coverage NE ${qs(qCov.NE)} % · NW ${qs(qCov.NW)} % · SE ${qs(qCov.SE)} % · SW ${qs(qCov.SW)} %`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0 + constant 4 m band flush with the ground (D28).');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds.');
 process.exit(0);

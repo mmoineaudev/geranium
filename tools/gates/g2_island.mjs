@@ -8,7 +8,7 @@
 //        (sha256, three-way)
 //     2. committed data decodes through the game's own loader (island.js) and
 //        obeys the §4.8 laws (grid 384, sea y=0, terrain y∈[1,24], corridor
-//        ≈695 m, D8 road-placeable law)
+//        ≈1063 m, D8 road-placeable law)
 //     3. the committed surfaces mask equals the voxel-derived walker surface
 //        on every tile (mask ↔ voxels cannot drift)
 //     4. chunk meshing (chunk-mesher.js, three-free): exactly 144 chunks,

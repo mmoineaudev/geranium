@@ -29,12 +29,15 @@
 // Terrain pipeline (all authored per §4.8 / §5.4 O8, applied in this order):
 //   radial terrace bands (6/10/14/18 m + quantized noise)
 //   → central hill (170,150) peak 22 m r≈40
-//   → sunken valley floor 4 m (the road crosses it flush at 4 m, D28 — was a
-//     graded 6 m causeway under D26; D28 lowered it so turrets stay legal)
+//   → road-profile valley cut (D29: the cut floor follows the road profile —
+//     the corridor embeds flush at every terrace elevation; D28's constant
+//     4 m floor was a graded causeway under D26, lowered in D28 so turrets
+//     stay legal; the hill influence zone is exempt — peak + flanks untouched)
 //   → west cliff ridge framing the gate
 //   → pond (90,250) r≈12 apron + bowl
 //   → cottage plateau (300,300) flattened 12×12 at 8 m
-//   → road corridor grading (3 tiles wide, ≈695 m serpentine, gate→cottage)
+//   → road corridor grading (3 tiles wide, ≈1063 m full-penetration route,
+//     gate→cottage; stepped profile over the terraces — D29)
 //   → gate cave-mouth carve following the road
 //   → surface materials, masks (path/water/buildable), prop zones, landmarks.
 
@@ -130,45 +133,108 @@ const A = {
     [185, 6],
   ],
   coastFalloff: 0.55, // m of height lost per m beyond the last band
-  hill: { x: 170, z: 150, peak: 22, r: 40 }, // central hill, sniper nest
-  valley: { floor: 4, reach: 30, flatReach: 16, ramp: 0.55 }, // sunken kill-box
+  hill: { x: 170, z: 150, peak: 22, r: 40, exemptR: 40 }, // central hill, sniper nest — exemptR: the whole hill influence zone is exempt from the valley cut (D29: peak + flanks stay untouched terrain; the route skirts the foot at 20–22 m)
+  // Sunken kill-box (D28). D29: the cut floor no longer is a constant 4 m —
+  // it follows the road profile (profileH) so the corridor embeds flush at
+  // every terrace elevation instead of trenching 6–14 m through the terraces.
+  valley: { reach: 30, flatReach: 16, ramp: 0.55 },
   cliff: { x1: 28, z0: 120, z1: 270, top: 16, blendX: 12 }, // west cliffs
   pond: { x: 90, z: 250, r: 12, apronR: 24, apronH: 5, floorR: 11 },
   cottage: { x: 300, z: 300, plateau: 12, height: 8, blend: 3 },
   gate: { x: 8, z: 192 }, // cave mouth, west cliff edge (D9: one gate only)
-  // Road waypoints — D26 serpentine: cave mouth → tunnel exit → south sweep
-  // → three switchback rows with 90° U-turns → cottage door. Authored length
-  // 694.6 m = 2.23× the straight gate→cottage line (sinuosity ≥ 2.0, D26);
-  // the first leg (8,192)→(40,198) is the D8 original — the G3 collision
-  // wall test keys off the geometry it grades. The generator resamples at 1 m.
+  // Road waypoints — D29 full-penetration route (owner: "most of the space in
+  // the map is unused, please make the path go more deeply in the map"):
+  // cave mouth (8,192) → cliff exit → west-middle descent → south coast →
+  // pond shore (90,268)/(78,262), ≥15.7 m from the bowl centre (never through
+  // the water) → skirt the hill FOOT at 20–22 m (west → north arc, the 22 m
+  // peak is untouched terrain) → north terraces with D26-style switchback rows
+  // → east sweep → cottage (300,300). Authored length 1062.7 m = 3.41× the
+  // straight gate→cottage line (D26 sinuosity law ≥ 2.0 stands); bbox 334 ×
+  // 236 m of the 384 × 384 map; all four quadrants carry route presence. The
+  // D8 first leg (8,192)→(40,198) is REPLACED by (8,192)→(36,202) — the G3
+  // wall test re-derives against the new leg (D29 invariant 6). The generator
+  // resamples at 1 m; profile keys below are staircase arclengths.
   waypoints: [
     [8, 192], // cave mouth (cliff side, floor 10)
-    [40, 198], // tunnel exit — cliff base (D8 leg, preserved)
-    [56, 296], // south sweep along the west-middle
-    [96, 332], // turn onto the south-coast row
-    [276, 332], // row A east
-    [290, 332], // U1: east → north (two 90° turns)
-    [290, 318], // U1 corner → row B west
-    [166, 318], // row B west
-    [152, 318], // U2: west → north (two 90° turns)
-    [152, 304], // U2 corner → row C east
-    [292, 304], // row C east
+    [36, 202], // cliff exit — blend zone x 22–30
+    [44, 240], // west-middle descent (6 m band)
+    [48, 286], // south-west corner
+    [72, 318], // onto the south-coast row
+    [120, 324], // south coast east
+    [162, 320], // row east end — turn north-west
+    [150, 292], // the 14 m terrace bulge (d′ ≈ 108)
+    [108, 278], // pond approach (10 m band)
+    [90, 268], // pond SHORE — 18.0 m from (90,250), on the apron
+    [78, 262], // pond shore west — 19.7 m, apron
+    [64, 238], // leave the apron (r > 24)
+    [68, 196], // north along the west-middle
+    [96, 164], // onto the 14 m terrace
+    [124, 152], // foot approach (14 → 18 grade at d′ = 75)
+    [138, 150], // hill foot, west side
+    [148, 150], // foot ring starts — 22.0 m from the peak
+    [151, 140], // 21.5 m
+    [156, 134], // 21.3 m — skirt the foot, never climb
+    [166, 129], // 21.4 m (north-west arc)
+    [170, 128], // 22.0 m — due north of the peak
+    [180, 131], // 21.5 m — north-east arc
+    [188, 138], // 21.6 m — foot ring exit
+    [206, 128], // leaving the foot (18 m band)
+    [222, 120], // 18 → 14 grade at d′ = 75
+    [240, 110], // north terrace row N1 (14 m band)
+    [262, 96], // 14 → 10 grade at d′ = 115
+    [276, 106], // U1: row N1 east → south (two 90° turns)
+    [272, 120], // U1 corner → row N2 west
+    [254, 126], // row N2 west (14 m band)
+    [234, 124], // row N2
+    [220, 114], // U2: west → north (two 90° turns)
+    [228, 100], // U2 corner → row N3 east
+    [248, 88], // 14 → 10 grade at d′ = 115
+    [272, 90], // row N3 (10 m band)
+    [296, 98], // row N3 east
+    [312, 114], // leaving the terraces — east sweep
+    [326, 140], // east side (10 m band, d′ ≤ 150)
+    [338, 166], // east sweep south
+    [342, 192], // due east — the penetration's far edge
+    [336, 220], // south-east
+    [330, 246], // south-east sweep
+    [320, 270], // turning in to the cottage
+    [306, 286], // cottage approach (10 m band)
     [300, 300], // cottage door
   ],
-  // Road surface profile over arclength s (m) — D28: cave floor 10 m through
-  // the tunnel, a 36 m ramp 10 → 4 m just past the exit (same 1:6 steepness
-  // as D26, 2 m lower at the bottom), one constant 4 m ground band for the
-  // whole serpentine — flush with the valley floor (D28: the 6 m causeway
-  // stood 1–2 m "out of the ground" and its 2 m+ faces broke the slope law
-  // for path-adjacent tower tiles), then a 22 m grade 4 → 8 m up to the
-  // cottage doorstep (plateau stays 8 m). The last key stretches to the real
-  // length. Valley floor and hill are untouched terrain (owner: D26/D28).
+  // Road surface profile over STAIRCASE arclength s (m) — D29 full-penetration
+  // re-grade (owner ruling: coverage first, D28 flush invariant stands). The
+  // corridor follows the terraces instead of trenching them: cave floor 10 m
+  // through the tunnel, hold at the exit lip, the D28 36 m ramp 10 → 4 (1:6),
+  // then a constant 4 m valley band for the whole south + pond shore (D28's
+  // 4 m character — flush with the valley floor), then grades up the terraces
+  // 4 → 10 → 14 → 18 (each 20–24 m, 1:4–1:5), the 18 m band across the hill
+  // foot (the hill's own add ≤ 1 m keeps every ring column within the slope
+  // law), back down 18 → 14 → 10 → 14 → 10 through the north switchbacks, and
+  // the final 22 m grade 10 → 8 (1:11) up to the cottage doorstep. Every band
+  // transition is a grade that reaches the new band exactly at the terrace-
+  // boundary crossing, so the road never stands above the lower band beyond
+  // the published transition windows (G3 [7]). The valley cut follows this
+  // profile (buildValley), embedding the corridor at every elevation.
   profile: [
-    [0, 10], // cave floor (tunnel, s ≈ 0–14)
-    [18, 10], // hold at the exit lip
-    [54, 4], // ramp 10 → 4 m over 36 m (1:6)
-    [672.6, 4], // constant 4 m band — valley floor level, flush (D28)
-    [694.6, 8], // final grade 4 → 8 m (1:5.5) up to the doorstep
+    [0, 10], // cave floor (tunnel x ≤ 22, s ≈ 0–16.7)
+    [26.2, 10], // hold at the exit lip (cliff blend x 22–30)
+    [62.2, 4], // ramp 10 → 4 over 36 m (1:6 — D28 steepness)
+    [402, 4], // constant 4 m valley band — south + pond shore (D28)
+    [432, 10], // grade 4 → 10 (30 m, 1:5) past the pond apron
+    [476, 10], // constant 10 m band (west-middle)
+    [500, 14], // grade 10 → 14 (24 m, 1:5) at the d′ = 115 crossing
+    [546, 14], // constant 14 m band (foot approach)
+    [566, 18], // grade 14 → 18 (20 m, 1:5) at the d′ = 75 crossing
+    [641, 18], // constant 18 m band — hill foot ring (s ≈ 566–641)
+    [661, 14], // grade 18 → 14 (20 m, 1:5) — descends inside the 18 zone
+    [696, 14], // constant 14 m band (row N1 west)
+    [716, 10], // grade 14 → 10 (20 m, 1:5) — descends inside the 14 zone
+    [739, 10], // constant 10 m (row N1 east + U1)
+    [763, 14], // grade 10 → 14 (24 m, 1:5) at the U1 inward crossing
+    [823, 14], // constant 14 m band (row N2 + U2)
+    [843, 10], // grade 14 → 10 (20 m, 1:5) — ends AT the d′=115 crossing
+    [1128, 10], // constant 10 m band (row N3 + east sweep)
+    [1150.1, 8], // final grade 10 → 8 (22 m, 1:11) up to the doorstep
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -240,7 +306,14 @@ function buildHill() {
 
 let CENTERLINE = []; // [{x, z, s}]
 let ROAD_LENGTH = 0;
+let STAIR_LENGTH = 0; // staircase centerline arclength (the grading domain, D29)
 let SEGMENTS = []; // [{x0, z0, dx, dz, len2, s0, len}]
+// Authored → staircase arclength map (D29): the profile keys and PATH_S live
+// on the staircase centerline (the geographic truth the gates measure with);
+// roadMetrics projects on the authored waypoint polyline, so each cell's
+// authored arclength is converted once through this piecewise-linear map.
+let CL_A = []; // authored arclength of each centerline point (non-decreasing)
+let CL_C = []; // staircase arclength of each centerline point
 
 function resampleWaypoints() {
   const pts = [];
@@ -256,7 +329,7 @@ function resampleWaypoints() {
     }
   }
   pts.push({ x: wp[wp.length - 1][0], z: wp[wp.length - 1][1] }); // exact endpoint
-  // Official corridor length = the authored waypoint polyline (D26 "≈695 m,
+  // Official corridor length = the authored waypoint polyline (D29 "≈1063 m,
   // adopted length"); the 1 m staircase centerline below is the output/BFS
   // representation and may run marginally longer (integer rounding).
   ROAD_LENGTH = SEG_LEN_TOTAL();
@@ -280,6 +353,39 @@ function resampleWaypoints() {
     SEGMENTS.push({ x0, z0, dx, dz, len2: dx * dx + dz * dz, s0: acc, len });
     acc += len;
   }
+  buildStairMap();
+}
+
+// D29: authored → staircase arclength conversion. Each centerline point is
+// projected on the authored polyline once; the two arclengths are paired and
+// interpolated. Within a leg the map is linear to <1 m (1 m resampling), which
+// is far below the 20 m+ grade lengths it feeds.
+function buildStairMap() {
+  CL_A = [];
+  CL_C = [];
+  for (const p of CENTERLINE) {
+    CL_A.push(roadMetrics(p.x, p.z).s);
+    CL_C.push(p.s);
+  }
+  STAIR_LENGTH = CENTERLINE[CENTERLINE.length - 1].s;
+}
+
+/** Authored arclength → staircase arclength (piecewise-linear, clamped). */
+function stairS(sAuth) {
+  const n = CL_A.length;
+  if (n === 0) return sAuth;
+  if (sAuth <= CL_A[0]) return CL_C[0];
+  if (sAuth >= CL_A[n - 1]) return CL_C[n - 1];
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (CL_A[mid] <= sAuth) lo = mid;
+    else hi = mid;
+  }
+  const span = CL_A[hi] - CL_A[lo];
+  const t = span > 0 ? (sAuth - CL_A[lo]) / span : 0;
+  return CL_C[lo] + t * (CL_C[hi] - CL_C[lo]);
 }
 
 function SEG_LEN_TOTAL() {
@@ -310,8 +416,11 @@ function roadMetrics(x, z) {
 }
 
 function profileH(s) {
+  // D29: the profile is keyed on the STAIRCASE arclength (the grading domain —
+  // PATH_S, the valley cut and the gates all measure on the centerline); the
+  // last key stretches to the real staircase length.
   const pts = A.profile.map((p, i) =>
-    i === A.profile.length - 1 ? [ROAD_LENGTH, p[1]] : p,
+    i === A.profile.length - 1 ? [STAIR_LENGTH, p[1]] : p,
   );
   if (s <= pts[0][0]) return pts[0][1];
   for (let i = 0; i < pts.length - 1; i++) {
@@ -323,13 +432,22 @@ function profileH(s) {
 }
 
 function buildValley() {
-  const { floor, reach, flatReach, ramp } = A.valley;
+  // D29: the cut floor follows the road profile (profileH at the cell's
+  // staircase arclength) instead of a constant 4 m — the corridor embeds
+  // flush at every terrace elevation (D28's embed-don't-wall principle,
+  // generalized) instead of trenching 6–14 m through the terrace risers.
+  // The hill influence zone (exemptR) is exempt: peak + flanks stay untouched.
+  const { reach, flatReach, ramp } = A.valley;
+  const { x: hx, z: hz, exemptR } = A.hill;
   for (let z = 0; z < N; z++) {
     for (let x = 28; x < N; x++) {
-      const { d } = roadMetrics(x, z);
+      const { d, s } = roadMetrics(x, z);
       if (d >= reach) continue;
+      if (Math.hypot(x - hx, z - hz) <= exemptR) continue;
       const target =
-        floor + Math.max(0, d - flatReach) * ramp + detailNoise(x, z, 0x51) * 0.7;
+        profileH(stairS(s)) +
+        Math.max(0, d - flatReach) * ramp +
+        detailNoise(x, z, 0x51) * 0.7;
       const t = Math.round(target);
       if (t < hAt(x, z)) setH(x, z, t);
     }
@@ -414,7 +532,7 @@ function buildPathMask() {
       const { d, s } = roadMetrics(x, z);
       if (d <= reach) {
         PATH[idx(x, z)] = 1;
-        PATH_S[idx(x, z)] = s;
+        PATH_S[idx(x, z)] = stairS(s); // D29: staircase arclength (grading domain)
         PATH_LAT[idx(x, z)] = Math.min(2, Math.round(d));
       }
     }
@@ -439,10 +557,11 @@ function gradeRoad() {
       if (lat === 0) h = target;
       else h = target + (pre[i] - target) * (lat === 1 ? 0.35 : 0.6);
       // D28 shoulder clamp: the graded road never trenches more than 1 m
-      // below the road profile. With the band at the valley floor (4 m) the
-      // clamp floor is 3 m — the lowest valley-noise tile — so the grading
-      // embeds the road flush with the ground instead of walling a causeway
-      // (D26's 6 m band over the 4 m floor walled it: 2 m+ faces).
+      // below the road profile. D29 keeps the law on the stepped profile —
+      // the valley cut already pulls the ring columns to profile ±1 m, so the
+      // grading embeds the road flush at every terrace elevation instead of
+      // walling a causeway (D26's 6 m band over the 4 m floor walled it: 2 m+
+      // faces broke the slope law for path-adjacent tower tiles).
       h = Math.max(target - 1, h);
       setH(x, z, Math.max(1, Math.round(h)));
     }
@@ -663,6 +782,11 @@ function buildPathGraph() {
     lengthM: Math.round(ROAD_LENGTH * 10) / 10,
     nodes,
     centerline: CENTERLINE.map((c) => [c.x, c.z]),
+    // D29: the authored stepped road profile, keyed on STAIRCASE arclength
+    // (the grading domain — path.lengthM is the authored length; the
+    // centerline's cumulative arclength is the staircase length, ≈1150 m).
+    // G3 [6] verifies the graded centreline rides this profile ±1 m.
+    profile: A.profile,
   };
 }
 
@@ -688,7 +812,7 @@ function selfCheck() {
   if (hAt(A.hill.x, A.hill.z) !== A.hill.peak) {
     err(`hill peak: got ${hAt(A.hill.x, A.hill.z)}, law says ${A.hill.peak}`);
   }
-  // corridor length ≈ 695 m (D26 adopted; band ±10 %)
+  // corridor length ≈ 1063 m (D29 full-penetration adopted; band ±10 %)
   if (Math.abs(ROAD_LENGTH - CORRIDOR_LENGTH_M) > CORRIDOR_LENGTH_M * 0.1) {
     err(`corridor length ${ROAD_LENGTH} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`);
   }
@@ -860,7 +984,7 @@ function generate() {
       roadPlaceable: ['barricade', 'ember_vent'],
       slopeLaw: 'maxdh<=1', // discrete form of §4.8 "slope ≤ 30°" (see header)
       hill: { x: A.hill.x, z: A.hill.z, peak: A.hill.peak, r: A.hill.r },
-      valley: { floor: A.valley.floor },
+      valley: { floor: 4, profileDriven: true }, // D29: cut floor follows the road profile
       pond: { x: A.pond.x, z: A.pond.z, r: A.pond.r, waterLevelY: 1 },
       gate: { x: A.gate.x, z: A.gate.z },
       cottage: {

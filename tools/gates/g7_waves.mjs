@@ -10,7 +10,7 @@
 //       exist and match the gate-local transcription
 //   [2] corridor (D8): the fixed path IS the committed centerline — gate →
 //       cottage, walking length inside the generator's ±10 % band of the
-//       adopted 694.6 m (D26), no reroute/pathfinding API anywhere in the source
+//       adopted 1062.7 m (D29), no reroute/pathfinding API anywhere in the source
 //   [3] behaviours: ONE assertion per §4.5 enemy type against its row —
 //       headless sim, no renderer (the §2.3 P5 gate contract)
 //   [4] §4.2 table: recomputed for n = 1..60 from constants.js and diffed
@@ -796,9 +796,19 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
     const sched = waveSchedule(1);
     if (sched.length !== 8) fail(`wave 1 schedule: ${sched.length} spawns ≠ 8`);
     dir.startWave(1);
+    // D29: the frame guard scales with the corridor — the wave ends when the
+    // last spawn has walked the whole length and leaked. The last of 8 spawns
+    // lands at W(1)·(n−1)/n = 22·7/8 = 19.25 s; the walk is corridor.lengthM /
+    // creepling speed = 1150.1 / 2.2 = 522.8 s. The old 30000-frame guard
+    // (500 s) was sized for the 695 m corridor (walk ≈ 708 m → 322 s); the
+    // 1063 m D29 corridor walks 1150.1 m → ≈ 523 s, so the guard becomes
+    // (spawn spread + walk + 60 s margin) × 60 ≈ 36 121 frames.
+    const walkS = corridor.lengthM / ENEMIES.creepling.speed;
+    const lastSpawnS = (Math.min(20 + 2 * 1, 80) * (sched.length - 1)) / sched.length;
+    const guard = Math.ceil((lastSpawnS + walkS + 60) * 60);
     let frames = 0;
-    while (dir.update(DT) && frames++ < 30000);
-    if (frames >= 30000) fail('wave 1 leak run: never ended (frame guard)');
+    while (dir.update(DT) && frames++ < guard);
+    if (frames >= guard) fail('wave 1 leak run: never ended (frame guard)');
     else if (leaks.length !== 8) fail(`wave 1: ${leaks.length} leaks ≠ 8`);
     else if (leaks.some((d) => d !== 5)) fail(`wave 1: leak damages ${[...new Set(leaks)]} ≠ 5 (base 5 × Dg(1))`);
     else if (cottage.hp !== 60) fail(`cottage hp ${cottage.hp} ≠ 60 (100 − 8 × 5)`);

@@ -437,18 +437,40 @@ const island = decodeIslandData(
     }
   }
 
-  // 6d. real island: the G3 wall (west of the corridor, z=200 — 3 m step at
-  //     x=27) approached from column 30 over a flat 1 m terrace staircase:
-  //     auto-step must climb the 1 m edges and still be stopped by the 3 m wall.
+  // 6d. real island: a ≥3 m step-up wall west of the corridor, approached from
+  //     the east over a clean runway — the swept solve must stop the mover on
+  //     the face and never tunnel it.
+  //     D29: re-derived against the new first leg (8,192)→(36,202). The old
+  //     wall (z=200, x=27, cliff-blend edge 8→5) is gone with the old route.
+  //     The scan keys off surfaceY (the WALKABLE surface), not heightAt:
+  //     heightAt sees the cave ceiling over the tunnel and would pick a portal
+  //     the mover slides through. Each candidate must also have an overhang-free
+  //     east runway (solid top ≤ surface + 2) so the approach is clean.
+  //     Old→new published in the ok line.
   {
-    const z = 200;
+    const solidTopAt = (x, z) => {
+      let t = -1;
+      for (let y = 0; y <= 30; y++) if (island.isSolid(x, y, z)) t = y;
+      return t;
+    };
+    let wallZ = -1;
     let wallX = -1;
-    for (let x = 30; x > 2; x--) {
-      if (island.heightAt(x, z) - island.heightAt(x + 1, z) >= 3) { wallX = x; break; }
+    for (let z = 190; z <= 205 && wallX < 0; z++) {
+      for (let x = 32; x > 2; x--) {
+        if (island.surfaceY(x, z) - island.surfaceY(x + 1, z) < 3) continue;
+        let clean = true;
+        for (let o = 1; o <= 3; o++) {
+          const xx = x + o;
+          if (solidTopAt(xx, z) > island.surfaceY(xx, z) + 2) { clean = false; break; }
+        }
+        if (clean) { wallZ = z; wallX = x; break; }
+      }
     }
     if (wallX < 0) {
-      fail('real-island no-tunnel: no ≥3 m wall found west of the corridor');
+      fail('real-island no-tunnel: no ≥3 m wall with a clean runway found west of the corridor');
     } else {
+      const z = wallZ;
+      const step = island.surfaceY(wallX, z) - island.surfaceY(wallX + 1, z);
       const faceReal = wallX + 1; // east face of the wall column
       const startXReal = wallX + 3.5; // three columns of runway
       const mover = settledMover(island, startXReal, z + 0.5, island.surfaceY(wallX + 3, z));
@@ -473,7 +495,7 @@ const island = decodeIslandData(
       }
       if (hits === 0) fail('real-island no-tunnel: wall never engaged');
       else if (bad > 0) fail(`real-island no-tunnel: ${firstBad}${bad > 1 ? ` (+${bad - 1} more)` : ''}`);
-      else ok(`real-island no-tunnel: 3 m wall at x=${wallX} (z=${z}) held for 30 frames (auto-step climbed ${stepped} terrace edge(s) on the way)`);
+      else ok(`real-island no-tunnel: ${step} m wall at x=${wallX} (z=${z}, surface ${island.surfaceY(wallX, z)}→${island.surfaceY(wallX + 1, z)}) held for 30 frames (auto-step climbed ${stepped} edge(s) on the clean runway)`);
     }
   }
 }

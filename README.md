@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D28), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D29), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.6 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28 ratified 2026-12-12**. Pipeline **P0–P8 complete**, B0–B2 assets
+Spec **v1.7 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D29 ratified 2026-12-12**. Pipeline **P0–P8 complete**, B0–B2 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
