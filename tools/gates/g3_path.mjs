@@ -5,8 +5,11 @@
 // Pure Node (no browser): G3 protects the committed map's connectivity law —
 // the corridor is one walkable component from every fixed gate to the
 // cottage, the buildable mask keeps off the road except the D8 pair, the
-// voxel AABB collision kernel rests, blocks, and never tunnels, and the D26
-// serpentine laws hold (sinuosity ≥ 2.0, constant 6 m ground band).
+// voxel AABB collision kernel rests, blocks, and never tunnels, the D26
+// serpentine laws hold (sinuosity ≥ 2.0, constant ground band), and the D28
+// flush law holds (no band path tile stands >1 m above adjacent ground —
+// the 6 m causeway's 2 m+ faces broke the slope law for path-adjacent
+// tower tiles; the band now rides the 4 m valley floor).
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
 // loud failure, no silent passes.
@@ -255,12 +258,14 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
-// [6] D26 flat band: the road rides one constant ground-level band — every
-//     path tile's surface ∈ [5, 7] m, except the two published exception
-//     windows: the cave/ramp section s ∈ [0, 56] (10 m cave floor, exit lip,
-//     36 m ramp 10→6 ending at s=54) and the cottage approach s ∈ [L−24, L]
-//     (22 m grade 6→8 up to the 8 m plateau). Per-tile s = arclength of the
-//     nearest centreline point.
+// [6] D26/D28 flat band: the road rides one constant ground-level band —
+//     every path tile's surface ∈ [3, 5] m, except the two published
+//     exception windows: the cave/ramp section s ∈ [0, 56] (10 m cave floor,
+//     exit lip, 36 m ramp 10→4 ending at s=54) and the cottage approach
+//     s ∈ [L−24, L] (22 m grade 4→8 up to the 8 m plateau). D28 lowered the
+//     band from 6 m (D26's causeway) to 4 m — flush with the valley floor —
+//     so the window is the band ±1 m. Per-tile s = arclength of the nearest
+//     centreline point.
 // ---------------------------------------------------------------------------
 {
   const L = meta.corridorLengthM;
@@ -284,15 +289,82 @@ for (let z = 0; z < grid; z++) {
     if (bs <= W1_MAX || bs >= W2_MIN) continue; // published exception windows
     checked++;
     const surf = island.surfaceY(x, z);
-    if (surf < 5 || surf > 7) {
+    if (surf < 3 || surf > 5) {
       bad++;
       if (!firstBad) firstBad = `(${x},${z}): s=${bs.toFixed(1)} surf=${surf}`;
     }
   }
   if (bad > 0) {
-    fail(`${bad} path tiles outside the 6 m band [5,7] (s outside the windows [0,${W1_MAX}]/[${W2_MIN.toFixed(1)},${L}]), e.g. ${firstBad} — D26 flat band`);
+    fail(`${bad} path tiles outside the 4 m band [3,5] (s outside the windows [0,${W1_MAX}]/[${W2_MIN.toFixed(1)},${L}]), e.g. ${firstBad} — D26/D28 flat band`);
   } else {
-    ok(`D26 flat band: all ${checked} in-band path tiles at 5–7 m (exception windows: cave/ramp s∈[0,${W1_MAX}], cottage approach s∈[${W2_MIN.toFixed(1)},${L}])`);
+    ok(`D26/D28 flat band: all ${checked} in-band path tiles at 3–5 m (4 m band, flush with the valley floor; exception windows: cave/ramp s∈[0,${W1_MAX}], cottage approach s∈[${W2_MIN.toFixed(1)},${L}])`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [7] D28 flush invariant: the road no longer stands "out of the ground".
+//     For every in-band path tile, surfaceY − max(4-neighbour non-path LAND
+//     surfaceY) ≤ 1 m (BUILD_SLOPE_MAX_STEP — the slope law's max climb, so
+//     the buildable ring survives along the whole route). D26's 6 m causeway
+//     stood 1–2 m above the 4 m valley floor with 2 m+ faces that failed
+//     tileSlopeOk for path-adjacent tower tiles (owner: "turrets not
+//     efficient"); D28 lowered the band to the valley floor. The two
+//     transition windows (cave/ramp, cottage approach) are published like
+//     [6]'s — a 10 m cliff exit cannot be flush with 4 m ground — their
+//     measured faces are printed, never hidden.
+// ---------------------------------------------------------------------------
+{
+  const L = meta.corridorLengthM;
+  const W1_MAX = 56;
+  const W2_MIN = L - 24;
+  const cl = island.path.centerline;
+  const sOf = [0];
+  for (let i = 1; i < cl.length; i++) {
+    sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
+  }
+  const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let measured = 0;
+  let enclosed = 0;
+  let bad = 0;
+  let firstBad = '';
+  let winMax = 0; // max face inside the transition windows (published)
+  let winBad = 0;
+  for (const [x, z] of pathTiles) {
+    let best = Infinity;
+    let bs = 0;
+    for (let i = 0; i < cl.length; i++) {
+      const dd = (cl[i][0] - x) ** 2 + (cl[i][1] - z) ** 2;
+      if (dd < best) { best = dd; bs = sOf[i]; }
+    }
+    const surf = island.surfaceY(x, z);
+    let maxLand = -Infinity;
+    for (const [dx, dz] of NB) {
+      const nx = x + dx;
+      const nz = z + dz;
+      if (nx < 0 || nz < 0 || nx >= grid || nz >= grid) continue;
+      if (island.isPath(nx, nz) || island.isWater(nx, nz)) continue;
+      const ns = island.surfaceY(nx, nz);
+      if (ns < 1) continue; // not land
+      if (ns > maxLand) maxLand = ns;
+    }
+    if (maxLand === -Infinity) { enclosed++; continue; } // path-enclosed tile: no face to measure
+    const face = surf - maxLand;
+    const inBand = bs > W1_MAX && bs < W2_MIN;
+    if (inBand) {
+      measured++;
+      if (face > 1) {
+        bad++;
+        if (!firstBad) firstBad = `(${x},${z}): s=${bs.toFixed(1)} face=+${face} m`;
+      }
+    } else {
+      if (face > winMax) winMax = face;
+      if (face > 1) winBad++;
+    }
+  }
+  if (bad > 0) {
+    fail(`${bad} in-band path tiles stand >1 m above adjacent non-path ground (D28 flush invariant), e.g. ${firstBad}`);
+  } else {
+    ok(`D28 flush invariant: 0 of ${measured} measured in-band path tiles >1 m above adjacent ground (${enclosed} path-enclosed tiles skipped; transition windows published — cave/ramp + cottage approach max face +${winMax} m, ${winBad} tile(s) >1 m)`);
   }
 }
 
@@ -301,5 +373,5 @@ if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0 + constant 6 m band.');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0 + constant 4 m band flush with the ground (D28).');
 process.exit(0);

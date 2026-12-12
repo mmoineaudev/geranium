@@ -29,7 +29,8 @@
 // Terrain pipeline (all authored per §4.8 / §5.4 O8, applied in this order):
 //   radial terrace bands (6/10/14/18 m + quantized noise)
 //   → central hill (170,150) peak 22 m r≈40
-//   → sunken valley floor 4 m (the road crosses it on a graded 6 m causeway, D26)
+//   → sunken valley floor 4 m (the road crosses it flush at 4 m, D28 — was a
+//     graded 6 m causeway under D26; D28 lowered it so turrets stay legal)
 //   → west cliff ridge framing the gate
 //   → pond (90,250) r≈12 apron + bowl
 //   → cottage plateau (300,300) flattened 12×12 at 8 m
@@ -154,17 +155,20 @@ const A = {
     [292, 304], // row C east
     [300, 300], // cottage door
   ],
-  // Road surface profile over arclength s (m) — D26: cave floor 10 m through
-  // the tunnel, a 36 m ramp 10 → 6 m just past the exit, one constant 6 m
-  // ground band for the whole serpentine, then a 22 m grade 6 → 8 m up to the
+  // Road surface profile over arclength s (m) — D28: cave floor 10 m through
+  // the tunnel, a 36 m ramp 10 → 4 m just past the exit (same 1:6 steepness
+  // as D26, 2 m lower at the bottom), one constant 4 m ground band for the
+  // whole serpentine — flush with the valley floor (D28: the 6 m causeway
+  // stood 1–2 m "out of the ground" and its 2 m+ faces broke the slope law
+  // for path-adjacent tower tiles), then a 22 m grade 4 → 8 m up to the
   // cottage doorstep (plateau stays 8 m). The last key stretches to the real
-  // length. Valley floor and hill are untouched terrain (owner: D26).
+  // length. Valley floor and hill are untouched terrain (owner: D26/D28).
   profile: [
     [0, 10], // cave floor (tunnel, s ≈ 0–14)
     [18, 10], // hold at the exit lip
-    [54, 6], // ramp 10 → 6 m over 36 m
-    [672.6, 6], // constant 6 m band (L − 22)
-    [694.6, 8], // final grade up to the doorstep
+    [54, 4], // ramp 10 → 4 m over 36 m (1:6)
+    [672.6, 4], // constant 4 m band — valley floor level, flush (D28)
+    [694.6, 8], // final grade 4 → 8 m (1:5.5) up to the doorstep
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -434,9 +438,11 @@ function gradeRoad() {
       let h;
       if (lat === 0) h = target;
       else h = target + (pre[i] - target) * (lat === 1 ? 0.35 : 0.6);
-      // D26 flat-band law: the corridor causeway never trenches more than 1 m
-      // below the road profile — valley-floor noise could otherwise bench an
-      // outer shoulder tile to 4 m under the 6 m band.
+      // D28 shoulder clamp: the graded road never trenches more than 1 m
+      // below the road profile. With the band at the valley floor (4 m) the
+      // clamp floor is 3 m — the lowest valley-noise tile — so the grading
+      // embeds the road flush with the ground instead of walling a causeway
+      // (D26's 6 m band over the 4 m floor walled it: 2 m+ faces).
       h = Math.max(target - 1, h);
       setH(x, z, Math.max(1, Math.round(h)));
     }
