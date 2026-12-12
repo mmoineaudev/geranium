@@ -7,6 +7,11 @@ Pure Python (no bpy): imported by build_b0.py (Blender) and validate_manifest.py
   viewmodels <= 1200 / <= 0.6 m      props   <= 600 / <= 6.0 m
   landmarks (gate arch) <= 4000 / <= 8.0 m
 Pickups follow the props cap. dims cap = max(x, y, z) of the bounding box.
+B3 (owner test remarks 2026-12-12): cottage interior kit + luminescent
+props. The interior kit is room-scale (furnished one-room interior kept as
+a SEPARATE asset so the owner-approved cottage shell stays untouched), so
+it carries the cottage cap; glow flowers/campfires follow the props cap.
+  interior <= 8000 tris / <= 12.0 m
 """
 
 CAPS = {
@@ -14,6 +19,7 @@ CAPS = {
     "enemy":     {"tris": 800,  "dim_m": 2.0},
     "boss":      {"tris": 4000, "dim_m": 8.0},
     "cottage":   {"tris": 8000, "dim_m": 12.0},
+    "interior":  {"tris": 8000, "dim_m": 12.0},
     "gate_arch": {"tris": 4000, "dim_m": 8.0},
     "viewmodel": {"tris": 1200, "dim_m": 0.6},
     "prop":      {"tris": 600,  "dim_m": 6.0},
@@ -25,6 +31,7 @@ PALETTES = {
     "enemy":     "geranium-enemies-v1",
     "boss":      "geranium-bosses-v1",
     "cottage":   "geranium-landmarks-v1",
+    "interior":  "geranium-landmarks-v1",
     "gate_arch": "geranium-landmarks-v1",
     "viewmodel": "geranium-viewmodels-v1",
     "prop":      "geranium-props-v1",
@@ -47,6 +54,10 @@ _VIEWMODELS = ["pip", "chatter", "thumper", "longlook", "geranium"]
 _PROPS = ["tree_pine", "tree_round", "tree_palm", "rock", "flower", "grass_tuft"]
 _PICKUPS = ["coin_stash", "buff_swift_roots", "buff_fast_hands",
             "buff_gold_tooth", "buff_extra_magazine", "buff_war_bloom"]
+# B3 (owner test remarks 2026-12-12: "the inside of the house should be
+# decorated" + "a few light sources (luminescent flowers, campfires)").
+_GLOWFLOWERS = ["pink", "amber", "violet"]   # emissive variants of prop_flower
+_CAMPFIRES = ["", "_pit"]                    # log pile / wide stone pit + tripod
 
 
 def _row(eid, cls, batch, needed_by):
@@ -78,6 +89,13 @@ def all_entities():
         rows.append(_row("prop_%s" % name, "prop", "B2", "P7"))
     for name in _PICKUPS:
         rows.append(_row("pickup_%s" % name, "pickup", "B2", "P7"))
+    # B3: cottage interior kit + luminescent props (owner test remarks
+    # 2026-12-12). Interior is room-scale -> cottage cap; glow props -> props cap.
+    rows.append(_row("cottage_interior", "interior", "B3", "P6"))
+    for name in _GLOWFLOWERS:
+        rows.append(_row("prop_flower_glow_%s" % name, "prop", "B3", "P7"))
+    for name in _CAMPFIRES:
+        rows.append(_row("prop_campfire%s" % name, "prop", "B3", "P7"))
     return rows
 
 

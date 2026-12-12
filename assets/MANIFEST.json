@@ -1159,6 +1159,137 @@
         "pickup_buff_war_bloom_b.png"
       ],
       "owner_review": true
+    },
+    {
+      "id": "cottage_interior",
+      "class": "interior",
+      "batch": "B3",
+      "needed_by": "P6",
+      "file": "assets/models/cottage_interior.glb",
+      "palette": "geranium-landmarks-v1",
+      "status": "ready",
+      "tris": 1152,
+      "dims_m": [
+        8.9,
+        3.2,
+        6.9
+      ],
+      "sha256": "ddfa6470c9f0a16601e41cf6c239f766c4ba235a78639e677dac317351e8e989",
+      "renders": [
+        "cottage_interior_a.png",
+        "cottage_interior_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower_glow_pink",
+      "class": "prop",
+      "batch": "B3",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_glow_pink.glb",
+      "palette": "geranium-props-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        0.62,
+        0.85,
+        0.475
+      ],
+      "sha256": "3e434cf165b5249a17e24510fcace99f623c34c8433fd5bb31a8393f95e12c16",
+      "renders": [
+        "prop_flower_glow_pink_a.png",
+        "prop_flower_glow_pink_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_flower_glow_pink_night.png"
+    },
+    {
+      "id": "prop_flower_glow_amber",
+      "class": "prop",
+      "batch": "B3",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_glow_amber.glb",
+      "palette": "geranium-props-v1",
+      "status": "ready",
+      "tris": 84,
+      "dims_m": [
+        0.702,
+        1.4,
+        0.396
+      ],
+      "sha256": "1a3c3d925af53bbbcbd9f192608a46bb8cf32b9572d534b0c8001529b9628a0d",
+      "renders": [
+        "prop_flower_glow_amber_a.png",
+        "prop_flower_glow_amber_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_flower_glow_amber_night.png"
+    },
+    {
+      "id": "prop_flower_glow_violet",
+      "class": "prop",
+      "batch": "B3",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_glow_violet.glb",
+      "palette": "geranium-props-v1",
+      "status": "ready",
+      "tris": 252,
+      "dims_m": [
+        0.769,
+        0.9,
+        0.489
+      ],
+      "sha256": "c9347405dcde3c1cd6dc92900fddd99765a3000fdda5eea2f7faa87c6e0bf524",
+      "renders": [
+        "prop_flower_glow_violet_a.png",
+        "prop_flower_glow_violet_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_flower_glow_violet_night.png"
+    },
+    {
+      "id": "prop_campfire",
+      "class": "prop",
+      "batch": "B3",
+      "needed_by": "P7",
+      "file": "assets/models/prop_campfire.glb",
+      "palette": "geranium-props-v1",
+      "status": "ready",
+      "tris": 192,
+      "dims_m": [
+        1.766,
+        1.38,
+        1.738
+      ],
+      "sha256": "4b8b441184060db9f3fdf4c0f73463d308fb33602675b483a8c65a15fdc333b3",
+      "renders": [
+        "prop_campfire_a.png",
+        "prop_campfire_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_campfire_night.png"
+    },
+    {
+      "id": "prop_campfire_pit",
+      "class": "prop",
+      "batch": "B3",
+      "needed_by": "P7",
+      "file": "assets/models/prop_campfire_pit.glb",
+      "palette": "geranium-props-v1",
+      "status": "ready",
+      "tris": 276,
+      "dims_m": [
+        3.436,
+        2.157,
+        2.256
+      ],
+      "sha256": "8918f4fd1d5c385a9529f01662ec95b5e1a4ec8f1aae03794ad920022a4c2784",
+      "renders": [
+        "prop_campfire_pit_a.png",
+        "prop_campfire_pit_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_campfire_pit_night.png"
     }
   ]
 }
