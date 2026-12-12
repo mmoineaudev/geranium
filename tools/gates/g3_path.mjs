@@ -4,8 +4,9 @@
 //
 // Pure Node (no browser): G3 protects the committed map's connectivity law —
 // the corridor is one walkable component from every fixed gate to the
-// cottage, the buildable mask keeps off the road except the D8 pair, and the
-// voxel AABB collision kernel rests, blocks, and never tunnels.
+// cottage, the buildable mask keeps off the road except the D8 pair, the
+// voxel AABB collision kernel rests, blocks, and never tunnels, and the D26
+// serpentine laws hold (sinuosity ≥ 2.0, constant 6 m ground band).
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
 // loud failure, no silent passes.
@@ -236,9 +237,69 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
+// [5] D26 sinuosity: the corridor is a serpentine — the authored length must
+//     be ≥ 2.0× the straight-line gate→cottage distance (owner ruling D26:
+//     "the path should be more tortuous", ≥2.0× adopted).
+// ---------------------------------------------------------------------------
+{
+  const gate = meta.gate;
+  const cottage = meta.cottage;
+  const straight = Math.hypot(cottage.x - gate.x, cottage.z - gate.z);
+  const authored = meta.corridorLengthM;
+  const sinuosity = authored / straight;
+  if (sinuosity < 2.0) {
+    fail(`sinuosity ${sinuosity.toFixed(3)} < 2.0 — corridor ${authored} m vs straight ${straight.toFixed(2)} m (D26 law)`);
+  } else {
+    ok(`D26 serpentine: sinuosity ${sinuosity.toFixed(3)} ≥ 2.0 (corridor ${authored} m vs straight ${straight.toFixed(2)} m)`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [6] D26 flat band: the road rides one constant ground-level band — every
+//     path tile's surface ∈ [5, 7] m, except the two published exception
+//     windows: the cave/ramp section s ∈ [0, 56] (10 m cave floor, exit lip,
+//     36 m ramp 10→6 ending at s=54) and the cottage approach s ∈ [L−24, L]
+//     (22 m grade 6→8 up to the 8 m plateau). Per-tile s = arclength of the
+//     nearest centreline point.
+// ---------------------------------------------------------------------------
+{
+  const L = meta.corridorLengthM;
+  const W1_MAX = 56; // cave floor + exit lip + ramp (ends s=54) + margin
+  const W2_MIN = L - 24; // 22 m final grade + plateau + margin
+  const cl = island.path.centerline;
+  const sOf = [0];
+  for (let i = 1; i < cl.length; i++) {
+    sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
+  }
+  let bad = 0;
+  let firstBad = '';
+  let checked = 0;
+  for (const [x, z] of pathTiles) {
+    let best = Infinity;
+    let bs = 0;
+    for (let i = 0; i < cl.length; i++) {
+      const dd = (cl[i][0] - x) ** 2 + (cl[i][1] - z) ** 2;
+      if (dd < best) { best = dd; bs = sOf[i]; }
+    }
+    if (bs <= W1_MAX || bs >= W2_MIN) continue; // published exception windows
+    checked++;
+    const surf = island.surfaceY(x, z);
+    if (surf < 5 || surf > 7) {
+      bad++;
+      if (!firstBad) firstBad = `(${x},${z}): s=${bs.toFixed(1)} surf=${surf}`;
+    }
+  }
+  if (bad > 0) {
+    fail(`${bad} path tiles outside the 6 m band [5,7] (s outside the windows [0,${W1_MAX}]/[${W2_MIN.toFixed(1)},${L}]), e.g. ${firstBad} — D26 flat band`);
+  } else {
+    ok(`D26 flat band: all ${checked} in-band path tiles at 5–7 m (exception windows: cave/ramp s∈[0,${W1_MAX}], cottage approach s∈[${W2_MIN.toFixed(1)},${L}])`);
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels.');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0 + constant 6 m band.');
 process.exit(0);

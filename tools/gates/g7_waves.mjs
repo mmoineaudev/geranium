@@ -10,7 +10,7 @@
 //       exist and match the gate-local transcription
 //   [2] corridor (D8): the fixed path IS the committed centerline — gate →
 //       cottage, walking length inside the generator's ±10 % band of the
-//       adopted 312.9 m, no reroute/pathfinding API anywhere in the source
+//       adopted 694.6 m (D26), no reroute/pathfinding API anywhere in the source
 //   [3] behaviours: ONE assertion per §4.5 enemy type against its row —
 //       headless sim, no renderer (the §2.3 P5 gate contract)
 //   [4] §4.2 table: recomputed for n = 1..60 from constants.js and diffed

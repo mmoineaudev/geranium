@@ -10,8 +10,8 @@
 // island.json.
 //
 // Two lengths, both committed (tools/gen-island.mjs):
-//   authoredLengthM — the official D21 corridor length: the authored waypoint
-//     polyline (path.lengthM, 312.9 m — "≈320 m" per §4.1/§4.8);
+//   authoredLengthM — the official D26 corridor length: the authored waypoint
+//     polyline (path.lengthM, 694.6 m — "≈695 m" per §4.1/§4.8);
 //   lengthM — the 1 m staircase centerline's walking length (the generator's
 //     own ±10 % band vs the authored length; diagonal raster steps make the
 //     walk slightly longer than the straight waypoint chain).

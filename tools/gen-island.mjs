@@ -29,11 +29,11 @@
 // Terrain pipeline (all authored per §4.8 / §5.4 O8, applied in this order):
 //   radial terrace bands (6/10/14/18 m + quantized noise)
 //   → central hill (170,150) peak 22 m r≈40
-//   → sunken valley floor 4 m along the road dip
+//   → sunken valley floor 4 m (the road crosses it on a graded 6 m causeway, D26)
 //   → west cliff ridge framing the gate
 //   → pond (90,250) r≈12 apron + bowl
 //   → cottage plateau (300,300) flattened 12×12 at 8 m
-//   → road corridor grading (3 tiles wide, ≈320 m, gate→cottage)
+//   → road corridor grading (3 tiles wide, ≈695 m serpentine, gate→cottage)
 //   → gate cave-mouth carve following the road
 //   → surface materials, masks (path/water/buildable), prop zones, landmarks.
 
@@ -135,26 +135,36 @@ const A = {
   pond: { x: 90, z: 250, r: 12, apronR: 24, apronH: 5, floorR: 11 },
   cottage: { x: 300, z: 300, plateau: 12, height: 8, blend: 3 },
   gate: { x: 8, z: 192 }, // cave mouth, west cliff edge (D9: one gate only)
-  // Road waypoints gate → valley → around the hill (south side) → cottage.
-  // ≈320 m total (D8 corridor, 3 tiles wide); the generator resamples at 1 m.
+  // Road waypoints — D26 serpentine: cave mouth → tunnel exit → south sweep
+  // → three switchback rows with 90° U-turns → cottage door. Authored length
+  // 694.6 m = 2.23× the straight gate→cottage line (sinuosity ≥ 2.0, D26);
+  // the first leg (8,192)→(40,198) is the D8 original — the G3 collision
+  // wall test keys off the geometry it grades. The generator resamples at 1 m.
   waypoints: [
-    [8, 192],
-    [40, 198],
-    [80, 208],
-    [120, 222],
-    [160, 240],
-    [200, 252],
-    [240, 268],
-    [272, 286],
-    [300, 300],
+    [8, 192], // cave mouth (cliff side, floor 10)
+    [40, 198], // tunnel exit — cliff base (D8 leg, preserved)
+    [56, 296], // south sweep along the west-middle
+    [96, 332], // turn onto the south-coast row
+    [276, 332], // row A east
+    [290, 332], // U1: east → north (two 90° turns)
+    [290, 318], // U1 corner → row B west
+    [166, 318], // row B west
+    [152, 318], // U2: west → north (two 90° turns)
+    [152, 304], // U2 corner → row C east
+    [292, 304], // row C east
+    [300, 300], // cottage door
   ],
-  // Road surface profile over arclength s (m): cave floor 10 → valley 4 →
-  // valley 4 → cottage plateau 8. The last key stretches to the real length.
+  // Road surface profile over arclength s (m) — D26: cave floor 10 m through
+  // the tunnel, a 36 m ramp 10 → 6 m just past the exit, one constant 6 m
+  // ground band for the whole serpentine, then a 22 m grade 6 → 8 m up to the
+  // cottage doorstep (plateau stays 8 m). The last key stretches to the real
+  // length. Valley floor and hill are untouched terrain (owner: D26).
   profile: [
-    [0, 10],
-    [55, 4],
-    [235, 4],
-    [313, 8],
+    [0, 10], // cave floor (tunnel, s ≈ 0–14)
+    [18, 10], // hold at the exit lip
+    [54, 6], // ramp 10 → 6 m over 36 m
+    [672.6, 6], // constant 6 m band (L − 22)
+    [694.6, 8], // final grade up to the doorstep
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -242,7 +252,7 @@ function resampleWaypoints() {
     }
   }
   pts.push({ x: wp[wp.length - 1][0], z: wp[wp.length - 1][1] }); // exact endpoint
-  // Official corridor length = the authored waypoint polyline (D21 "≈320 m,
+  // Official corridor length = the authored waypoint polyline (D26 "≈695 m,
   // adopted length"); the 1 m staircase centerline below is the output/BFS
   // representation and may run marginally longer (integer rounding).
   ROAD_LENGTH = SEG_LEN_TOTAL();
@@ -424,6 +434,10 @@ function gradeRoad() {
       let h;
       if (lat === 0) h = target;
       else h = target + (pre[i] - target) * (lat === 1 ? 0.35 : 0.6);
+      // D26 flat-band law: the corridor causeway never trenches more than 1 m
+      // below the road profile — valley-floor noise could otherwise bench an
+      // outer shoulder tile to 4 m under the 6 m band.
+      h = Math.max(target - 1, h);
       setH(x, z, Math.max(1, Math.round(h)));
     }
   }
@@ -668,7 +682,7 @@ function selfCheck() {
   if (hAt(A.hill.x, A.hill.z) !== A.hill.peak) {
     err(`hill peak: got ${hAt(A.hill.x, A.hill.z)}, law says ${A.hill.peak}`);
   }
-  // corridor length ≈ 320 m (D21 adopted; band ±10 %)
+  // corridor length ≈ 695 m (D26 adopted; band ±10 %)
   if (Math.abs(ROAD_LENGTH - CORRIDOR_LENGTH_M) > CORRIDOR_LENGTH_M * 0.1) {
     err(`corridor length ${ROAD_LENGTH} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`);
   }
