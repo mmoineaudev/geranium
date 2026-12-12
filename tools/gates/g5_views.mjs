@@ -36,6 +36,19 @@
 //       (TD click AND hammer aim) matches the catalog for a placed tower.
 //       The new DOM rides the section's console-error sweep (G5 had none
 //       before D27 — G11 style: zero pageerror/console errors).
+//   [9] D33 viewmodel orientation (§4.4/§4.10): the grip-axis direction
+//       proof for ALL FIVE weapons under headless chromium — the REAL scene
+//       graph. Tab → FPS, own the full five, cycle through the real Q path,
+//       then measure each attached viewmodel's grip→muzzle axis in world
+//       space against the camera's own look direction: dot must be ≈ +1 and
+//       the muzzle end must sit farther along the look than the grip end.
+//       The B2 viewmodels are authored muzzle-toward-Blender−Y
+//       (assets/tools/build_b2.py header); the standard Y-up glTF export
+//       lands that on glTF +Z, while the camera looks −Z — so the view layer
+//       yaws the holder 180° (viewmodel.js setWeapon). Pre-D33 no transform
+//       was applied and every weapon pointed at the player (the owner's
+//       "first weapon has its handle reversed" — the Pip, the starter they
+//       saw first). The assertion is numeric per weapon, every run.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G4: numbered checks,
 // loud failure, no silent passes.
@@ -62,6 +75,7 @@ import {
   TOWER_ORDER,
   waveRow,
   TOWER_REBUILD_FRACTION,
+  WEAPON_ORDER,
 } from '../../src/constants.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -1008,11 +1022,202 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [9] D33 viewmodel orientation (§4.4/§4.10): the grip-axis direction proof
+//     for ALL FIVE weapons — the REAL scene graph under headless chromium.
+//     Every number below is measured in-page from the live camera + the
+//     attached viewmodel; nothing is recomputed from a second source of
+//     truth, so the gate cannot drift from what renders.
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G5_PORT || 8992) + 1;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  /** Measure one attached viewmodel in world space against the camera. */
+  const probeViewModel = () =>
+    page.evaluate(async () => {
+      const THREE = await import('/vendor/three/three.module.js');
+      const G = window.GERANIUM;
+      const cam = G.camera;
+      // The viewmodel root is the camera child whose subtree carries asset
+      // meshes (glb-mesh.js stamps userData.isAssetMesh on every GLB mesh).
+      let root = null;
+      for (const c of cam.children) {
+        let found = false;
+        c.traverse((o) => {
+          if (o.isMesh && o.userData.isAssetMesh) found = true;
+        });
+        if (found) {
+          root = c;
+          break;
+        }
+      }
+      if (!root) return { error: 'no viewmodel root under the camera' };
+      const holder = root.children[0]; // the yaw holder (viewmodel.js setWeapon)
+      const inner = holder && holder.children[0]; // the re-centred template clone
+      if (!inner) return { error: 'viewmodel holder/inner group missing' };
+      inner.updateWorldMatrix(true, false);
+      // Geometry extremes in the inner group's LOCAL space (= glTF space):
+      // the meshes are direct children with baked (identity) transforms.
+      let xmin = Infinity, xmax = -Infinity;
+      let ymin = Infinity, ymax = -Infinity;
+      let zmin = Infinity, zmax = -Infinity;
+      const v = new THREE.Vector3();
+      inner.traverse((o) => {
+        if (!o.isMesh) return;
+        const pos = o.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrix);
+          xmin = Math.min(xmin, v.x); xmax = Math.max(xmax, v.x);
+          ymin = Math.min(ymin, v.y); ymax = Math.max(ymax, v.y);
+          zmin = Math.min(zmin, v.z); zmax = Math.max(zmax, v.z);
+        }
+      });
+      if (!Number.isFinite(zmin) || !Number.isFinite(zmax)) {
+        return { error: 'viewmodel carries no geometry' };
+      }
+      // Muzzle end = the +Z extreme of the authored geometry (the B2
+      // convention: muzzle toward Blender −Y → glTF +Z — build_b2.py header,
+      // verified per-asset at D33); grip end = the −Z extreme. Both at the
+      // bbox centre in x/y so the axis is the long-axis direction.
+      const cx = (xmin + xmax) / 2;
+      const cy = (ymin + ymax) / 2;
+      const muzzle = inner.localToWorld(new THREE.Vector3(cx, cy, zmax));
+      const grip = inner.localToWorld(new THREE.Vector3(cx, cy, zmin));
+      const fwd = cam.getWorldDirection(new THREE.Vector3()); // camera −Z = look
+      const camPos = cam.getWorldPosition(new THREE.Vector3());
+      const axis = muzzle.clone().sub(grip);
+      const len = axis.length();
+      if (len > 1e-9) axis.normalize();
+      return {
+        weapon: G.currentWeapon,
+        dot: axis.dot(fwd),
+        len,
+        muzzleDepth: muzzle.clone().sub(camPos).dot(fwd),
+        gripDepth: grip.clone().sub(camPos).dot(fwd),
+        zmin,
+        zmax,
+      };
+    });
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1500); // steady state
+
+    // FPS view (the real Tab key path; 0.4 s flight).
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => window.GERANIUM.viewMode === 'fps', null, { timeout: 10000 });
+    await sleep(500);
+
+    // Own the full five through the real shop API (Pip is already owned).
+    await page.evaluate((order) => {
+      for (const id of order) window.GERANIUM.weaponCore.own(id);
+    }, WEAPON_ORDER);
+
+    const proofs = [];
+    const errs = [];
+    for (const id of WEAPON_ORDER) {
+      // Cycle to the weapon through the real Q path (each press flips the
+      // viewmodel via viewModel.setWeapon — the exact owner-facing path).
+      for (let guard = 0; guard < WEAPON_ORDER.length + 1; guard++) {
+        const cur = await page.evaluate(() => window.GERANIUM.currentWeapon);
+        if (cur === id) break;
+        await page.keyboard.press('q');
+        await sleep(150);
+      }
+      const cur = await page.evaluate(() => window.GERANIUM.currentWeapon);
+      if (cur !== id) {
+        errs.push(`${id}: cycling never reached it (current=${cur})`);
+        continue;
+      }
+      // Poll until the viewmodel attaches (≤2 s — D32 lesson: poll, never a
+      // fixed sleep under software-GL load).
+      let probe = null;
+      for (let i = 0; i < 20; i++) {
+        probe = await probeViewModel();
+        if (probe && !probe.error) break;
+        await sleep(100);
+      }
+      if (!probe || probe.error) {
+        errs.push(`${id}: ${probe ? probe.error : 'no probe result'}`);
+        continue;
+      }
+      proofs.push(probe);
+    }
+
+    if (errs.length > 0) {
+      fail(`[9] D33 viewmodel probes failed: ${errs.join(' | ')}`);
+    } else if (proofs.length !== WEAPON_ORDER.length) {
+      fail(`[9] only ${proofs.length}/${WEAPON_ORDER.length} viewmodels measured`);
+    } else {
+      const bad = proofs.filter((p) => !(p.dot > 0.95 && p.muzzleDepth > p.gripDepth && p.len > 0.05));
+      const fmt = (p) =>
+        `${p.weapon}: dot(grip→muzzle, look)=${p.dot.toFixed(3)} depth muzzle ${p.muzzleDepth.toFixed(3)} m > grip ${p.gripDepth.toFixed(3)} m, local z [${p.zmin.toFixed(3)}, ${p.zmax.toFixed(3)}]`;
+      if (bad.length > 0) {
+        fail(
+          `[9] viewmodel(s) do not point along the camera look (D33 regression — ` +
+            `pre-fix this is ≈ −1, the gun points at the player): ${bad.map(fmt).join(' | ')}`,
+        );
+      } else {
+        ok(
+          `[9] D33 grip-axis proof, all ${proofs.length} weapons under the real scene graph: ` +
+            proofs.map(fmt).join(' | '),
+        );
+      }
+    }
+
+    // Console-error sweep over the whole D33 window (G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[9b] zero pageerror/console errors across boot + the D33 cycling window');
+      } else {
+        fail(`[9b] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (e) {
+    fail(`[9] D33 window crashed: ${e && e.message ? e.message : e}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, zero console errors, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), zero console errors, §1.10 constants match the doc.',
 );
 process.exit(0);

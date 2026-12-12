@@ -130,6 +130,13 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
     const center = box.getCenter(new THREE.Vector3()).multiplyScalar(k);
     group.position.set(-center.x, -center.y, -center.z);
     const holder = new THREE.Group();
+    // D33: the B2 viewmodels are authored muzzle-toward-Blender−Y
+    // (assets/tools/build_b2.py header); the standard Y-up glTF export lands
+    // that on glTF +Z, while the camera looks −Z. Without this yaw every
+    // weapon points at the player (grip at the far end — the owner's "first
+    // weapon has its handle reversed"). A pure 180° yaw: det +1, no mirror,
+    // normals + up axis stay correct. G5 [9] gates the direction numerically.
+    holder.rotation.y = Math.PI;
     holder.add(group);
     group = holder;
     root.add(group);
