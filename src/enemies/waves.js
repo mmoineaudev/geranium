@@ -14,6 +14,17 @@
 // The director never touches THREE and never mutates the builder ledger
 // directly — bounties leave through onCoin(n) (the browser skin lands them on
 // builder.credit(); the gates count them), leaks through onLeak(enemy, dmg).
+//
+// D32 — wave stacking (owner: "Player should be able to stak waves by
+// pressing enter several times"): stackWave(n) rings wave n IMMEDIATELY on
+// top of the running field — its schedule merges into one spawn queue offset
+// from the current clock (spawn overlap is the point), the manual queue is
+// UNLIMITED, and every enemy keeps its own wave number for the §4.1 scaling
+// laws. The D26 serialization is untouched: startWave still refuses to run
+// two waves headless (auto pacing = one wave per night, dusk_ended handoff),
+// and the field-empty gate now means EVERY stacked wave clear — onWaveEnd
+// (the dawn handoff) fires only when the last stacked wave resolves, so dawn
+// waits for the whole stack (§4.2 invariant).
 
 import {
   ENEMIES,
@@ -138,13 +149,42 @@ export function createWaveDirector(opts) {
   const onLeak = on('onLeak');
   const onSpawn = on('onSpawn');
 
-  let wave = 0; // last started wave (0 = none yet)
+  let wave = 0; // base wave of the current/last night (0 = none yet)
   let phase = 'idle'; // idle | running
-  let queue = [];
+  let queue = []; // merged spawn entries { t, wave, typeId | boss } (D32)
   let clock = 0;
   const enemies = [];
   let cleared = 0; // waves fully resolved (dawn counting)
   let coinLedger = 0; // bounties paid out this run (dawn Seeds hook)
+  // D32 stacking ledger: every wave rung this night (base + stacked) carries
+  // its pending (unspawned) and live (on-field) counts. A wave resolves when
+  // both hit zero — each resolved wave counts once toward the dawn hook, and
+  // the night ends only when the last one resolves (dawn waits, §4.2).
+  const waveState = new Map(); // n -> { pending, live }
+  let highestWave = 0; // highest wave number rung this run (stacking target)
+
+  function liveDelta(n, delta) {
+    const st = waveState.get(n);
+    if (st) st.live += delta;
+  }
+
+  /**
+   * Ring wave n's schedule into the field queue: every entry is stamped with
+   * its wave and offset from `offsetT` (a stacked wave rings IMMEDIATELY —
+   * offsetT = the current clock; a fresh night rings from 0), then merged
+   * sorted by t (stable: equal times keep the earlier-rung wave's entries
+   * first). Returns the spawn count.
+   */
+  function ringSchedule(n, offsetT) {
+    const sched = waveSchedule(n);
+    for (const entry of sched) {
+      queue.push({ ...entry, wave: n, t: offsetT + entry.t });
+    }
+    queue.sort((a, b) => a.t - b.t);
+    waveState.set(n, { pending: sched.length, live: 0 });
+    if (n > highestWave) highestWave = n;
+    return sched.length;
+  }
 
   function startWave(n) {
     if (!Number.isInteger(n) || n < 1) throw new Error(`startWave: bad wave ${n}`);
@@ -152,18 +192,43 @@ export function createWaveDirector(opts) {
     wave = n;
     phase = 'running';
     clock = 0;
-    queue = waveSchedule(n);
+    queue = [];
+    waveState.clear();
+    const spawns = ringSchedule(n, 0);
     onWaveStart(n);
-    return { wave: n, spawns: queue.length };
+    return { wave: n, spawns };
+  }
+
+  /**
+   * D32 — the manual stack queue (UNLIMITED): ring wave n IMMEDIATELY on top
+   * of the running field (its spawns overlap everything still walking). With
+   * an empty field — the dusk early-ring — this is a plain start of wave n.
+   * Auto serialization is untouched: startWave still refuses to overlap
+   * waves; stacking is a player action only.
+   */
+  function stackWave(n) {
+    if (!Number.isInteger(n) || n < 1) throw new Error(`stackWave: bad wave ${n}`);
+    if (phase !== 'running') return startWave(n);
+    if (waveState.has(n)) throw new Error(`stackWave: wave ${n} already stacking`);
+    const spawns = ringSchedule(n, clock);
+    onWaveStart(n);
+    return { wave: n, spawns, stacked: waveState.size - 1 };
   }
 
   function spawnEntry(entry) {
     let e;
     if (entry.boss) {
-      e = createBoss(entry.boss, wave);
+      e = createBoss(entry.boss, entry.wave);
     } else {
-      e = createEnemy(entry.typeId, wave);
+      e = createEnemy(entry.typeId, entry.wave);
       e.dist = 0;
+    }
+    // D32: the spawn ledger — this wave's pending count drops, its live count
+    // rises (blob fragments book through resolve() instead).
+    const st = waveState.get(entry.wave);
+    if (st) {
+      st.pending--;
+      st.live++;
     }
     const p = corridor.positionAt(0);
     e.x = p.x;
@@ -183,12 +248,14 @@ export function createWaveDirector(opts) {
         const dmg = leakSiege(e.type, e.wave, e.bossId);
         onLeak(e, dmg);
         enemies.splice(i, 1);
+        liveDelta(e.wave, -1);
         continue;
       }
       if (e.dead) {
         if (e.detonated) {
           // Sapper suicide: no bounty (it died attacking a tower).
           enemies.splice(i, 1);
+          liveDelta(e.wave, -1);
           continue;
         }
         const coins = e.boss
@@ -197,6 +264,7 @@ export function createWaveDirector(opts) {
         coinLedger += coins;
         onCoin(coins, e);
         enemies.splice(i, 1);
+        liveDelta(e.wave, -1);
         if (e.type === 'blob' && e.generation === 0) {
           for (const frag of blobSplits(e)) {
             const p = corridor.positionAt(frag.dist);
@@ -204,6 +272,7 @@ export function createWaveDirector(opts) {
             frag.z = p.z;
             enemies.push(frag);
             onSpawn(frag);
+            liveDelta(frag.wave, 1); // fragments carry the parent's wave (D32)
           }
         }
       }
@@ -220,9 +289,18 @@ export function createWaveDirector(opts) {
     const ctx = { corridor, world, enemies };
     for (const e of enemies) stepEnemy(e, dt, ctx);
     resolve();
-    if (queue.length === 0 && enemies.length === 0) {
+    // D32: stacked waves resolve individually — every wave rung counts once
+    // toward the dawn Seeds hook even while other waves still walk the field.
+    for (const [n, st] of waveState) {
+      if (st.pending === 0 && st.live === 0) {
+        waveState.delete(n);
+        cleared++;
+      }
+    }
+    // §4.2 handoff invariant (D26 field-empty gate, unchanged): the night
+    // ends — and dawn waits — only when EVERY stacked wave is clear.
+    if (waveState.size === 0) {
       phase = 'idle';
-      cleared++;
       onWaveEnd(wave);
       return false;
     }
@@ -231,6 +309,7 @@ export function createWaveDirector(opts) {
 
   return {
     startWave,
+    stackWave,
     update,
     get wave() {
       return wave;
@@ -252,6 +331,22 @@ export function createWaveDirector(opts) {
     },
     get coinLedger() {
       return coinLedger;
+    },
+    /** D32: waves stacked on top of the base one (the HUD's stack count). */
+    get stackCount() {
+      return phase === 'running' ? waveState.size - 1 : 0;
+    },
+    /** D32: the wave numbers ringing right now, ascending (idle → empty). */
+    get activeWaves() {
+      return phase === 'running' ? [...waveState.keys()].sort((a, b) => a - b) : [];
+    },
+    /** D32: highest wave number rung this run. */
+    get highestWave() {
+      return highestWave;
+    },
+    /** D32: the next wave number to ring — the stacking target. */
+    get nextWave() {
+      return highestWave + 1;
     },
     /** Dawn counting hook over the run's ledger (§4.1): waves×10 + coins//100. */
     seedsAtDawn() {

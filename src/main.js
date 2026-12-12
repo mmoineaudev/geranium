@@ -533,7 +533,12 @@ function updateWaveHud() {
   let waveText;
   if (director.wave === 0) waveText = 'Enter — ring the wave';
   else if (director.phase === 'running') {
-    waveText = `Wave ${director.wave} — ${director.enemies.length + director.queue.length} left`;
+    // D32: the stack count rides the wave text — "(+2 stacked)" when extra
+    // waves ring on top of the base one (owner remark, card t_6d1cccaf).
+    const stacks = director.stackCount;
+    waveText =
+      `Wave ${director.wave} — ${director.enemies.length + director.queue.length} left` +
+      (stacks > 0 ? ` (+${stacks} stacked)` : '');
   } else waveText = `Wave ${director.wave} cleared`;
   const cotText = cottage.destroyed
     ? 'Cottage destroyed'
@@ -556,7 +561,9 @@ function updateWaveHud() {
 // Icons × counts of the next wave, day included (D27: "not only from dusk
 // onward"). The counts are the §4.2 published row (waveRow) — the same
 // constants function G1/G7 diff against the document. Wave n = day n (D12);
-// during the night that wave already runs, so the next one is day + 1.
+// D32: while a wave runs (night, or a dusk early-ring) the next one is the
+// stacking target — highestWave + 1 — so the preview never lies about a
+// stack; with no stack that is day + 1, exactly as before.
 const wavePrevEl = document.getElementById('waveprev');
 let lastWavePrevSig = '';
 
@@ -574,7 +581,9 @@ function updateWavePreview() {
     wavePrevEl.hidden = true;
     return;
   }
-  const n = dayCycle.phase === 'night' ? dayCycle.day + 1 : dayCycle.day;
+  // D32: the stacking target while a wave runs (highestWave + 1 — day + 1
+  // with no stack), today's wave otherwise.
+  const n = director && director.phase === 'running' ? director.nextWave : dayCycle.day;
   const row = waveRow(n); // §4.2 published row — constants source
   const parts = [`<span>NEXT — wave ${n}</span>`];
   for (const [type, count] of Object.entries(row.composition)) {
@@ -1235,6 +1244,11 @@ function startRun() {
       // the island and advances the counter. A destroyed cottage ends the
       // run — no dawn after it.
       if (!cottage.destroyed && dayCycle) {
+        // D32: a wave rung early during dusk (stacked) can clear before
+        // dusk_ended flips the cycle to night — the field is clear, so run
+        // the dusk window out now (its guard sees today's wave already rung
+        // and stays silent) and hand off to dawn as usual.
+        if (dayCycle.phase === 'dusk') dayCycle.update(dayCycle.duskT + 0.001, null);
         const beaconIncome = structWorld.dawn();
         if (beaconIncome > 0) {
           builder.credit(beaconIncome, 'dawn:beacon');
@@ -1270,8 +1284,11 @@ function startRun() {
       } else if (ev.kind === 'buff_expired') {
         applyBuff(ev.buffId, false);
       } else if (ev.kind === 'dusk_ended') {
-        // D12: dusk over → the wave pours in (wave n = day n).
-        if (!cottage.destroyed && director.phase !== 'running') {
+        // D12: dusk over → the wave pours in (wave n = day n). D32: a wave
+        // rung early during dusk is never rung twice — the guard keys off
+        // the base wave, so a night that stacked past today's number stays
+        // quiet and the auto pacing (one wave per night) is unchanged.
+        if (!cottage.destroyed && director.phase !== 'running' && director.wave < ev.day) {
           director.startWave(ev.day);
         }
       }
@@ -1707,13 +1724,33 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (action === 'callWave') {
     // §1.2/D12 (P7): Enter rings the BELL — the day ends into the 60 s dusk,
-    // the wave pours in when dusk runs out (day.js owns the flow). During
-    // dusk/night the bell is silent; the wave itself is the director's.
+    // the wave pours in when dusk runs out (day.js owns the flow).
+    // D32 (owner: "Player should be able to stak waves by pressing enter
+    // several times"): at dusk or night Enter instead STACKS the next wave —
+    // it rings immediately on top of the running field (spawn overlap is the
+    // point), the queue is unlimited, and dawn still waits for every stacked
+    // wave to clear (§4.2). Auto serialization is untouched: the dusk_ended
+    // handoff above still starts exactly one wave per night (wave n = day n).
     e.preventDefault();
-    if (dayCycle && dayCycle.phase === 'day' && !cottage.destroyed) {
+    if (!dayCycle || cottage.destroyed) return;
+    if (dayCycle.phase === 'day') {
       dayCycle.ringBell();
       updateDayHud();
+      return;
     }
+    if (dayCycle.phase !== 'dusk' && dayCycle.phase !== 'night') return;
+    if (!director) return;
+    // Dusk with an empty field rings TODAY's wave early (wave n = day n);
+    // once a wave runs — or today's already rung and cleared — the stack
+    // continues the sequence at nextWave.
+    const n =
+      dayCycle.phase === 'dusk' && director.phase !== 'running' && director.wave < dayCycle.day
+        ? dayCycle.day
+        : director.nextWave;
+    director.stackWave(n);
+    updateWaveHud();
+    updateDayHud();
+    updateWavePreview();
   } else if (action === 'reload') {
     // §1.2 (P7): R reloads — draws from the reserve (D15).
     e.preventDefault();

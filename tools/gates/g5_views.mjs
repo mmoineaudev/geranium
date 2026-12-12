@@ -937,7 +937,19 @@ function newManager(over = {}) {
 
           // Feed (ii): TD click selection — the panel must match the catalog.
           await page.mouse.click(screen.sx, screen.sy);
-          await sleep(250);
+          // Poll until shown (≤2 s) — the same pattern as the cancel poll
+          // above: the panel opens on the first frame after the click, so a
+          // frame hitch (software GL under load) must not flake the assert —
+          // a real selection leak still fails on the timeout. (Root-caused
+          // at D32: selectedTile was set, the panel just hadn't gotten a
+          // frame inside the old fixed 250 ms sleep.)
+          let panelShown = false;
+          for (let i = 0; i < 20 && !panelShown; i++) {
+            panelShown = await page.evaluate(
+              () => !document.getElementById('towerpanel').hidden,
+            );
+            if (!panelShown) await sleep(100);
+          }
           const panel = await page.evaluate(() => ({
             hidden: document.getElementById('towerpanel').hidden,
             name: document.getElementById('towerpanelname').textContent,

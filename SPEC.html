@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GERANIUM — Voxel Siege — SPEC v1.9</title>
+<title>GERANIUM — Voxel Siege — SPEC v1.10</title>
 <style>
 :root{
   --bg:#0e1116; --bg2:#151a22; --panel:#1a212c; --ink:#e8edf4; --mut:#9aa7b8;
@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v1.9 · owner-approved<br>2026-12-10 · owner rulings D1–D31 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v1.10 · owner-approved<br>2026-12-10 · owner rulings D1–D32 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -112,7 +112,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v1.9 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D31 ratified 2026-12-12</span>
+  <span class="badge b-new">SPEC v1.10 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D32 ratified 2026-12-12</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -160,7 +160,7 @@ pointer-locked in FPS view.</p>
 <tr><td><code>Space</code></td><td>jump (FPS)</td></tr>
 <tr><td><code>Tab</code></td><td>switch FPS ↔ TD view (0.4 s interpolated transition, §1.10)</td></tr>
 <tr><td><code>P</code></td><td>time stop — freezes the simulation, camera/UI/build stay live (§1.10)</td></tr>
-<tr><td><code>Enter</code></td><td>ring the wave from anywhere (starts the 60 s dusk, D12)</td></tr>
+<tr><td><code>Enter</code></td><td>ring the wave from anywhere (starts the 60 s dusk, D12); at dusk/night it stacks the next wave instead — it rings immediately on top of the field, queue unlimited (D32)</td></tr>
 <tr><td><code>1</code>–<code>7</code></td><td>arm tower ghost for palette slots 1–7 (§1.5)</td></tr>
 <tr><td><code>H</code></td><td>hammer mode — aim at a placed tower to upgrade or repair-foundation it</td></tr>
 <tr><td><code>R</code></td><td>reload</td></tr>
@@ -182,13 +182,15 @@ and upgrade freely. Warm palette, long soft shadows, birds and wind. You decide 
 ring the <strong>bell at the cottage</strong> (F) or press <strong>Enter</strong> anywhere (D12).<br>
 <strong>DUSK (60 s).</strong> Fog rolls in, the sky deepens, uncollected buffs fade, the next-wave
 composition preview appears on the HUD. Your last chance to build (D11: building also works at
-night and during time stop).<br>
+night and during time stop). Enter at dusk rings the wave early (D32).<br>
 <strong>NIGHT — the wave.</strong> Enemies pour from the single fixed gate down the drawn road
 toward the cottage. Beacons and tower lights carve visibility; Phantoms are invisible in FPS view
 unless lit (§1.8). The palette narrows to moonlit blues and amber. The wave ends when every enemy
-is dead or has reached the cottage.<br>
+is dead or has reached the cottage. Enter during the night STACKS further waves — each rings
+immediately on top of the field, the queue is unlimited (D32); the night ends only when every
+stacked wave is clear.<br>
 <strong>DAWN.</strong> Bounties and Beacon income are counted, the cottage door opens, pickups and
-rocks repopulate, the next day begins.
+rocks repopulate, the next day begins. Dawn waits for every stacked wave to clear (§4.2).
 </div>
 <p><strong>Economy.</strong> Coins come from foraging (day) and kill bounties (night). Two main
 sinks: towers (placed on the map) and weapon upgrades + paid ammo resupply (cottage only, D15).
@@ -554,10 +556,14 @@ Phantom light rule.<br>
 §4.5 row (headless sim, no renderer).<br>
 <span class="commit">Commit: "P5: corridor + 10 enemy types (G7)"</span></li>
 <li><code>src/enemies/waves.js</code>: wave director implementing C(n), M(n), Dg(n), Mb(n), the
-unlock ladder (one type per 2 waves), boss cycle (⌊n/3⌋−1 mod 5, ×1.35 per cycle) and the overflow
-rule (count cap 60 at wave 27; siege cap 40/leak).<br>
+unlock ladder (one type per 2 waves), boss cycle (⌊n/3⌋−1 mod 5, ×1.35 per cycle), the overflow
+rule (count cap 60 at wave 27; siege cap 40/leak) and the D32 manual stack queue — stackWave(n)
+rings a wave immediately on top of the running field (unlimited; every enemy keeps its own wave
+number for the scaling laws; onWaveEnd fires only when every stacked wave is clear).<br>
 <span class="verify">Verify:</span> G7 recomputes §4.2's published table for n = 1..60 from
-<code>constants.js</code> and diffs cell-by-cell; asserts the boss cycle order and both caps.<br>
+<code>constants.js</code> and diffs cell-by-cell; asserts the boss cycle order and both caps;
+G7 [7]+[8] assert the stacking laws (immediate rings, unlimited queue, per-wave scaling, dawn
+waits for all clears, D26 serialization intact) and the real Enter key path + HUD stack count.<br>
 <span class="commit">Commit: "P5: wave law + boss cycle (G7)"</span></li>
 <li>Cottage siege: leaks deal siege × Dg(n) capped at 40; wave ends when the field is clear;
 dawn counting hook.<br>
@@ -660,7 +666,7 @@ commits never edit <code>assets/</code>.</li>
 <tr><td><strong>G4</strong> movement</td><td><code>node tools/gates/g4_move.mjs</code></td><td>accel/coast laws, jump apex = v₀²/2g ±1 tick, swept containment (discrete negative half FAILS), island bounds — foot-support invariant (D24): grounded → a land column under the foot AABB; centre may overhang void (cliff-lip perch); zero support = hard FAIL; D31 step-up law [10]: 1 m ledges crossed with jump input never set, 2 m walls still block (step never fires on them), void-edge landings keep the foot-support invariant</td><td>tunneling, float-away players, feel drift</td><td>P2</td></tr>
 <tr><td><strong>G5</strong> views</td><td><code>node tools/gates/g5_views.mjs</code></td><td>Tab transition 0.4 s ±0.05; zoom clamp 30–120 m; time stop freezes sim ticks while render lives</td><td>broken transition, pause leaking into sim</td><td>P3</td></tr>
 <tr><td><strong>G6</strong> build</td><td><code>node tools/gates/g6_build.mjs</code></td><td>full 7×6 legality matrix; cost conservation on place/upgrade/cancel; placement during time stop; no cap field exists (D13)</td><td>illegal placements, coin leaks, cap resurrection</td><td>P4</td></tr>
-<tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type</td><td>silent balance drift, boss order bugs, one-shot cottage</td><td>P5</td></tr>
+<tr><td><strong>G7</strong> waves</td><td><code>node tools/gates/g7_waves.mjs</code></td><td>§4.2 table recomputed for n=1..60; boss cycle order + ×1.35; count cap 60; siege cap 40; one behaviour assertion per enemy type; D32 stacking [7]+[8]: Enter rings the next wave immediately on top of the field, unlimited queue, per-wave scaling inside the merged field, dawn waits for all stacked clears, D26 serialization intact — the real Enter key path + HUD stack count proven under headless chromium</td><td>silent balance drift, boss order bugs, one-shot cottage, stacked-wave accounting drift</td><td>P5</td></tr>
 <tr><td><strong>G8</strong> combat</td><td><code>node tools/gates/g8_combat.mjs</code></td><td>visible mesh per shot; tower DPS ±5 % of catalog; 5 tower-killers destroy + rebuild fraction; weapon DPS/spread/knockback/headshot; Geranium petal 15 %/100 %; Phantom light rule</td><td>invisible fire, stat drift, invincible towers, unkillable Phantoms</td><td>P6–P7</td></tr>
 <tr><td><strong>G9</strong> economy</td><td><code>node tools/gates/g9_econ.mjs</code></td><td>coin ledger conservation; paid-ammo caps (D15); day-income band 108–192 over 20 sim days; buff dusk expiry; daily-random loot layouts; economy ratio band [1.2, 6.8]; Seeds formula; corrupt-storage fallback; meta caps</td><td>infinite money, ammo exploits, meta save corruption</td><td>P7–P8</td></tr>
 <tr><td><strong>G10</strong> perf</td><td><code>./launch.sh perf</code></td><td>p99 ≤ 16.7 ms @1080p budget asserted per D23 (§3.3): 0 frames &gt; 33.4 ms, p99 ≤ same-run blank-page floor + 1.5 ms, ≤ 20.9 ms absolute ceiling, floor self-measured every run; ≤ 260 draw calls; ≤ 12 night lights; zero steady-state heap growth (§3.3)</td><td>frame-rate collapse on the target hardware</td><td>P8</td></tr>
@@ -725,6 +731,7 @@ material and audio-node counts return to baseline ±2 % after 3 restart cycles.<
 <li>Rocket self-knockback at point-blank: shoved, not killed (D10 reads as a shove).</li>
 <li>Cottage falls: run-over screen shows wave survived + Seeds earned; homestead purchase persists across reload.</li>
 <li>Night palette: moonlit blues + amber, Beacons readable as streetlights, nothing murky (owner eyes — D-taste).</li>
+<li>Wave stacking (D32): Enter ×3 at night — waves 2–4 ring immediately and overlap, the HUD reads "(+3 stacked)", the night (and dawn) waits for all three to clear.</li>
 </ol>
 <h2 id="constants">4.1 Constants contract</h2>
 <p>Every number below is a frozen export of <code>src/constants.js</code>, importable in plain Node
@@ -766,6 +773,16 @@ Skitter w3, Boulder w5, Moth w7, Mole w9, Carapace w11, Spore w13, Blob w15, Sap
 Boss waves spawn <code>⌊C(n)/2⌋</code> regulars + the boss. EHP = Σ(regular HP × M(n)) + boss HP.
 Last column: Creepling leak damage (base 5 × Dg(n), cap 40). Codes: Cr Creepling · Sk Skitter ·
 Bo Boulder · Mo Moth · Ml Mole · Ca Carapace · Sp Spore · Bl Blob · Sa Sapper · Ph Phantom.</p>
+<p><strong>Stacking (D32, owner order):</strong> the director's spawn queue is per-wave serialized
+for the AUTO path — one wave per night, rung at the dusk→night handoff (wave n = day n, D12; the
+D26 field-empty gate). The player may stack by hand: Enter during a running wave (or at dusk,
+which rings today's wave early) adds the next wave to a manual queue that is UNLIMITED, and each
+queued wave RINGS IMMEDIATELY — its schedule merges into the one t-sorted spawn queue offset from
+the current clock, so spawns overlap (stacking is the point). Every enemy keeps its own wave
+number, so M(n)/Dg(n)/Mb(n) scale per wave inside the merged field; each stacked wave counts once
+toward the dawn Seeds hook; the HUD wave text carries the stack count ("Wave 3 — 24 left
+(+2 stacked)"); and the night ends — dawn waits (§4.2 handoff) — only when EVERY stacked wave is
+clear. Auto pacing is untouched: startWave still refuses to overlap waves; stacking is manual only.</p>
 <table>
 <tr><th>n</th><th>Phase</th><th>Reg</th><th>Composition</th><th>Boss (cycle)</th><th>Boss HP</th><th>EHP</th><th>Leak</th></tr>
 <tr><td>1</td><td></td><td>8</td><td>Cr×8</td><td>—</td><td>—</td><td>240</td><td>5</td></tr>
@@ -945,7 +962,9 @@ the centreline and all four quadrants used (G3 [8], measured 31.8 %); drawn as a
 as a path graph (node positions + the stepped profile); enemies follow node-to-node at their speeds.
 Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s, walk ratio 1.082); night ≈ spawn
 window + traverse, event-driven — the director serialises waves (field-empty gate) and dawn waits
-for the clear, so the longer road lengthens the night without ever overlapping or truncating waves.</li>
+for the clear, so the longer road lengthens the night without ever overlapping or truncating waves
+— unless the player stacks them by hand (D32: Enter at night rings the next wave immediately on
+top of the field; the auto path stays serialized).</li>
 <li><strong>Buildable mask:</strong> off-road, non-water, slope ≤ 30°, not on props/landmarks,
 inside the island; road tiles accept only Barricade + Ember Vent (G3, G6).</li>
 <li><strong>Props:</strong> 3 tree silhouettes (wind sway), rocks, flowers, grass tufts; spawn zones
@@ -1042,6 +1061,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D29</strong></td><td>Owner playtest feedback (2026-12-12, after D28, verbatim): "Most of the space in the map is unused, please make the path go more deeply in the map." Ruled via clarify, verbatim: route ambition "Full penetration (Recommended): cave → pond shore → hill foot (170,150) → north terraces → sweep back to the cottage; ~1000–1100 m, traverse ~465–510 s, all four quadrants used, 25 m coverage ~25–30 % (from 17.4 %)"; night cap "No cap — coverage first". Boss-measured baseline at cd160fa: route bbox 292×140 of 384×384, entire route in the south half; 25 m coverage 17.4 % (12.2 % at 16 m), quadrant shares NE 0.0 / NW 3.4 / SE 26.1 / SW 40.0; lengthM 694.6, traverse 322 s, sinuosity 2.231; hill + pond both ≥ 40.4 m from path, north terraces unused. Shipped: the corridor re-authored as a full-penetration route crossing the whole island — gate (8,192) → cave ramp → pond shore (within ~16 m of (90,250), on land, never through the water bowl) → hill foot (skirts (170,150) at 20.1 m, never climbs the 22 m peak, slope law maxdh ≤ 1) → north terraces → east sweep → cottage (300,300); authored 1062.7 m = 3.413× the 311.33 m straight line (sinuosity law ≥ 2.0, G3 [5]); 25 m coverage 17.8 % → 31.8 % (G3 [8] additive check: ≥ 25 % + all four quadrants used), route bbox 292×140 → 334×236. The D26 first leg (8,192)→(40,198) and its G3 wall (z=200, x=27) are replaced — the wall test re-derived against the new entrance as a ≥3 m walkable-surface step west of the corridor, keyed on surfaceY not heightAt (a heightAt scan selects the cave tunnel portal, where the carve hollows the column under a ceiling); G3 [4c/4d] + G4 [6d]. Profile: the constant 4 m band becomes a stepped terrain-following band riding the committed profile (path.profile) within ±1 m — cave floor 10 m → 36 m ramp to the 4 m valley band → 1:5/1:6 climbs to 10/14/18 m across the terrace grades at the hill foot → stepped descents → 1:11 grade to the 8 m cottage; the valley cut is profile-driven (the hill's 40 m influence zone exempt) so the grading embeds the road at every terrace elevation instead of walling a causeway (D28's embed-don't-wall clamp generalised; a flat 4 m band would have trenched 6–14 m through the terrace risers, breaking the slope law — invariant 7's graded cuts). D26's laws stand — sinuosity ≥ 2.0, serialized waves (field-empty gate + dawn waits for clear), corridor-free economy ratio model (§4.2 table + band [1.2, 6.0] unchanged); D28's flush invariant stands (G3 [7], transition windows re-published) and its 4 m valley-band character is preserved (the longest constant run); no economy constants moved (CLEAR_T 75, COVERAGE 0.35, DPS 44/120); CORRIDOR_LENGTH_M 695 → 1063. Amends D26's route authoring and lifts the band from one constant elevation to a stepped profile following the terrace grades; D26's laws and D28's flush invariant all stand. Spec bumped v1.6 → v1.7.</td><td>Owner feedback + both clarify rulings, 2026-12-12, verbatim above (clarify form).</td><td>tools/gen-island.mjs (full-penetration waypoints, stepped profile, profile-driven valley cut + hill exemption, staircase-arclength map, path.profile committed), data/island.json (regenerated; G2 three-way sha256 stable), G3 [4c/4d]+[6]+[7]+[8] (wall re-derived on surfaceY, stepped-band ±1 m law, flush windows re-published, coverage/quadrant check added), G4 [6d] (wall re-derived), G7 leak-run frame guard scaled to the corridor, src/constants.js (CORRIDOR_LENGTH_M 695 → 1063), comment sync in src/enemies/corridor.js + g2/g7 gate headers, SPEC §1.4/§3.1-P1/§4.1/§4.8 + this row + version strings; README status. No runtime economy constants moved; src/player/*, src/towers/combat.js, src/build/* untouched; no .glb.</td><td>G3 green incl. new [8]: 25 m coverage 31.8 % ≥ 25 % of 147456 cells, all four quadrants used (centreline pts NE 337 · NW 142 · SE 115 · SW 420; coverage NE 36.2 / NW 22.6 / SE 18.9 / SW 49.6 %); stepped band — all 1014 centreline tiles ride path.profile within 0.62 m (≤1 m); D28 flush — 0 of 1759 measured in-band path tiles &gt;1 m above adjacent ground (windows published); sinuosity 3.413 ≥ 2.0; G2 three-way sha256 stable; G7 corridor band 1150.1/1062.7 = 1.082 within ±10 %; Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s; the stepped profile walks 8.2 % over the authored polyline vs D26's 1.02, so the traverse sits just above the ~465–510 s estimate — length 1062.7 m is within the 1000–1100 m target); turret path-face refusals 49 → 37, buildable ring 95.1 % → 97.3 %; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D30</strong></td><td>Owner test feedback (2026-12-12, after D29, verbatim): "the money obtained seems insufficient, it should increased by 20%." + "loot on the map should appear randomly each day". Boss formalization on card t_043d7b00 (flags published to owner, veto window open until the card started). Ruled: (1) uniform ×1.2 on ALL coin income sources, integer-rounded at source — enemy bounties 4→5 · 5→6 · 12→14 · 8→10 · 9→11 · 14→17 · 12→14 · 6→7 · 10→12 · 11→13; boss bounties 90→108 · 80→96 · 85→102 · 85→102 · 150→180; one-time rock payout 90→108; day-income band 90–160 → 108–192; stash values 5–40 → 6–48; rock payouts 15–40 → 18–48; Beacon dawn income +8/+12/+16 → +10/+14/+19. The Mb(n) slope, all tower/weapon costs, Seeds and the 50 starting grant are UNCHANGED — coins only. (2) Arithmetic consequence, published: cumCoins ×1.2 scales every coverage ratio ×1.2 — band [1.2, 6.0] → [1.2, 6.8]; the §4.2 table recomputes from the scaled cumCoins with the table's own rounding (integer cells rounded, ratios to 2 dp): max 5.61 → 6.74 @ wave 1, min 1.30 → 1.57 @ wave 6 — the ruling's rounded-cell arithmetic gives 6.73/1.56; the exact recompute is what ships because G9 [10] asserts every cell against the constants. This is a ruling-driven contract change (owner order), NOT a tolerance loosening to make a run pass. (3) Loot re-randomized per day: the day.js mulberry32 stream takes the day number into its seed, so stash/rock/buff POSITIONS change each dawn while values draw from the same stream within the ×1.2 ranges; counts invariant (10 stashes, 8 rocks — one payout per rock per day, 3–5 buffs); same day + same seed → same layout (the D7 determinism law extended to pickups). No gameplay-logic change: daySeed(day) already mixed the day number in — D30 makes the law explicit in comments, SPEC and gates. Spec bumped v1.7 → v1.8.</td><td>Owner test remarks, 2026-12-12, verbatim above; boss formalization on card t_043d7b00 (flags published, veto window open).</td><td>§1.3, §1.6, §1.11, §1.14, §2.3, §3.1 G9 row, §4.1 (ratio band, starting coins, day income), §4.2 checkpoint table, §4.3 Beacon rows, §4.5–§4.6 bounty columns, §4.7, §5.2 R4/R11, §5.4 O3/O7; src/constants.js, src/economy/day.js (comments), tools/gates/g1/g7/g8/g9; version strings; README status</td><td>G9 [4] band 108–192 over 20 sim days + §4.1/§4.7 doc↔code drift parse; G9 [7] determinism + daily randomization (independent cycles agree day-for-day; consecutive days differ in positions); G9 [8] dawn +10; G9 [10] §4.2 recompute + band [1.2, 6.8]; G1 bounty tables; G7 kill-run ledger + boss-3 bounty; G8 Beacon dawnCoins; full suite 11/11 green at the commit.</td></tr>
 <tr><td><strong>D31</strong></td><td>Owner test feedback (2026-12-12, after D30, verbatim): "player should \"autoclimb\" 1 block tall obstacles" + "the barricade is often not facing the path : it should always be perpendicular to the path". Ruled: (1) STEP-UP — D24 had explicitly left movement.js's all-or-nothing forward probe (<code>!fwd.hitX &amp;&amp; !fwd.hitZ</code>) as-is (it raised the jump apex instead); this ruling lifts that exclusion. The step is now the classic voxel step: when horizontally blocked while grounded, lift at most STEP_UP_M = 1.0 m, require headroom at the lifted height, retry ONLY the blocked axes there, and REQUIRE foot support at the landing (the D24 invariant) — a 1-block ledge never stops the player. Root cause of the old step never firing: the <code>!r.hitY</code> gate — hitY is true on every grounded frame (gravity into the floor + the Y-sweep snap), so the auto-step was dead code; the gate is gone. Jump v₀ = 7.0 (D24) unchanged; STEP_UP_M stays 1.0 — geometry taller than 1 m still blocks (the lifted foot row sits above every ≤ 1 m voxel, so anything taller stays in the way): 2 m structures still require the jump (apex 2.5 m). The step is a position correction only — horizontal velocity is untouched, so every §4.1 law holds. (2) The D24 containment invariant is unchanged: 0 violations on seeds 1337 + 424242, apex 2.4418 m within tolerance, no new void escapes; the step must NOT lift the player over anything taller than 1 m (G4 [10c]: a 2 m wall fires zero steps). (3) BARRICADE ORIENTATION — on a path tile, placement snaps the barricade yaw so its blocking axis (the model's local X — the 2.6 m wall of the B0 model) is PERPENDICULAR to the local path tangent: it faces along the path and blocks enemies crossing it. The tangent comes from the committed corridor route data (island.path.centerline — the nearest centreline tile's central difference, memoized). The ghost preview shows the snapped orientation before commit; the per-frame aim sync is exempt (it would otherwise overwrite the snap, as it did every barricade to yaw 0). Ember Vent unchanged (flat tile, never snaps); off-path placement unchanged (yaw 0). Spec bumped v1.8 → v1.9.</td><td>Owner test remarks, 2026-12-12, verbatim above; card t_a62c3e73. D24's exclusion of the step probe is lifted by this ruling (the D24 jump apex stands).</td><td>§2.3 P2 verify, §3.1 G4 row, §4.1 movement row, §4.3 intro, §5.1 D31; src/player/movement.js, src/build/ghost.js + src/build/place.js, src/main.js (ghost preview + placed-mesh yaw + aim-sync exemption); tools/gates/g4_move.mjs [10] + g6_build.mjs [8]; version strings; README status</td><td>G4 [10]: 1-block ledge crossed with jump input never set (before/after published; route sample: 5/5 corridor risers crossed), 2 m wall still blocks with steps=0, diagonal 1×1 column crossed, void-edge fixture keeps the foot-support invariant; G4 containment 0 violations both seeds + apex 2.4418 m unchanged; G6 [8]: orientation property test over all 4337 in-band path tiles (max |blockingAxis·tangent| = 1.7e-16) + 8-octant tangent coverage + placement records the snap (off-path yaw 0, Ember Vent no yaw) + renderer wiring scan; full suite 11/11 green at the commit.</td></tr>
+<tr><td><strong>D32</strong></td><td>Owner test remarks (2026-12-12, verbatim): "Player should be able to stak waves by pressing enter several times." Ruled (flagged to owner — veto window open): pressing Enter during an active wave — or at dusk, which rings today's wave early — adds the next wave to a manual queue; queued waves ring IMMEDIATELY (their schedules merge into the one t-sorted spawn queue offset from the current clock — spawn overlap is the point); the queue is UNLIMITED; the HUD wave text carries the stack count ("Wave 3 — 24 left (+2 stacked)"); dawn still waits for ALL queued waves to clear (§4.2 handoff invariant). Auto-wave serialization is UNCHANGED (D26 field-empty gate): the dusk→night handoff still starts exactly one wave per night (wave n = day n, D12) and startWave still refuses to overlap waves — stacking is a player action only. Enter during day still rings the bell (D12 preserved). Implementation: the director grows a per-wave pending/live ledger — every stacked wave counts once toward the dawn Seeds hook, every enemy keeps its own wave number for the M(n)/Dg(n)/Mb(n) scaling laws, and onWaveEnd (the dawn handoff) fires only when the last stacked wave resolves. A wave rung early at dusk that clears before dusk_ended finishes the dusk window and hands off to dawn as usual (the dusk_ended guard keys off the base wave, so today's wave is never rung twice). The next-wave preview follows the stack (D27/D32). Spec bumped v1.9 → v1.10.</td><td>Owner test remarks, 2026-12-12, verbatim above; card t_6d1cccaf; ruling flagged to the owner with the veto window open.</td><td>§1.2 Enter row, §1.3 dusk/night/dawn, §2.3 P5, §3.1 G7 row, §3.4 checklist, §4.2 stacking paragraph, §4.8 corridor note, §5.1 D32; src/enemies/waves.js (stackWave + per-wave ledger + dawn gate), src/main.js (Enter handling + dusk_ended guard + dusk early-clear handoff + HUD stack count + preview), index.html (help row); tools/gates/g7_waves.mjs [7]+[8] + g5_views.mjs [8e] (TD-click panel poll replaces the fixed 250 ms sleep — flake root-caused during D32 verification: the selection itself was proven set, the panel update merely needed a frame that a software-GL hitch delayed; the poll mirrors the gate's own cancel-poll pattern and still fails on a real leak); version strings; README status</td><td>G7 [7]: 3 Enters during wave 1 → waves 1–4 all ring immediately (spawn overlap verified per tick; trace published: w1 8 spawns t∈[0.02, 19.25] s, w2 10 t∈[0.52, 22.10], w3 7 t∈[0.53, 22.18], w4 14 t∈[0.55, 26.55] — 39 merged spawns), per-wave scaling exact inside the merged field (M(n) + Warden 1 440), dawn waits for all clears (wave 1 resolved mid-stack with the night still running; night ends once, cleared=4, Seeds hook exact), unlimited queue (13 waves / 222 spawns), D26 serialization intact (startWave throws while running); G7 [8]: real Enter key path under headless chromium — bell at day → early ring at dusk → "(+3 stacked)" in #waveinfo + preview NEXT — wave 5, zero console errors; full suite 11/11 green at the commit (g10 excluded per D23).</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1103,7 +1123,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v1.9 · owner-approved 2026-12-10 · owner rulings D1–D31
+<p class="small">GERANIUM — Voxel Siege · SPEC v1.10 · owner-approved 2026-12-10 · owner rulings D1–D32
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>

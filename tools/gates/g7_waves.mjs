@@ -3,9 +3,9 @@
 //
 //   node tools/gates/g7_waves.mjs
 //
-// Pure Node (no browser): drives the game's own enemy core
-// (src/enemies/corridor.js + types.js + waves.js — the exact modules main.js
-// runs) against the COMMITTED island.json and the published document:
+// Blocks [1]–[7] are Pure Node (no browser): they drive the game's own enemy
+// core (src/enemies/corridor.js + types.js + waves.js — the exact modules
+// main.js runs) against the COMMITTED island.json and the published document:
 //   [1] contract: the enemy core stays three-free; the §4.1 wave-law exports
 //       exist and match the gate-local transcription
 //   [2] corridor (D8): the fixed path IS the committed centerline — gate →
@@ -23,11 +23,20 @@
 //       (wave-60 Geranium costs exactly 40, never ≥ 100); bounty ledger
 //       conservation; wave ends when the field is clear; dawn counting hook
 //       (Seeds = waves×10 + coins//100)
+//   [7] D32 wave stacking: Enter rings the next wave IMMEDIATELY on top of
+//       the field (spawn overlap), unlimited queue, per-wave scaling inside
+//       the merged field, dawn waits for ALL stacked clears, D26
+//       serialization intact (startWave still refuses to overlap)
+//
+// Block [8] adds the BROWSER side (headless chromium, G5's harness pattern):
+// the REAL Enter key path — bell at day, early ring at dusk, three stacked
+// waves — with the stack count asserted in the #waveinfo DOM.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G6: numbered checks,
 // loud failure, no silent passes.
 
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
@@ -930,6 +939,323 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [7] D32 wave stacking — the manual queue (waves.js stackWave): Enter during
+//     a running wave rings the NEXT wave immediately on top of the field
+//     (spawn overlap is the point), the queue is UNLIMITED, every stacked
+//     wave counts once toward the dawn hook, and dawn (onWaveEnd) still
+//     waits for ALL queued waves to clear (§4.2 handoff). The D26
+//     serialization is asserted intact in the same block: startWave still
+//     refuses to overlap waves headless — stacking is a player action only.
+//     Block [8] proves the same law through the REAL Enter key + HUD DOM.
+// ---------------------------------------------------------------------------
+{
+  const DT = 1 / 60;
+  /** Minimal stub world: no Barricades, no towers — nothing stops the field. */
+  const mkWorld = () => ({
+    cottagePos: { x: corridor.end.x, z: corridor.end.z },
+    barricadeAhead: () => null,
+    damageBarricade: () => {},
+    destroyBarricade: () => {},
+    nearestTower: () => null,
+    damageTower: () => {},
+  });
+
+  // -- (a) the acceptance scenario: wave 1 running, Enter pressed 3× →
+  //    waves 1–4 all ring; spawn counts + timing published as a trace.
+  {
+    const waveEnds = [];
+    const spawnTrace = []; // { wave, clock } per spawn, in field order
+    const dir = createWaveDirector({
+      corridor,
+      world: mkWorld(),
+      onWaveEnd: (n) => waveEnds.push({ n, clock: dir.clock }),
+      onSpawn: (e) => spawnTrace.push({ wave: e.wave, clock: dir.clock }),
+    });
+    dir.startWave(1);
+    for (let i = 0; i < 30; i++) dir.update(DT); // wave 1 under way (~0.5 s)
+
+    // Three Enters during wave 1 — each must ring IMMEDIATELY (the stacked
+    // wave's t = 0 entries spawn on the very next tick).
+    const stackClocks = [];
+    const stackResults = [];
+    let immBad = 0;
+    for (let k = 0; k < 3; k++) {
+      stackClocks.push(dir.clock);
+      const r = dir.stackWave(dir.nextWave);
+      stackResults.push(r);
+      const before = spawnTrace.length;
+      dir.update(DT); // one tick — immediate ring or it never rings
+      const firstOfWave = spawnTrace.slice(before).filter((s) => s.wave === r.wave);
+      if (!firstOfWave.length) {
+        immBad++;
+        fail(`stack #${k + 1}: wave ${r.wave} did not ring immediately (no spawn on the tick after stackWave)`);
+      }
+    }
+    const wantSpawns = [2, 3, 4].map((n) => waveSchedule(n).length); // the three STACKED waves
+    const gotSpawns = stackResults.map((r) => r.spawns);
+    if (JSON.stringify(gotSpawns) !== JSON.stringify(wantSpawns)) {
+      fail(`stacked spawn counts ${JSON.stringify(gotSpawns)} ≠ schedule lengths ${JSON.stringify(wantSpawns)}`);
+    } else if (immBad) {
+      // fails already recorded above
+    } else if (dir.stackCount !== 3 || JSON.stringify(dir.activeWaves) !== '[1,2,3,4]' || dir.nextWave !== 5 || dir.wave !== 1) {
+      fail(`stack state after 3 Enters: stackCount=${dir.stackCount} active=${JSON.stringify(dir.activeWaves)} next=${dir.nextWave} base=${dir.wave}`);
+    } else {
+      // D26 serialization: the auto path still refuses to overlap waves.
+      let threw = false;
+      try {
+        dir.startWave(2);
+      } catch {
+        threw = true;
+      }
+      if (!threw) fail('D26 broken: startWave accepted a second wave while one runs — auto serialization must stay manual-only');
+    }
+
+    // Run the field out: every spawn of waves 1–4 must come out of the
+    // merged, t-sorted queue (base wave 8 + stacked 10 + 7 + 14 = 39).
+    const expectedTotal =
+      waveSchedule(1).length + wantSpawns.reduce((a, b) => a + b, 0);
+    let frames = 0;
+    while (dir.queue.length > 0 && frames++ < 20000) dir.update(DT);
+    if (dir.queue.length !== 0) fail('stacked night: spawn queue never drained');
+    else if (spawnTrace.length !== expectedTotal) {
+      fail(`stacked night: ${spawnTrace.length} spawns ≠ ${expectedTotal} (waves 1–4 schedules merged)`);
+    } else {
+      // Per-wave scaling: every enemy keeps ITS OWN wave number — the §4.1
+      // laws (M(n) on HP) apply per wave inside the merged field.
+      const scaleBad = [];
+      for (const n of [1, 2, 3, 4]) {
+        const sample = dir.enemies.find((e) => e.wave === n && !e.boss);
+        if (!sample) scaleBad.push(`wave ${n}: no regular in the field`);
+        else if (Math.abs(sample.maxHp - ENEMIES[sample.type].hp * hpMultiplier(n)) > 1e-9) {
+          scaleBad.push(`wave ${n} ${sample.type}: maxHp ${sample.maxHp} ≠ base × M(${n})`);
+        }
+      }
+      const warden = dir.enemies.find((e) => e.boss);
+      if (!warden || warden.hp !== bossWaveHp(3)) scaleBad.push(`wave 3 boss: ${warden ? warden.hp : 'absent'} ≠ ${bossWaveHp(3)}`);
+      if (scaleBad.length) fail(`per-wave scaling in the stack: ${scaleBad.join('; ')}`);
+      else {
+        // Published trace: per-wave spawn count + first/last spawn clock.
+        const lines = [];
+        for (const n of [1, 2, 3, 4]) {
+          const ws = spawnTrace.filter((s) => s.wave === n);
+          const first = ws.length ? ws[0].clock : NaN;
+          const last = ws.length ? ws[ws.length - 1].clock : NaN;
+          lines.push(`w${n}: ${ws.length} spawns t∈[${first.toFixed(2)}, ${last.toFixed(2)}] s`);
+        }
+        console.log(`      stacking trace (Enter ×3 during wave 1 @ t=${stackClocks.map((c) => c.toFixed(2)).join(', ')} s):`);
+        for (const l of lines) console.log(`        ${l}`);
+        console.log(`        total ${expectedTotal} spawns merged into one t-sorted queue; base wave ${dir.wave}, stackCount ${dir.stackCount}`);
+
+        // Dawn waits for ALL clears: resolve wave 1's eight — the night must
+        // keep running while waves 2–4 still walk the field.
+        for (const e of dir.enemies) if (e.wave === 1) damageEnemy(e, 99999);
+        dir.update(DT);
+        if (
+          dir.phase !== 'running' || waveEnds.length !== 0 || dir.cleared !== 1 ||
+          JSON.stringify(dir.activeWaves) !== '[2,3,4]'
+        ) {
+          fail(`dawn-waits broken: after wave 1 resolved mid-stack — phase=${dir.phase} waveEnds=${waveEnds.length} cleared=${dir.cleared} active=${JSON.stringify(dir.activeWaves)}`);
+        } else {
+          // Clear the rest → the night ends exactly once, field empty.
+          for (const e of [...dir.enemies]) damageEnemy(e, 99999);
+          let g = 0;
+          while (dir.phase === 'running' && g++ < 100) dir.update(DT);
+          const wantSeeds = dir.cleared * 10 + Math.floor(dir.coinLedger / 100);
+          if (
+            dir.phase !== 'idle' || waveEnds.length !== 1 || dir.cleared !== 4 ||
+            dir.enemies.length !== 0 || dir.queue.length !== 0 || dir.stackCount !== 0 ||
+            dir.seedsAtDawn() !== wantSeeds
+          ) {
+            fail(`stacked night end: phase=${dir.phase} waveEnds=${waveEnds.length} cleared=${dir.cleared} enemies=${dir.enemies.length} seeds=${dir.seedsAtDawn()} ≠ ${wantSeeds}`);
+          } else {
+            ok(
+              `D32 stacking: 3 Enters during wave 1 ring waves 2–4 IMMEDIATELY (spawn overlap verified per tick), ` +
+              `${expectedTotal} spawns merge into one t-sorted queue, every enemy scales on its OWN wave (M(n) + boss 1 440), ` +
+              `dawn waits for all clears (wave 1 resolved mid-stack with the night still running), ` +
+              `night ends once with cleared=4 and the Seeds hook exact (${wantSeeds})`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // -- (b) the queue is UNLIMITED: 12 stacks ring on top of wave 1 (waves
+  //    1–13 at once), every schedule drains, all 13 count toward the hook.
+  {
+    let waveEnds = 0;
+    let spawned = 0;
+    const dir = createWaveDirector({
+      corridor,
+      world: mkWorld(),
+      onWaveEnd: () => waveEnds++,
+      onSpawn: () => spawned++,
+    });
+    dir.startWave(1);
+    let stackBad = 0;
+    for (let k = 0; k < 12; k++) {
+      try {
+        dir.stackWave(dir.nextWave);
+      } catch (err) {
+        stackBad++;
+        fail(`unlimited queue: stack #${k + 1} rejected: ${err.message}`);
+      }
+    }
+    if (stackBad) {
+      // fails recorded above
+    } else if (dir.stackCount !== 12 || dir.activeWaves.length !== 13 || dir.nextWave !== 14) {
+      fail(`unlimited queue: after 12 stacks — stackCount=${dir.stackCount} active=${dir.activeWaves.length} next=${dir.nextWave}`);
+    } else {
+      const expectedTotal = [];
+      for (let n = 1; n <= 13; n++) expectedTotal.push(waveSchedule(n).length);
+      const want = expectedTotal.reduce((a, b) => a + b, 0);
+      let frames = 0;
+      while (dir.queue.length > 0 && frames++ < 40000) dir.update(DT);
+      if (dir.queue.length !== 0) fail('unlimited queue: spawn queue never drained');
+      else if (spawned !== want) fail(`unlimited queue: ${spawned} spawns ≠ ${want} (waves 1–13 merged)`);
+      else {
+        for (const e of [...dir.enemies]) damageEnemy(e, 99999);
+        let g = 0;
+        while (dir.phase === 'running' && g++ < 200) dir.update(DT);
+        if (dir.phase !== 'idle' || waveEnds !== 1 || dir.cleared !== 13) {
+          fail(`unlimited queue end: phase=${dir.phase} waveEnds=${waveEnds} cleared=${dir.cleared} ≠ 13`);
+        } else {
+          ok(`unlimited queue: 12 stacks ring on top of wave 1 (waves 1–13 active at once), all ${want} spawns drain, all 13 waves count toward the dawn hook (cleared=13, one waveEnd)`);
+        }
+      }
+    }
+
+    // -- (c) stackWave guards: an already-stacking wave and bad numbers throw.
+    const dir2 = createWaveDirector({ corridor, world: mkWorld() });
+    dir2.startWave(1);
+    dir2.stackWave(2);
+    let dupThrew = false;
+    let badThrew = false;
+    try {
+      dir2.stackWave(2);
+    } catch {
+      dupThrew = true;
+    }
+    try {
+      dir2.stackWave(0);
+    } catch {
+      badThrew = true;
+    }
+    check(dupThrew && badThrew, 'stackWave guards: re-stacking an active wave and wave 0 both throw');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [8] D32 HUD proof — the REAL Enter key path under headless chromium (G5's
+//     harness pattern: the game's own boot path, real key events): bell at
+//     day (D12 preserved) → Enter at dusk rings the wave EARLY → three more
+//     Enters stack waves 2–4 → #waveinfo carries the stack count
+//     ("(+3 stacked)") and the next-wave preview follows the stack (D27/D32).
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G7_PORT || 8994);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1500); // steady state: pools filled, no pending loads
+
+    // Enter #1 — day: the BELL rings (D12 behavior preserved; no wave yet).
+    await page.keyboard.press('Enter');
+    await sleep(400);
+    const afterBell = await page.evaluate(() => ({
+      wavePhase: window.GERANIUM.wavePhase,
+      wave: window.GERANIUM.wave,
+    }));
+    if (afterBell.wavePhase !== 'idle' || afterBell.wave !== 0) {
+      fail(`[8] Enter at day must ring the bell only: wavePhase=${afterBell.wavePhase} wave=${afterBell.wave}`);
+    }
+
+    // Enter #2 — dusk, empty field: the wave rings EARLY (wave 1 = day 1).
+    await page.keyboard.press('Enter');
+    await sleep(400);
+    const afterEarly = await page.evaluate(() => ({
+      wavePhase: window.GERANIUM.wavePhase,
+      wave: window.GERANIUM.wave,
+      stack: window.GERANIUM.director.stackCount,
+    }));
+    if (afterEarly.wavePhase !== 'running' || afterEarly.wave !== 1 || afterEarly.stack !== 0) {
+      fail(`[8] Enter at dusk must ring today's wave early: phase=${afterEarly.wavePhase} wave=${afterEarly.wave} stack=${afterEarly.stack}`);
+    }
+
+    // Enter #3–#5 — three stacks during wave 1 → waves 2, 3, 4 ring.
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Enter');
+      await sleep(150);
+    }
+    await sleep(2000); // let the stacked schedules pour in
+
+    const hud = await page.evaluate(() => ({
+      text: document.getElementById('waveinfo').textContent,
+      prev: document.getElementById('waveprev').textContent,
+      wave: window.GERANIUM.wave,
+      phase: window.GERANIUM.wavePhase,
+      stack: window.GERANIUM.director.stackCount,
+      active: window.GERANIUM.director.activeWaves,
+      next: window.GERANIUM.director.nextWave,
+      alive: window.GERANIUM.enemiesAlive,
+    }));
+    const m = hud.text.match(/^Wave (\d+) — (\d+) left \(\+(\d+) stacked\)$/);
+    if (hud.wave !== 1 || hud.phase !== 'running' || hud.stack !== 3 || JSON.stringify(hud.active) !== '[1,2,3,4]' || hud.next !== 5) {
+      fail(`[8] stack state after 3 Enters: wave=${hud.wave} phase=${hud.phase} stack=${hud.stack} active=${JSON.stringify(hud.active)} next=${hud.next}`);
+    } else if (!m) {
+      fail(`[8] #waveinfo lacks the stack count: "${hud.text}" (want "Wave 1 — N left (+3 stacked)")`);
+    } else if (Number(m[2]) < 1 || hud.alive < 1) {
+      fail(`[8] stacked field empty: waveinfo left=${m[2]} enemiesAlive=${hud.alive}`);
+    } else if (!hud.prev.includes('wave 5')) {
+      fail(`[8] next-wave preview must follow the stack: "${hud.prev}" (want NEXT — wave 5)`);
+    } else if (consoleErrors.length) {
+      fail(`[8] console errors during the stacking run: ${consoleErrors.slice(0, 3).join(' | ')}`);
+    } else {
+      ok(
+        `[8] D32 real key path (chromium): bell at day → Enter rings the wave early at dusk → 3 more Enters stack waves 2–4 — ` +
+        `#waveinfo reads "${hud.text}", preview reads "${(hud.prev.match(/NEXT — wave \d+/) || ['?'])[0]}", ${hud.alive} enemies live, zero console errors`,
+      );
+    }
+  } catch (err) {
+    fail(`[8] browser stacking proof crashed: ${err.message}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.log(`\nG7 WAVES: RED — ${failures} failure(s).`);
   process.exit(1);
@@ -938,6 +1264,8 @@ console.log(
   '\nG7 WAVES: GREEN — three-free enemy core, fixed D8 corridor, 10/10 §4.5 behaviour assertions, ' +
   '§4.2 table exact for all published rows + full 1..60 sweep, count cap 60 at wave 27, ' +
   'boss cycle order/multipliers exact, published boss stats 3/6/9/12/15, ' +
-  'siege cap 40/enemy (wave-60 Geranium 121 → 40), bounty ledger conserved, dawn hook exact.',
+  'siege cap 40/enemy (wave-60 Geranium 121 → 40), bounty ledger conserved, dawn hook exact, ' +
+  'D32 stacking: immediate rings + unlimited queue + per-wave scaling + dawn waits for all clears + D26 serialization intact (Node), ' +
+  'real Enter key path + "(+N stacked)" HUD proven in chromium.',
 );
 process.exit(0);
