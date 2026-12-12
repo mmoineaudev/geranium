@@ -21,11 +21,18 @@
 //             swimming: the sea/pond void is out of bounds (§2.3 "hard
 //             island-bounds containment").
 //
-// One mechanic beyond §4.1: a 1 m auto-step over terrace edges. The island's
-// slopeLaw is maxdh ≤ 1 (§4.8), so ~20 % of path edges are 1 m voxel steps;
-// without the step, "the island is roamable on foot" (P2 exit) would mean
-// jumping every tile. The step is a position correction only — horizontal
-// velocity is untouched, so every §4.1 law above still holds.
+// One mechanic beyond §4.1: the D31 auto-step (owner ruling: "player should
+// 'autoclimb' 1 block tall obstacles"). The island's slopeLaw is maxdh ≤ 1
+// (§4.8), so ~20 % of path edges are 1 m voxel steps; without the step, "the
+// island is roamable on foot" (P2 exit) would mean jumping every tile. D24
+// had left the step's all-or-nothing forward probe as-is (it raised the jump
+// apex instead); D31 lifts that exclusion — the step is now the classic voxel
+// step (lift ≤ STEP_UP_M → headroom → retry the blocked axes → foot support)
+// and a 1-block ledge no longer stops the player. The step is a position
+// correction only — horizontal velocity is untouched, so every §4.1 law above
+// still holds. Geometry taller than STEP_UP_M still blocks (the lifted foot
+// row sits above every ≤ 1 m voxel, so anything taller stays in the way):
+// 2 m structures still require the jump (apex 2.5 m, D24).
 //
 // Conventions (collision.js): position = AABB centre, y up, 1 voxel = 1 m.
 
@@ -43,8 +50,8 @@ import { createVoxelCollision } from '../world/collision.js';
 /** Player AABB half-extents: 0.8 m wide, 1.8 m tall — the box G3 tests. */
 export const PLAYER_HALF = Object.freeze({ x: 0.4, y: 0.9, z: 0.4 });
 
-const STEP_UP_M = 1.0; // auto-step height: one voxel (slopeLaw maxdh ≤ 1)
-const STEP_LIFT_EPS = 0.05; // extra lift so the foot slab clears the step top
+const STEP_UP_M = 1.0; // D31 auto-step height: one voxel (slopeLaw maxdh ≤ 1)
+const STEP_LIFT_EPS = 0.05; // drop-search slack above the step top
 const RESCUE_DROP_M = 1.0; // centre this far below sea level → fall rescue
 const CEILING_MARGIN_M = 12; // hard ceiling above terrain max (insurance)
 
@@ -143,31 +150,47 @@ export function createMover(island, { half = PLAYER_HALF, pos } = {}) {
     if (r.hitX) vel.x = 0;
     if (r.hitZ) vel.z = 0;
 
-    // --- 1 m auto-step (terrace edges; position correction only) ------------
+    // --- D31 auto-step (classic voxel step; position correction only) -------
+    // When the sweep is horizontally blocked while grounded:
+    //   [lift]   rise exactly STEP_UP_M (1.0 m — the D31 cap; D24's
+    //            all-or-nothing-probe exclusion is lifted here). The solver's
+    //            EPS contact skin (feet rest at surface + EPS) is the
+    //            clearance, so a 1 m voxel top is cleared by the same margin
+    //            a resting box uses. A ceiling within reach blocks the lift
+    //            (headroom) and cancels the step.
+    //   [retry]  re-sweep ONLY the axes the main sweep blocked, at the lifted
+    //            height (the slid axes keep their main-sweep motion — no
+    //            double-application). Geometry taller than STEP_UP_M still
+    //            overlaps the lifted foot row, so it blocks here and the step
+    //            is rejected: 2 m structures still require the jump.
+    //   [land]   drop onto the new surface and REQUIRE foot support (the D24
+    //            invariant): a step into the void is rejected, never committed.
     if (
       state.grounded &&
-      !r.hitY &&
       (r.hitX || r.hitZ) &&
       Math.hypot(disp.x, disp.z) > 1e-9
     ) {
-      const up = col.moveAndSlide(pos, half, {
-        x: 0,
-        y: STEP_UP_M + STEP_LIFT_EPS,
-        z: 0,
-      });
+      const up = col.moveAndSlide(pos, half, { x: 0, y: STEP_UP_M, z: 0 });
       if (!up.hitY && !col.overlapsSolid(up.pos, half)) {
-        const fwd = col.moveAndSlide(up.pos, half, { x: disp.x, y: 0, z: disp.z });
-        if (!fwd.hitX && !fwd.hitZ && !col.overlapsSolid(fwd.pos, half)) {
+        const fwd = col.moveAndSlide(up.pos, half, {
+          x: r.hitX ? disp.x : 0,
+          y: 0,
+          z: r.hitZ ? disp.z : 0,
+        });
+        const retryFree = (!r.hitX || !fwd.hitX) && (!r.hitZ || !fwd.hitZ);
+        if (retryFree && !col.overlapsSolid(fwd.pos, half)) {
           const down = col.moveAndSlide(fwd.pos, half, {
             x: 0,
             y: -(STEP_UP_M + STEP_LIFT_EPS + 0.5),
             z: 0,
           });
-          pos.x = down.pos.x;
-          pos.y = down.pos.y;
-          pos.z = down.pos.z;
-          state.grounded = down.grounded;
-          stepped = true;
+          if (down.grounded) {
+            pos.x = down.pos.x;
+            pos.y = down.pos.y;
+            pos.z = down.pos.z;
+            state.grounded = true;
+            stepped = true;
+          }
         }
       }
     }

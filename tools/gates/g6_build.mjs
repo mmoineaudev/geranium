@@ -33,6 +33,12 @@
 //   [7] path-tile overlap (CR t_bac04472): the occupancy law is universal —
 //       an occupied road tile refuses ANY second placement ('occupied');
 //       the D8 pair is a type exemption, not a stacking exemption
+//   [8] D31 barricade orientation: on a path tile the placement snaps the
+//       barricade yaw so its blocking axis is PERPENDICULAR to the local
+//       path tangent (faces along the path); property test across ALL in-band
+//       path tiles + tangent coverage published; placement records the snap;
+//       Ember Vent + off-path unchanged; the renderer wiring (ghost preview,
+//       placed mesh, aim-sync exemption) reads the one ghost.js law
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G5: numbered checks,
 // loud failure, no silent passes.
@@ -59,6 +65,8 @@ import {
   checkPlacement,
   armTooltip,
   hammerTooltip,
+  pathTangentAt,
+  barricadeYawAt,
 } from '../../src/build/ghost.js';
 import { createBuilder, SILHOUETTES, silhouetteFor } from '../../src/build/place.js';
 import { createSimClock } from '../../src/view/sim-clock.js';
@@ -900,11 +908,171 @@ function makeRng(seed) {
 }
 
 // ---------------------------------------------------------------------------
+// [8] D31 barricade orientation law (owner: "the barricade is often not
+//     facing the path : it should always be perpendicular to the path").
+//     On a path tile the placement snaps the barricade yaw so its blocking
+//     axis (the model's local X — the 2.6 m wall of the B0 model) is
+//     PERPENDICULAR to the local path tangent: the barricade faces along the
+//     path and blocks enemies crossing it. The tangent is the committed
+//     corridor route data (island.path.centerline).
+// ---------------------------------------------------------------------------
+{
+  // (a)+(b) Property test across EVERY in-band path tile: the snapped yaw
+  // must be perpendicular to the local tangent (blocking axis · tangent = 0)
+  // and face along it (face normal · tangent = 1); the tangent-coverage
+  // spread proves the sample is not vacuous (U-turns + diagonal legs).
+  let tiles = 0;
+  let nullTangent = 0;
+  let maxPerp = 0;
+  let maxFace = 0;
+  const octants = new Map(); // octant → tile count
+  const samples = new Map(); // octant → first tile with that tangent direction
+  for (let z = 0; z < grid; z++) {
+    for (let x = 0; x < grid; x++) {
+      if (!island.isPath(x, z)) continue;
+      const t = pathTangentAt(island, x, z);
+      if (!t) {
+        nullTangent++;
+        continue;
+      }
+      const yaw = barricadeYawAt(island, x, z);
+      // rotation.y = θ maps local +X to (cos θ, 0, −sin θ) and local +Z to
+      // (sin θ, 0, cos θ) under the renderer's Y-up convention.
+      maxPerp = Math.max(maxPerp, Math.abs(Math.cos(yaw) * t.x - Math.sin(yaw) * t.z));
+      maxFace = Math.max(maxFace, Math.abs(Math.sin(yaw) * t.x + Math.cos(yaw) * t.z - 1));
+      const oct = ((Math.round(Math.atan2(t.z, t.x) / (Math.PI / 4)) % 8) + 8) % 8;
+      octants.set(oct, (octants.get(oct) ?? 0) + 1);
+      if (!samples.has(oct)) samples.set(oct, [x, z]);
+      tiles++;
+    }
+  }
+  const bad = [];
+  if (nullTangent > 0) bad.push(`${nullTangent} path tile(s) without a route tangent`);
+  if (tiles !== meta.pathTiles) bad.push(`tangent coverage ${tiles} ≠ meta.pathTiles ${meta.pathTiles}`);
+  if (maxPerp > 1e-9) bad.push(`max |blockingAxis·tangent| = ${maxPerp.toExponential(2)} > 1e-9`);
+  if (maxFace > 1e-9) bad.push(`max |faceNormal·tangent − 1| = ${maxFace.toExponential(2)} > 1e-9`);
+  if (octants.size < 4) bad.push(`tangent coverage only ${octants.size} octant(s) — sample vacuous`);
+  if (bad.length > 0) {
+    fail(`barricade orientation property test: ${bad.join(' | ')}`);
+  } else {
+    ok(
+      `barricade orientation (a)+(b): all ${tiles} in-band path tiles — max |blockingAxis·tangent| = ${maxPerp.toExponential(1)}, ` +
+        `max |faceNormal·tangent − 1| = ${maxFace.toExponential(1)} (machine precision); tangent spread over ${octants.size} octants ` +
+        `[${[...octants.entries()].sort((p, q) => p[0] - q[0]).map(([k, v]) => `${k}:${v}`).join(' ')}]`,
+    );
+  }
+
+  // (c) Placement records the snap: one barricade per tangent octant on the
+  // real island, plus the unchanged cases (off-path barricade, Ember Vent).
+  {
+    const bad2 = [];
+    const b = createBuilder({ island, coins: 100_000 });
+    for (const [oct, [x, z]] of samples) {
+      const r = b.place('barricade', x, z);
+      if (!r.ok) {
+        bad2.push(`octant ${oct} barricade @(${x},${z}): ${r.reason}`);
+        continue;
+      }
+      const rec = b.towerAt(x, z);
+      const t = pathTangentAt(island, x, z);
+      const want = barricadeYawAt(island, x, z);
+      if (rec.yaw !== want) {
+        bad2.push(`octant ${oct} @( ${x},${z}): rec.yaw ${rec.yaw} ≠ law ${want}`);
+      } else if (Math.abs(Math.cos(rec.yaw) * t.x - Math.sin(rec.yaw) * t.z) > 1e-9) {
+        bad2.push(`octant ${oct} @( ${x},${z}): recorded yaw not perpendicular to the local tangent`);
+      }
+    }
+    // Off-path: placement behaviour unchanged — a buildable ground tile
+    // takes a barricade with yaw 0 (no route tangent there).
+    let groundTile = null;
+    for (let z = 1; z < grid - 1 && !groundTile; z++) {
+      for (let x = 1; x < grid - 1 && !groundTile; x++) {
+        if (island.isPath(x, z)) continue;
+        if (checkPlacement(island, 'barricade', x, z, { occupied: b.placedRegistry() }).valid) {
+          groundTile = [x, z];
+        }
+      }
+    }
+    if (!groundTile) {
+      bad2.push('no buildable ground tile found for the off-path case');
+    } else {
+      const [gx, gz] = groundTile;
+      const r = b.place('barricade', gx, gz);
+      if (!r.ok) bad2.push(`off-path barricade @( ${gx},${gz}): ${r.reason}`);
+      else if (b.towerAt(gx, gz).yaw !== 0) {
+        bad2.push(`off-path barricade @( ${gx},${gz}): yaw ${b.towerAt(gx, gz).yaw} ≠ 0 — off-path behaviour changed`);
+      }
+    }
+    // Ember Vent on a path tile: flat, never snaps — no yaw field at all.
+    let ventTile = null;
+    for (let z = 1; z < grid - 1 && !ventTile; z++) {
+      for (let x = 1; x < grid - 1 && !ventTile; x++) {
+        if (island.isPath(x, z) && checkPlacement(island, 'ember_vent', x, z, { occupied: b.placedRegistry() }).valid) {
+          ventTile = [x, z];
+        }
+      }
+    }
+    if (!ventTile) {
+      bad2.push('no free path tile found for the Ember Vent case');
+    } else {
+      const [vx, vz] = ventTile;
+      const r = b.place('ember_vent', vx, vz);
+      if (!r.ok) bad2.push(`ember_vent @( ${vx},${vz}): ${r.reason}`);
+      else if (b.towerAt(vx, vz).yaw !== undefined) {
+        bad2.push(`ember_vent @( ${vx},${vz}): carries yaw ${b.towerAt(vx, vz).yaw} — the vent must never snap`);
+      }
+    }
+    if (bad2.length > 0) {
+      fail(`barricade orientation placement: ${bad2.join(' | ')}`);
+    } else {
+      ok(
+        `barricade orientation (c): ${samples.size} octant-sampled path tiles record the snapped yaw (perpendicular, faces along the path); ` +
+          `off-path barricade @( ${groundTile ? groundTile.join(',') : '?' }) keeps yaw 0; Ember Vent @( ${ventTile ? ventTile.join(',') : '?' }) carries no yaw — unchanged`,
+      );
+    }
+  }
+
+  // (d) Renderer wiring source scan: the ghost preview, the placed mesh and
+  // the per-frame aim sync all read the ONE ghost.js law (barricadeYawAt →
+  // rec.yaw); place.js records it from the same module. No second law.
+  {
+    const bad3 = [];
+    const mainSrc = stripComments(readFileSync(join(ROOT, 'src', 'main.js'), 'utf8'));
+    const placeSrc = stripComments(readFileSync(join(ROOT, 'src', 'build', 'place.js'), 'utf8'));
+    if (!/import\s*{[^}]*\bbarricadeYawAt\b[^}]*}\s*from\s*'\.\/build\/ghost\.js'/.test(mainSrc)) {
+      bad3.push('main.js does not import barricadeYawAt from build/ghost.js');
+    }
+    if (!/ghostMesh\.rotation\.y\s*=[\s\S]{0,200}?barricadeYawAt\(/.test(mainSrc)) {
+      bad3.push('the ghost preview does not show the snapped orientation (ghostMesh.rotation.y ← barricadeYawAt)');
+    }
+    if (!/rec\.towerId === 'barricade'[\s\S]{0,200}?rotation\.y\s*=\s*rec\.yaw/.test(mainSrc)) {
+      bad3.push('syncTowerMeshes does not apply the recorded snap yaw to the barricade mesh');
+    }
+    if (!/rec\.towerId === 'barricade'\)\s*continue/.test(mainSrc)) {
+      bad3.push('syncTowerAims does not exempt the barricade — the per-frame aim sync would overwrite the snap');
+    }
+    if (!/import\s*{[^}]*\bbarricadeYawAt\b[^}]*}\s*from\s*'\.\/ghost\.js'/.test(placeSrc)) {
+      bad3.push('place.js does not import barricadeYawAt from ghost.js');
+    }
+    if (!/towerId === 'barricade'[\s\S]{0,120}?rec\.yaw = barricadeYawAt\(island, x, z\)/.test(placeSrc)) {
+      bad3.push('place.js does not record the snapped yaw on the barricade registry record');
+    }
+    if (bad3.length > 0) {
+      fail(`barricade orientation wiring: ${bad3.join(' | ')}`);
+    } else {
+      ok(
+        'barricade orientation (d): one law — ghost.js barricadeYawAt; place.js records rec.yaw; main.js ghost preview + placed mesh read it; the per-frame aim sync exempts the barricade',
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG6 BUILD: RED — ${failures} failure(s).`);
   process.exit(1);
 }
 console.log(
-  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13), occupied road tiles refuse a second structure (CR t_bac04472).',
+  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13), occupied road tiles refuse a second structure (CR t_bac04472), barricades snap perpendicular to the path tangent on every in-band tile (D31).',
 );
 process.exit(0);

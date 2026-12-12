@@ -26,7 +26,7 @@ import {
   TOWER_REBUILD_FRACTION,
   START_COINS,
 } from '../constants.js';
-import { checkPlacement, createGhostState, tileKey } from './ghost.js';
+import { barricadeYawAt, checkPlacement, createGhostState, tileKey } from './ghost.js';
 
 export { TOWER_REBUILD_FRACTION };
 
@@ -159,6 +159,10 @@ export function createBuilder(opts = {}) {
       y,
       silhouette: silhouetteFor(towerId, 1),
     };
+    // D31: a Barricade on a path tile snaps its blocking axis perpendicular
+    // to the local path tangent (ghost.js law — faces along the path); every
+    // other tower keeps the authored orientation (no yaw field).
+    if (towerId === 'barricade') rec.yaw = barricadeYawAt(island, x, z);
     placed.set(key, rec);
     return {
       ok: true,

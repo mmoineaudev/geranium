@@ -53,7 +53,7 @@ import {
 import { createSimClock } from './view/sim-clock.js';
 import { KEY_BINDINGS } from './player/keys.js';
 import { createBuilder, silhouetteFor } from './build/place.js';
-import { snapTile, tileCenter } from './build/ghost.js';
+import { barricadeYawAt, snapTile, tileCenter } from './build/ghost.js';
 import { createCorridor } from './enemies/corridor.js';
 import { createWaveDirector } from './enemies/waves.js';
 import { createCottage } from './enemies/cottage.js';
@@ -873,14 +873,21 @@ function syncTowerMeshes() {
     if (template) {
       m.scale.set(1, 1, 1);
       m.position.set(c.x, rec.y, c.z);
-      // §4.3 traverse made visible: rotate the barrel to the tracked aim.
-      const aim = towerCombat ? towerCombat.aimOf(k) : null;
-      m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
+      if (rec.towerId === 'barricade') {
+        // D31: the barricade keeps its snapped placement yaw (blocking axis
+        // perpendicular to the local path tangent — ghost.js law); it does
+        // not track aim.
+        m.rotation.y = rec.yaw ?? 0;
+      } else {
+        // §4.3 traverse made visible: rotate the barrel to the tracked aim.
+        const aim = towerCombat ? towerCombat.aimOf(k) : null;
+        m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
+      }
     } else {
       const sil = m.userData.silhouette;
       m.scale.set(sil.w, sil.h, sil.d);
       m.position.set(c.x, rec.y + sil.h / 2, c.z);
-      m.rotation.y = 0;
+      m.rotation.y = rec.towerId === 'barricade' ? (rec.yaw ?? 0) : 0;
     }
     m.visible = true; // D14: a rebuilt tower's mesh must come back
   }
@@ -891,11 +898,16 @@ function syncTowerMeshes() {
  * combat core's tracked aim (§4.3 "traverse 90°/s" made visible). Meshes are
  * synced on place/upgrade only — the yaw is a cheap per-frame read. Towers
  * without a tracked aim (and silhouette fallbacks) keep their authored
- * orientation.
+ * orientation. D31: the barricade is exempt — its orientation is the snapped
+ * placement yaw (blocking axis perpendicular to the local path tangent), set
+ * by syncTowerMeshes and never overwritten here.
  */
 function syncTowerAims() {
+  const reg = builder.placedRegistry();
   for (const [k, m] of towerMeshes) {
     if (!m.userData.modelId) continue;
+    const rec = reg.get(m.userData.tileKey ?? k);
+    if (rec && rec.towerId === 'barricade') continue;
     const aim = towerCombat.aimOf(k);
     m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
   }
@@ -960,6 +972,11 @@ function updateBuildAim() {
   ghostMesh.scale.set(sil.w, sil.h, sil.d);
   const c = tileCenter(t.x, t.z);
   ghostMesh.position.set(c.x, island.surfaceY(t.x, t.z) + sil.h / 2, c.z);
+  // D31: the ghost preview shows the barricade's snapped orientation before
+  // commit — blocking axis perpendicular to the local path tangent (same law
+  // place.js records). Every other tower previews unrotated.
+  ghostMesh.rotation.y =
+    builder.ghost.armed === 'barricade' ? barricadeYawAt(island, t.x, t.z) : 0;
   ghostMat.color.setHex(v.valid ? 0x35d46a : 0xe84a4a);
   const name = TOWERS[builder.ghost.armed].name;
   setTip(v.valid ? `${name} — ${TOWERS[builder.ghost.armed].costs[0]} coins` : `${name} — blocked: ${REASON_TEXT[v.reason] ?? v.reason}`);

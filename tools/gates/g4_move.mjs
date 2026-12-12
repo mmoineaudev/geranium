@@ -21,6 +21,11 @@
 //       D25: F1 help overlay) via physical codes only
 //   [9] module contract: movement.js/keys.js stay three-free; controller.js
 //       wires through them (no second key map, no second movement law)
+//   [10] D31 step-up law (owner: "player should 'autoclimb' 1 block tall
+//        obstacles"): a 1 m ledge never stops a walking player — crossed with
+//        jump input never set, before/after published; a 2 m wall still
+//        blocks (the step never fires on it); the step never commits an
+//        unsupported landing (D24 foot-support invariant on a void edge)
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2/G3: numbered checks,
 // loud failure, no silent passes.
@@ -732,11 +737,209 @@ const island = decodeIslandData(
 }
 
 // ---------------------------------------------------------------------------
+// [10] D31 step-up law. Owner ruling lifts D24's exclusion: a 1-block ledge
+//      must never stop the player. The step is a position correction only —
+//      [2]–[4] re-verify the §4.1 laws on clean fixtures.
+// ---------------------------------------------------------------------------
+{
+  /** Flat 64×64 world + solid rows filling [x0..x1]×[z0..z1] up to top y. */
+  function ledgeWorld(x0, x1, top, z0 = 0, z1 = 63) {
+    const grid = 64;
+    return {
+      grid,
+      maxY: 8,
+      matAt(x, y, z) {
+        if (x < 0 || x >= grid || z < 0 || z >= grid || y < 0 || y >= 8) return 0;
+        if (y === 0) return 1; // floor row, top y=1
+        if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && y >= 1 && y < top) return 1;
+        return 0;
+      },
+      surfaceY(x, z) {
+        if (x < 0 || x >= grid || z < 0 || z >= grid) return 0;
+        return x >= x0 && x <= x1 && z >= z0 && z <= z1 ? top : 1;
+      },
+    };
+  }
+
+  /** Walk `frames` frames in the (wx, wz) direction — jump input NEVER set.
+   *  Returns { crossedAt, steps, insideFrames, noSupportFrames, before,
+   *  after, maxX }. A frame counts as "crossed" when the predicate says so. */
+  function walk(world, startX, startZ, surfY, wx, wz, frames, crossed) {
+    const col = createVoxelCollision(world);
+    const mover = createMover(world, {
+      pos: { x: startX, y: surfY + PLAYER_HALF.y + 0.05, z: startZ },
+    });
+    if (!mover.settle()) fail('step fixture: mover never grounded at spawn');
+    const before = { ...mover.state.pos };
+    const len = Math.hypot(wx, wz) || 1;
+    let steps = 0;
+    let crossedAt = null;
+    let insideFrames = 0;
+    let noSupportFrames = 0; // hard: physically grounded over void / sustained run
+    let staleFlagFrames = 0; // isolated slide-off transitions ([7]'s refinement)
+    let prevZeroSup = false;
+    let maxX = startX;
+    for (let f = 0; f < frames; f++) {
+      const info = mover.step({ wishX: wx / len, wishZ: wz / len, sprint: false, jump: false }, DT);
+      if (info.stepped) steps++;
+      const p = mover.state.pos;
+      maxX = Math.max(maxX, p.x);
+      if (col.overlapsSolid(p, PLAYER_HALF)) insideFrames++;
+      // D24 foot-support invariant ([7]'s refinement): zero land support
+      // under the foot AABB while grounded. The kernel's own probe at the
+      // final position decides: physically grounded over the void — or a
+      // zero-support run longer than one frame — is a hard FAIL; an
+      // isolated stale-flag slide-off transition (the Y-sweep hitY sets
+      // grounded regardless of the final X/Z-slide position) is counted
+      // and published, never failed.
+      let zeroSup = false;
+      if (info.grounded) {
+        const cx0 = Math.floor(p.x - PLAYER_HALF.x);
+        const cx1 = Math.floor(p.x + PLAYER_HALF.x);
+        const cz0 = Math.floor(p.z - PLAYER_HALF.z);
+        const cz1 = Math.floor(p.z + PLAYER_HALF.z);
+        let supported = false;
+        for (const cx of [cx0, cx1]) {
+          for (const cz of [cz0, cz1]) {
+            if (world.surfaceY(cx, cz) > 0) supported = true;
+          }
+        }
+        if (!supported) {
+          zeroSup = true;
+          if (col.grounded(p, PLAYER_HALF) || prevZeroSup) noSupportFrames++;
+          else staleFlagFrames++;
+        }
+      }
+      prevZeroSup = zeroSup;
+      if (crossedAt === null && crossed(p, f)) crossedAt = f;
+    }
+    return {
+      crossedAt,
+      steps,
+      insideFrames,
+      noSupportFrames,
+      staleFlagFrames,
+      before,
+      after: { ...mover.state.pos },
+      maxX,
+    };
+  }
+
+  // (a) 1-block column wall across the whole z lane (rows y=1, top y=2):
+  //     the owner's "1 block tall obstacle". Cross it with no jump input.
+  {
+    const world = ledgeWorld(32, 32, 2);
+    const r = walk(world, 28.5, 32.5, 1, 1, 0, 240, (p) => p.x > 33);
+    if (r.crossedAt === null) {
+      fail(`step-up (a): the player never crossed a 1-block ledge (x pinned at ${r.after.x.toFixed(2)} against the face at x=32)`);
+    } else if (r.steps < 1) {
+      fail('step-up (a): crossed without a single auto-step — the ledge was not stepped');
+    } else if (r.insideFrames > 0) {
+      fail(`step-up (a): ${r.insideFrames} frame(s) inside a voxel`);
+    } else {
+      ok(
+        `step-up (a) 1-block ledge: crossed at frame ${r.crossedAt} (steps=${r.steps}, jump never pressed); ` +
+          `before (${r.before.x.toFixed(2)},${r.before.y.toFixed(2)},${r.before.z.toFixed(2)}) → after (${r.after.x.toFixed(2)},${r.after.y.toFixed(2)},${r.after.z.toFixed(2)})`,
+      );
+    }
+  }
+
+  // (b) Full terrace +1 m (the island's real edge case — slopeLaw maxdh ≤ 1):
+  //     climb and stay up there.
+  {
+    const world = ledgeWorld(32, 63, 2);
+    const r = walk(world, 28.5, 32.5, 1, 1, 0, 240, (p) => p.x > 34 && p.y > 2.5);
+    if (r.crossedAt === null) {
+      fail(`step-up (b): the player never climbed the +1 m terrace (x pinned at ${r.after.x.toFixed(2)})`);
+    } else if (r.steps < 1 || r.insideFrames > 0) {
+      fail(`step-up (b): steps=${r.steps}, inside-voxel frames=${r.insideFrames}`);
+    } else {
+      ok(
+        `step-up (b) +1 m terrace: climbed at frame ${r.crossedAt} (steps=${r.steps}); ` +
+          `before (${r.before.x.toFixed(2)},${r.before.y.toFixed(2)},${r.before.z.toFixed(2)}) → after (${r.after.x.toFixed(2)},${r.after.y.toFixed(2)},${r.after.z.toFixed(2)}) — standing on the terrace`,
+      );
+    }
+  }
+
+  // (c) A 2 m wall (rows y=1..2, top y=3) still blocks: the step must not
+  //     fire on it at all — nothing taller than 1 m is ever lifted over.
+  {
+    const world = ledgeWorld(32, 32, 3);
+    const r = walk(world, 28.5, 32.5, 1, 1, 0, 240, (p) => p.x > 32.5);
+    if (r.crossedAt !== null) {
+      fail(`step-up (c): the player got over a 2 m wall (crossed at frame ${r.crossedAt}) — the step lifted taller than 1 m`);
+    } else if (r.steps !== 0) {
+      fail(`step-up (c): ${r.steps} step(s) fired against a 2 m wall — the step must not fire on anything taller than 1 m`);
+    } else if (r.after.x > 32 - PLAYER_HALF.x + 0.02) {
+      fail(`step-up (c): the player penetrated the wall face (x=${r.after.x.toFixed(2)})`);
+    } else {
+      ok(
+        `step-up (c) 2 m wall: still blocked — steps=0, x pinned at ${r.after.x.toFixed(2)} against the face at x=32 (2 m structures still require the jump, apex 2.5 m)`,
+      );
+    }
+  }
+
+  // (d) Diagonal approach onto a 1×1 column (corner clip): the classic voxel
+  //     step handles the diagonal too.
+  {
+    const world = ledgeWorld(32, 32, 2, 32, 32); // a lone 1×1 column at (32,32)
+    const r = walk(world, 28.5, 28.5, 1, 1, 1, 300, (p) => p.x > 33.5 && p.z > 33.5);
+    if (r.crossedAt === null) {
+      fail(`step-up (d): the player never crossed a 1-block column on a diagonal approach (x=${r.after.x.toFixed(2)}, z=${r.after.z.toFixed(2)})`);
+    } else if (r.steps < 1 || r.insideFrames > 0) {
+      fail(`step-up (d): steps=${r.steps}, inside-voxel frames=${r.insideFrames}`);
+    } else {
+      ok(
+        `step-up (d) diagonal 1×1 column: crossed at frame ${r.crossedAt} (steps=${r.steps}); ` +
+          `before (${r.before.x.toFixed(2)},${r.before.y.toFixed(2)},${r.before.z.toFixed(2)}) → after (${r.after.x.toFixed(2)},${r.after.y.toFixed(2)},${r.after.z.toFixed(2)})`,
+      );
+    }
+  }
+
+  // (e) Void-edge negative: floor ends at x=32 with a floating 1 m block on
+  //     the cliff edge and void beyond. The step may perch the player on the
+  //     block (D24 cliff-lip refinement) but must NEVER commit a landing
+  //     without foot support, and the mover must never end up inside a voxel.
+  {
+    const grid = 64;
+    const voidWorld = {
+      grid,
+      maxY: 8,
+      matAt(x, y, z) {
+        if (x < 0 || x >= grid || z < 0 || z >= grid || y < 0 || y >= 8) return 0;
+        if (y === 0 && x < 32) return 1; // floor only up to the cliff
+        if (x === 32 && y === 1) return 1; // the floating 1 m block (top y=2)
+        return 0;
+      },
+      surfaceY(x, z) {
+        if (x < 0 || x >= grid || z < 0 || z >= grid) return 0;
+        if (x < 32) return 1;
+        if (x === 32) return 2;
+        return 0; // void
+      },
+    };
+    const r = walk(voidWorld, 28.5, 32.5, 1, 1, 0, 360, () => false);
+    if (r.insideFrames > 0) {
+      fail(`step-up (e): ${r.insideFrames} frame(s) inside a voxel on the void edge`);
+    } else if (r.noSupportFrames > 0) {
+      fail(`step-up (e): ${r.noSupportFrames} hard support violation(s) — physically grounded over the void or a sustained zero-support run`);
+    } else if (r.steps < 1) {
+      fail('step-up (e): the step never engaged at the cliff edge (steps=0) — the fixture is inert');
+    } else {
+      ok(
+        `step-up (e) void edge: 360 frames against a cliff-edge 1 m block — 0 inside-voxel frames, 0 physically unsupported grounded frames ` +
+          `(steps=${r.steps}, ${r.staleFlagFrames} isolated stale-flag slide-off transition(s) — [7]'s documented refinement; the step perches on the block, walks off fall to the rescue law)`,
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG4 MOVE: RED — ${failures} failure(s).`);
   process.exit(1);
 }
 console.log(
-  '\nG4 MOVE: GREEN — §4.1 accel/coast laws recomputed from constants.js and matched tick-by-tick, sprint > walk, jump apex = v₀²/2g within ±5 % & ±1 tick, swept solve never tunnels (discrete-stepping negative half proven to), 10 000-frame containment holds on the real island, D17 keybindings physical-only.',
+  '\nG4 MOVE: GREEN — §4.1 accel/coast laws recomputed from constants.js and matched tick-by-tick, sprint > walk, jump apex = v₀²/2g within ±5 % & ±1 tick, swept solve never tunnels (discrete-stepping negative half proven to), 10 000-frame containment holds on the real island, D31 step-up crosses 1 m ledges with no jump input while 2 m walls still block and unsupported landings stay rejected, D17 keybindings physical-only.',
 );
 process.exit(0);

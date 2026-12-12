@@ -55,6 +55,79 @@ export function tileCenter(x, z) {
   return { x: x + BUILD_SNAP_M / 2, z: z + BUILD_SNAP_M / 2 };
 }
 
+// ---------------------------------------------------------------------------
+// D31 barricade orientation law (owner ruling: "the barricade is often not
+// facing the path : it should always be perpendicular to the path").
+//
+// On a path tile, placement snaps the Barricade yaw so its blocking axis —
+// the model's local X (the 2.6 m wall of the B0 model, assets/tools/
+// build_b0.py) — is PERPENDICULAR to the local path tangent: the barricade
+// faces along the path and blocks enemies crossing it. The tangent is the
+// committed corridor route data (island.path.centerline — the 1 m staircase
+// the generator authored). Off-path placement behaviour is unchanged (yaw 0);
+// the Ember Vent is a flat tile and never snaps.
+// ---------------------------------------------------------------------------
+
+const tangentCache = new WeakMap(); // island → Map(tileKey → tangent | null)
+
+/**
+ * Unit path tangent at tile (x, z) from the committed centerline: the nearest
+ * centreline tile's central difference (clamped at the route ends; the window
+ * widens past duplicate points). Memoized per island — the ghost aims every
+ * frame, and the nearest-point scan is O(centreline) once per tile.
+ * Null when the island carries no usable route data.
+ */
+export function pathTangentAt(island, x, z) {
+  const cl = island && island.path && island.path.centerline;
+  if (!Array.isArray(cl) || cl.length < 2) return null;
+  let cache = tangentCache.get(island);
+  if (!cache) {
+    cache = new Map();
+    tangentCache.set(island, cache);
+  }
+  const key = tileKey(x, z);
+  if (cache.has(key)) return cache.get(key);
+  // Nearest centreline tile (ties → first, deterministic).
+  let best = 0;
+  let bestD2 = Infinity;
+  for (let i = 0; i < cl.length; i++) {
+    const dx = cl[i][0] - x;
+    const dz = cl[i][1] - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = i;
+    }
+  }
+  // Central difference, clamped at the ends; widen past duplicate points.
+  let tangent = null;
+  for (let w = 1; w <= 4 && !tangent; w++) {
+    const i0 = Math.max(0, best - w);
+    const i1 = Math.min(cl.length - 1, best + w);
+    const vx = cl[i1][0] - cl[i0][0];
+    const vz = cl[i1][1] - cl[i0][1];
+    const len = Math.hypot(vx, vz);
+    if (len > 1e-9) tangent = { x: vx / len, z: vz / len };
+  }
+  cache.set(key, tangent);
+  return tangent;
+}
+
+/**
+ * D31 snapped yaw (radians) for a Barricade at tile (x, z): the blocking axis
+ * (model local +X) perpendicular to the local path tangent, so the barricade
+ * faces along the path. Under the renderer's Y-up rotation convention,
+ * rotation.y = θ maps local +X to (cos θ, 0, −sin θ); the perpendicular law
+ * cos θ·tx − sin θ·tz = 0 gives θ = atan2(tx, tz). Off-path tiles (and
+ * islands without route data) return 0 — placement behaviour unchanged.
+ */
+export function barricadeYawAt(island, x, z) {
+  if (!island || !island.isPath(x, z)) return 0;
+  const t = pathTangentAt(island, x, z);
+  if (!t) return 0;
+  return Math.atan2(t.x, t.z);
+}
+
 /**
  * Discrete slope law — the committed slopeLaw "maxdh<=1" (island.json meta):
  * the integer-column discretization of §4.8 "slope ≤ 30°". A 1 m step is the
