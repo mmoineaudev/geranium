@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D34), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D35), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.12 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12**. Pipeline **P0–P8 complete**, B0–B2 assets
+Spec **v1.13 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -31,6 +31,15 @@ crown (summit disc + 2 m cliff faces + gentle apron, r = 18 m footprint) on off-
 whole footprint stays ≈50 m from the road (49.6 m minimum, G3 [9]). The walker-surface law was
 lifted to match the published terrain law (the old array-bound cap made the crown read as void) —
 proven surgical: exactly 69 tiles change (dead → honest 23/24), every other column byte-identical.
+
+**Cottage interior + light scatter (D35):** the cottage is enterable — F at the door steps into
+the decorated B3 interior kit (a second world under the exact §4.1 movement laws; walls clamp at
+the published standoffs; the shop stays reachable inside), F at the interior glass door steps
+out. The map's missing light sources are in, **emissive-only**: 6 campfires at fixed seeded
+anchors along the corridor and 95 glow flowers (1 per 1 200 dry land tiles) — zero new lights;
+the census is unchanged (1 hemi + 1 sun + the 12-light pool; G2 [7] asserts it, G5 [10] proves
+the interior through the real F path). Class `interior` (≤ 8 000 tris / ≤ 12 m) is formalized in
+§4.10 + the loader caps (D41).
 
 ## Division of labour
 

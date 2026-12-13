@@ -24,28 +24,43 @@ const PITCH_LIMIT = Math.PI / 2 - 0.02; // just short of straight up/down
 const EYE_HEIGHT_M = 1.62; // eye above the feet (cosmetic; box is 1.8 m tall)
 
 /**
- * @param {object} o { camera, dom, island }
+ * @param {object} o { camera, dom, island, spawn?, yaw? }
+ *   spawn/yaw (optional, D35): explicit initial centre + facing — the cottage
+ *   interior binds a second controller to the interior world with its own
+ *   door spawn (world/interior.js). Defaults = the published cottage-plateau
+ *   spawn facing the gate; the island path is untouched when both are absent.
  * @returns {{update(dt), setEnabled(v), getEyePose(), respawn(),
  *            active, locked, state, keyState, yaw, pitch}}
  */
-export function createPlayerController({ camera, dom, island }) {
+export function createPlayerController({ camera, dom, island, spawn: spawnOverride = null, yaw: yawOverride = null }) {
   // Spawn: the cottage plateau — flat, headroom-verified by G3 — facing the
-  // gate so the corridor is straight ahead.
-  const c = island.meta.cottage;
-  const gate = island.meta.gate;
-  const sx = c.x + 0.5;
-  const sz = c.z + 0.5;
-  const spawn = {
-    x: sx,
-    y: island.surfaceY(c.x, c.z) + PLAYER_HALF.y + 0.05,
-    z: sz,
-  };
+  // gate so the corridor is straight ahead. (D35: an explicit spawn/yaw
+  // override replaces both — the interior controller spawns at the door.)
+  let sx;
+  let sz;
+  let gate = null;
+  let spawn;
+  if (spawnOverride) {
+    sx = spawnOverride.x;
+    sz = spawnOverride.z;
+    spawn = { x: spawnOverride.x, y: spawnOverride.y, z: spawnOverride.z };
+  } else {
+    const c = island.meta.cottage;
+    gate = island.meta.gate;
+    sx = c.x + 0.5;
+    sz = c.z + 0.5;
+    spawn = {
+      x: sx,
+      y: island.surfaceY(c.x, c.z) + PLAYER_HALF.y + 0.05,
+      z: sz,
+    };
+  }
   const mover = createMover(island, { pos: spawn });
   mover.settle();
 
   const keys = createKeyState();
   // forward = (−sin yaw, −cos yaw) — the three.js YXZ camera convention
-  let yaw = Math.atan2(-(gate.x - sx), -(gate.z - sz));
+  let yaw = yawOverride != null ? yawOverride : gate ? Math.atan2(-(gate.x - sx), -(gate.z - sz)) : 0;
   let pitch = 0;
   let enabled = false; // P3: the view manager enables this in FPS view
   let locked = false;

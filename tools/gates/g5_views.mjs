@@ -1213,6 +1213,256 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [10] D35 cottage interior (§1.15): enterable + furnished proof under
+//      headless chromium, driven through the REAL input path — Tab → FPS,
+//      walk-state to the measured door zone, F (the one interact binding),
+//      and back out. Every number is read from the live page: the interior
+//      swap, the room-bounds spawn, wall collision (the §4.1 mover gates the
+//      room — no second physics path), the shop reachable inside, the render
+//      -target swap, ZERO interior lights (emissive-only, §1.15/§4.9), and a
+//      real pixel histogram of the interior frame (G2's blank-frame law).
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G5_PORT || 8992) + 2;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  /** Put the live mover at (x, z) and let it settle — the gate drives the
+   *  real sim object; F reads exactly this state. The surface comes from the
+   *  world the ACTIVE controller is bound to (island outside, interior world
+   *  inside — its floor top is y = 1). */
+  const placePlayer = (x, z) =>
+    page.evaluate(
+      ([px, pz]) => {
+        const G = window.GERANIUM;
+        const p = G.player.state.pos;
+        p.x = px;
+        p.z = pz;
+        const sy = G.inside ? 1 : G.island.surfaceY(Math.floor(px), Math.floor(pz));
+        p.y = sy + 0.95;
+      },
+      [x, z],
+    );
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1200);
+
+    // [10a] the interior exists, is furnished, and carries ZERO lights.
+    const pre = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      return { interior: G.interior, inside: G.inside, renderTarget: G.renderTarget };
+    });
+    if (!pre.interior || pre.interior.kitMeshes <= 0) {
+      fail(`[10a] interior kit missing: ${JSON.stringify(pre.interior)}`);
+    } else if (pre.interior.lightCount !== 0) {
+      fail(`[10a] interior scene carries ${pre.interior.lightCount} lights — D35 law: emissive-only, zero`);
+    } else if (pre.inside !== false || pre.renderTarget !== 'island') {
+      fail(`[10a] boot state wrong: inside=${pre.inside} renderTarget=${pre.renderTarget}`);
+    } else {
+      ok(
+        `[10a] interior ready: ${pre.interior.kitMeshes} kit meshes, ${pre.interior.lightCount} lights ` +
+          `(emissive-only), grid ${pre.interior.grid}×${pre.interior.grid}, outside on boot`,
+      );
+    }
+
+    // [10b] Tab → FPS through the real key path; land.
+    await page.keyboard.press('Tab');
+    let landed = false;
+    for (let i = 0; i < 40 && !landed; i++) {
+      landed = await page.evaluate(() => window.GERANIUM.viewMode === 'fps');
+      if (!landed) await sleep(100);
+    }
+    if (!landed) fail('[10b] Tab → FPS never landed');
+
+    // [10c] F at the measured exterior door zone enters the cottage.
+    const zone = await page.evaluate(() => window.GERANIUM.interior.exteriorDoorZone);
+    await placePlayer((zone.minX + zone.maxX) / 2, zone.minZ + 0.8);
+    await sleep(350);
+    await page.keyboard.press('KeyF');
+    await sleep(300);
+    const ent = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      const p = G.player.state.pos;
+      return {
+        inside: G.inside,
+        renderTarget: G.renderTarget,
+        mode: G.viewMode,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+      };
+    });
+    const inRoomBand = ent.x >= 2.39 && ent.x <= 9.61 && ent.z >= 3.39 && ent.z <= 8.61;
+    if (!ent.inside) fail('[10c] F at the exterior door did not enter the cottage');
+    else if (ent.renderTarget !== 'interior') fail(`[10c] render target after entry: ${ent.renderTarget} — expected interior`);
+    else if (!inRoomBand) fail(`[10c] spawn outside the room band: (${ent.x.toFixed(2)}, ${ent.z.toFixed(2)})`);
+    else if (Math.abs(ent.y - 1.95) > 0.2) fail(`[10c] spawn not settled on the interior floor: y=${ent.y.toFixed(2)} (expected ≈1.95)`);
+    else ok(`[10c] F at the door enters: inside=${ent.inside}, render=${ent.renderTarget}, spawn (${ent.x.toFixed(2)}, ${ent.y.toFixed(2)}, ${ent.z.toFixed(2)}) in the room band`);
+
+    // [10d] pixel proof of the interior frame from the player's eye pose
+    //       (render + readback in ONE task, G2's blank-frame law). The camera
+    //       is snapped to the live eye pose first — the same pose the loop
+    //       applies every frame — so the proof never depends on flight state;
+    //       the failure message carries the camera for diagnosis. Optional
+    //       screenshot evidence for the kanban (env-gated, not a gate input).
+    const frame = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      const eye = G.player.getEyePose();
+      G.camera.position.set(eye.pos.x, eye.pos.y, eye.pos.z);
+      G.camera.quaternion.set(eye.quat[0], eye.quat[1], eye.quat[2], eye.quat[3]);
+      G.camera.updateMatrixWorld(true);
+      G.renderer.render(G.interior.scene, G.camera);
+      const cv = G.renderer.domElement;
+      const c2 = document.createElement('canvas');
+      c2.width = cv.width;
+      c2.height = cv.height;
+      const ctx = c2.getContext('2d');
+      ctx.drawImage(cv, 0, 0);
+      const d = ctx.getImageData(0, 0, c2.width, c2.height).data;
+      const colors = new Set();
+      let lum = 0;
+      let n = 0;
+      const step = 4 * 97;
+      for (let i = 0; i < d.length; i += step) {
+        colors.add(((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4));
+        lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        n++;
+      }
+      return {
+        distinct: colors.size,
+        meanLum: lum / n,
+        cam: [eye.pos.x, eye.pos.y, eye.pos.z].map((v) => +v.toFixed(2)),
+      };
+    });
+    // Blank-frame detector: a truly blank/uniform interior frame is ~1–3
+    // quantised colours (background only); the real furnished room — flat
+    // MeshBasicMaterial, limited author palette, zero lights — measured 38
+    // distinct (D35). The threshold sits between the two so a regression to a
+    // blank frame is caught, without importing G2's outdoor >50 (that bar is
+    // tuned for a foggy 82-colour terrain scene, not a flat-lit room).
+    if (frame.distinct <= 16) fail(`[10d] interior frame looks blank: ${frame.distinct} distinct colours (camera ${JSON.stringify(frame.cam)})`);
+    else if (frame.meanLum <= 12 || frame.meanLum >= 248) fail(`[10d] interior frame luminance out of range: ${frame.meanLum.toFixed(1)} (camera ${JSON.stringify(frame.cam)})`);
+    else ok(`[10d] interior frame renders from the eye pose ${JSON.stringify(frame.cam)}: ${frame.distinct} distinct colours, mean L ${frame.meanLum.toFixed(0)} (zero lights — emissive materials carry the room)`);
+    if (process.env.D35_INTERIOR_SHOT) {
+      await page.screenshot({ path: process.env.D35_INTERIOR_SHOT });
+    }
+
+    // [10e] collision: the §4.1 mover gates the room — walls block at the
+    //       published standoff (wall tiles + 0.8 m box → centre ≥ 3.4/2.4).
+    //       yaw = π (into the room): KeyS drives −Z at the door wall,
+    //       KeyD drives −X at the west wall. Holds are long enough to REACH
+    //       the wall (~4.3 m/s walk), so the clamp proves contact, not a
+    //       short walk (measured standoffs, D35).
+    await placePlayer(6.2, 5.5);
+    await sleep(150);
+    await page.keyboard.down('KeyS');
+    await sleep(900);
+    await page.keyboard.up('KeyS');
+    await sleep(100);
+    const wallZ = await page.evaluate(() => window.GERANIUM.player.state.pos.z);
+    if (wallZ < 3.39 || wallZ > 3.55) fail(`[10e] door-side wall clamp wrong: z=${wallZ.toFixed(2)} (expected the 3.4 standoff)`);
+    await placePlayer(6.2, 6.0);
+    await sleep(150);
+    await page.keyboard.down('KeyD');
+    await sleep(1300);
+    await page.keyboard.up('KeyD');
+    await sleep(100);
+    const wallX = await page.evaluate(() => window.GERANIUM.player.state.pos.x);
+    if (wallX < 2.39 || wallX > 2.55) fail(`[10e] west wall clamp wrong: x=${wallX.toFixed(2)} (expected the 2.4 standoff)`);
+    if (wallZ >= 3.39 && wallZ <= 3.55 && wallX >= 2.39 && wallX <= 2.55) {
+      ok(`[10e] walls clamp under the §4.1 mover: door wall z=${wallZ.toFixed(2)} (3.4 standoff), west wall x=${wallX.toFixed(2)} (2.4 standoff)`);
+    }
+
+    // [10f] the shop panel stays reachable INSIDE (published D35 choice):
+    //       F away from the door zone toggles it, twice.
+    await placePlayer(6.2, 6.5);
+    await sleep(150);
+    await page.keyboard.press('KeyF');
+    await sleep(200);
+    const shopOn = await page.evaluate(() => window.GERANIUM.shopOpen);
+    await page.keyboard.press('KeyF');
+    await sleep(200);
+    const shopOff = await page.evaluate(() => window.GERANIUM.shopOpen);
+    if (!shopOn) fail('[10f] F inside (away from the door) did not open the shop');
+    else if (shopOff) fail('[10f] F inside did not close the shop again');
+    else ok('[10f] shop reachable inside: F opens, F closes (door zone takes F precedence for entry/exit)');
+
+    // [10g] F at the interior door zone steps out — the island scene renders
+    //       again and the exterior position resumes in place.
+    await placePlayer(6.2, 3.6);
+    await sleep(150);
+    await page.keyboard.press('KeyF');
+    await sleep(350);
+    const ext = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      const p = G.player.state.pos;
+      return { inside: G.inside, renderTarget: G.renderTarget, mode: G.viewMode, x: p.x, z: p.z };
+    });
+    const backAtDoor = Math.abs(ext.x - 300.5) < 2.5 && Math.abs(ext.z - 305.4) < 2.5;
+    if (ext.inside) fail('[10g] F at the interior door did not exit');
+    else if (ext.renderTarget !== 'island') fail(`[10g] render target after exit: ${ext.renderTarget} — expected island`);
+    else if (!backAtDoor) fail(`[10g] exit did not resume at the exterior door: (${ext.x.toFixed(2)}, ${ext.z.toFixed(2)})`);
+    else ok(`[10g] F at the interior door exits: render=${ext.renderTarget}, resumed outside at (${ext.x.toFixed(2)}, ${ext.z.toFixed(2)})`);
+
+    // [10h] the cycle repeats: F enters again, F (interior door zone — the
+    //       interior player never left it) steps out again.
+    await page.keyboard.press('KeyF');
+    await sleep(300);
+    const reIn = await page.evaluate(() => window.GERANIUM.inside);
+    await page.keyboard.press('KeyF');
+    await sleep(300);
+    const reOut = await page.evaluate(() => window.GERANIUM.inside);
+    if (!reIn || reOut) fail(`[10h] enter/exit cycle broke on repeat: reIn=${reIn} reOut=${reOut}`);
+    else ok('[10h] enter → exit cycle repeats cleanly (no state drift across swaps)');
+
+    // [10i] console-error sweep over the whole D35 window (G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[10i] zero pageerror/console errors across boot + the full D35 interior window');
+      } else {
+        fail(`[10i] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (e) {
+    fail(`[10] D35 interior window crashed: ${e && e.message ? e.message : e}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);

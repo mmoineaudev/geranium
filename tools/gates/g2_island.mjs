@@ -426,6 +426,64 @@ try {
   check(pageErrors.length === 0, `page errors: ${pageErrors.join(' | ')}`);
   check(httpErrors.length === 0, `HTTP ≥ 400: ${httpErrors.join(' | ')}`);
 
+  // [7] D35 (§1.15) light-source scatter + the emissive-only ruling:
+  //     campfires = 6 (published rule), glow flowers = floor(dry non-path
+  //     land / 1200), and the light census is UNCHANGED by D35 — the island
+  //     scene still carries exactly 1 hemi + 1 sun + the 12-light night pool,
+  //     and the interior scene carries 0: the glow is EMISSIVE-ONLY (no
+  //     PointLight added; §4.9, G10 perf protection).
+  const d35 = await page.evaluate(() => {
+    const G = window.GERANIUM;
+    const lights = { total: 0, point: 0, hemi: 0, dir: 0, other: 0 };
+    G.scene.traverse((o) => {
+      if (!o.isLight) return;
+      lights.total++;
+      if (o.isPointLight) lights.point++;
+      else if (o.isHemisphereLight) lights.hemi++;
+      else if (o.isDirectionalLight) lights.dir++;
+      else lights.other++;
+    });
+    // dry non-path land recomputed from the live masks (the density rule)
+    let dry = 0;
+    for (let x = 0; x < G.island.grid; x++) {
+      for (let z = 0; z < G.island.grid; z++) {
+        if (!G.island.isPath(x, z) && !G.island.isWater(x, z) && G.island.heightAt(x, z) > 0) dry++;
+      }
+    }
+    let scatterMeshes = 0;
+    G.scene.traverse((o) => {
+      if (o.isInstancedMesh && o.userData.isScatter) scatterMeshes++;
+    });
+    return {
+      lights,
+      interiorLights: G.interior ? G.interior.lightCount : -1,
+      dry,
+      scatter: G.scatter,
+      scatterMeshes,
+    };
+  });
+  check(
+    d35.lights.total === 14 && d35.lights.hemi === 1 && d35.lights.dir === 1 && d35.lights.point === 12 && d35.lights.other === 0,
+    `D35 light census: ${JSON.stringify(d35.lights)} — expected the unchanged 14 (1 hemi + 1 sun + 12 point pool; emissive-only, §1.15)`,
+  );
+  check(
+    d35.interiorLights === 0,
+    `D35 interior scene lights: ${d35.interiorLights} — expected 0 (emissive-only, §1.15)`,
+  );
+  check(
+    d35.scatter != null && d35.scatter.campfires === 6,
+    `D35 campfires: ${d35.scatter ? d35.scatter.campfires : 'no scatter'} — expected 6 (published rule, scatter.js)`,
+  );
+  const wantFlowers = Math.floor(d35.dry / 1200);
+  check(
+    d35.scatter != null && d35.scatter.flowers === wantFlowers && d35.scatter.flowers === d35.scatter.targetFlowers,
+    `D35 glow flowers: ${d35.scatter ? `${d35.scatter.flowers} placed / target ${d35.scatter.targetFlowers}` : 'no scatter'} — expected ${wantFlowers} (1 per 1 200 dry non-path land tiles; dry = ${d35.dry})`,
+  );
+  check(
+    d35.scatterMeshes === 21,
+    `D35 scatter instanced meshes: ${d35.scatterMeshes} — expected 21 (campfire pit 9 material groups + 3 glow flower kinds × 4; draw budget §4.9)`,
+  );
+
   console.log(
     `  [5] browser: boot clean (0 console/page/HTTP errors) · real frame ` +
       `(${frame.distinct} colours, mean L ${frame.meanLum.toFixed(0)})`,
@@ -433,6 +491,11 @@ try {
   console.log(
     `  [6] draws: ${stats.calls} calls for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} water ` +
       `(≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
+  );
+  console.log(
+    `  [7] D35: ${d35.scatter.campfires} campfires + ${d35.scatter.flowers} glow flowers ` +
+      `(1/${1200} dry land = ${d35.dry} tiles), ${d35.scatterMeshes} instanced meshes · ` +
+      `light census unchanged: ${d35.lights.total} lights (1 hemi + 1 sun + ${d35.lights.point} pool), interior ${d35.interiorLights} — emissive-only`,
   );
 } catch (err) {
   fail(`browser side crashed: ${err.message}`);
@@ -450,6 +513,7 @@ if (failures.length > 0) {
 console.log(
   `\nG2 ISLAND: GREEN — generator hash-stable (committed == 2 fresh runs), ` +
     `${CHUNK_COUNT} chunks greedy-meshed (${mergePct.toFixed(1)} % of naive faces), ` +
-    `${stats.calls} draw calls ≤ 1 per visible chunk, island renders clean.`,
+    `${stats.calls} draw calls ≤ 1 per visible chunk, island renders clean, ` +
+    `D35 scatter legal + light census unchanged (emissive-only).`,
 );
 process.exit(0);

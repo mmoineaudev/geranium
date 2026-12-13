@@ -73,6 +73,10 @@ import { createPickupMeshes } from './view/pickups.js';
 // island's propZones as instanced meshes and owns the builder's propAt
 // occupancy (reserved since P4).
 import { createProps } from './world/props.js';
+// D35 (§1.15): the enterable cottage interior (interior world + zero-light
+// scene) and the light-source scatter (campfires + glow flowers, emissive-only).
+import { createInterior } from './world/interior.js';
+import { createScatter } from './world/scatter.js';
 import { createAtmosphere } from './render/atmosphere.js';
 // P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
 // homestead catalog, localStorage with corruption fallback, and the run
@@ -139,6 +143,16 @@ let assetManifest = null;
 // P8 prop kit (§2.3): island-level scenery — created once in bootIsland,
 // never rebuilt by restartRun (§4.11: runs are ephemeral, the island is not).
 let props = null;
+// D35 (§1.15): island-level light-source scatter + the cottage interior. Both
+// built once in bootIsland, never rebuilt by restartRun (props.js law). The
+// interior binds a SECOND player controller (spawn/yaw override) so the mover
+// gates the room with the exact §4.1 laws; `player` names the active one.
+let scatter = null;
+let interior = null;
+let interiorPlayer = null;
+let homePlayer = null; // the island controller — `player` swaps to it on exit
+let insideCottage = false;
+let lastRenderTarget = 'island'; // 'island' | 'interior' — the loop's last render
 // P8: island-level atmosphere (day/night palette, sky, shadows, boids, sway,
 // pollen, procedural audio). Created once in bootIsland; persists across runs.
 let atmos = null;
@@ -809,12 +823,66 @@ function tryFire() {
 }
 
 /**
- * F interact (§1.2): the cottage shop when close enough, otherwise mine the
- * nearest rock in reach (§4.7 "F to mine" — one payout per rock per day).
+ * D35 (§1.15): step through the cottage door. The active player swaps to the
+ * interior controller (bound to the interior world — the §4.1 laws gate the
+ * room unchanged); the render loop draws the zero-light interior scene while
+ * FPS view is live inside. The build ghost is dropped (the island scene is
+ * not rendered inside — §1.5 aim is gated in updateBuildAim) and the shop
+ * closes with the swap; F at the interior door steps back out (doInteract).
+ */
+function enterCottage() {
+  if (insideCottage || !interior || !interiorPlayer) return;
+  insideCottage = true;
+  if (builder) {
+    builder.cancel();
+    releaseTipLock();
+    updateBuildHud();
+  }
+  toggleShop(false);
+  setScope(false);
+  fireHeld = false;
+  player.setEnabled(false);
+  // Enabled unconditionally: the loop only steps the controller in FPS view,
+  // and a mid-flight entry must land enabled (the Tab handler re-syncs it).
+  interiorPlayer.setEnabled(true);
+  player = interiorPlayer;
+  flashTip('Inside the cottage — F at the door: step out · F: shop');
+}
+
+/** D35 (§1.15): step back out — resume the exterior position in place (the
+ *  player never moved while inside; they stand at the door they came through). */
+function exitCottage() {
+  if (!insideCottage) return;
+  insideCottage = false;
+  interiorPlayer.setEnabled(false);
+  player = homePlayer;
+  player.setEnabled(viewManager.mode === 'fps');
+  flashTip('Outside the cottage — F at the door: step in');
+}
+
+/**
+ * F interact (§1.2): D35 first — the cottage door (F in the exterior door
+ * zone enters; F in the interior door zone steps out). Then the cottage shop
+ * when close enough, otherwise mine the nearest rock in reach (§4.7 "F to
+ * mine" — one payout per rock per day). Inside the cottage the shop panel
+ * (DOM over the run ledger) stays reachable everywhere except the door zone
+ * — the published D35 choice: entering must never lock the shop out.
  */
 function doInteract() {
   if (!dayCycle || !player || !island) return;
+  if (insideCottage) {
+    if (interior && interior.inInnerDoorZone(player.state.pos)) {
+      exitCottage();
+      return;
+    }
+    toggleShop();
+    return;
+  }
   const pos = player.state.pos;
+  if (interior && interior.inExteriorDoorZone(pos)) {
+    enterCottage();
+    return;
+  }
   const cot = island.meta.cottage;
   const cc = tileCenter(cot.x, cot.z);
   if (Math.hypot(pos.x - cc.x, pos.z - cc.z) <= SHOP_INTERACT_R) {
@@ -929,6 +997,16 @@ function syncTowerAims() {
  */
 function updateBuildAim() {
   if (!builder || !island) return;
+  // D35 (§1.15): inside the cottage the island scene is not rendered — no
+  // aim, no ghost, no tip (entering already dropped the ghost).
+  if (insideCottage) {
+    aimTile = null;
+    aimValid = null;
+    aimTower = null;
+    ghostMesh.visible = false;
+    setTip(null);
+    return;
+  }
   if (!builder.ghost.engaged) {
     aimTile = null;
     aimValid = null;
@@ -1113,6 +1191,14 @@ async function bootIsland() {
     for (const type of Object.keys(ENEMIES)) wanted.push(enemyModelId(type));
     for (const bossId of Object.keys(BOSSES)) wanted.push(bossModelId(bossId));
     for (const kind of new Set((island.propZones ?? []).map((z) => z.kind))) wanted.push(kind);
+    // D35 (§1.15): the cottage interior kit + the campfire model; the glow
+    // flower list is DERIVED from the manifest (id prefix) so new approved
+    // variants load automatically — never a hardcoded file list (same law).
+    wanted.push('cottage_interior', 'prop_campfire_pit');
+    const d35FlowerKinds = assetManifest.entities
+      .filter((e) => e.id.startsWith('prop_flower_glow'))
+      .map((e) => e.id);
+    for (const id of d35FlowerKinds) wanted.push(id);
     const loaded = await Promise.allSettled(wanted.map((id) => modelLoader.load(id)));
     for (let i = 0; i < loaded.length; i++) {
       if (loaded[i].status === 'rejected') {
@@ -1152,6 +1238,33 @@ async function bootIsland() {
     // scatter (fixed seed), instanced per kind × material group, and the
     // real propAt occupancy for the builder (reserved since P4).
     props = createProps({ scene, island, modelLoader });
+    // D35 light sources (§1.15): campfires + glow flowers — island-level
+    // scenery on the props.js pattern (fixed seeds, instanced per material
+    // group), EMISSIVE-ONLY: zero lights added (G2 asserts the census). The
+    // scatter anchors on its own corridor instance (deterministic from the
+    // island; the run corridor is rebuilt by startRun). Campfire tiles join
+    // the builder's propAt occupancy (flowers stay walkable decoration).
+    scatter = createScatter({
+      scene,
+      island,
+      modelLoader,
+      corridor: createCorridor(island),
+      flowerKinds: d35FlowerKinds,
+      propAt: props ? props.propAt : null,
+    });
+    // D35 cottage interior (§1.15): the interior world + zero-light scene,
+    // and the second player controller bound to it (door spawn, facing into
+    // the room). Built once; `player` swaps to it on entry (enterCottage).
+    interior = createInterior({ island, modelLoader });
+    interiorPlayer = createPlayerController({
+      camera,
+      dom: renderer.domElement,
+      island: interior.world,
+      spawn: interior.enterSpawn,
+      yaw: interior.enterYaw,
+    });
+    interiorPlayer.setEnabled(false);
+    homePlayer = player; // the island controller — exit swaps `player` back
     // P8 atmosphere (§2.3): island-level day/night look + procedural audio.
     // Created after the island meshes exist so its shadow-tagging + wind-sway
     // traverse finds the terrain chunks, landmarks and prop instanced meshes.
@@ -1208,7 +1321,12 @@ function startRun() {
     island,
     coins: startingCoins(metaState),
     costMul: towerCostMul(metaState),
-    propAt: props ? props.propAt : null, // P8: trees block their tile (§1.5)
+    // P8: trees block their tile (§1.5); D35: campfire tiles join the
+    // occupancy (flowers stay walkable decoration — scatter.js law).
+    propAt:
+      props || scatter
+        ? (x, z) => Boolean((props && props.propAt(x, z)) || (scatter && scatter.propAt(x, z)))
+        : null,
   });
   updateBuildHud();
   // The P5 wave sim (§2.3): the fixed corridor over the committed centerline
@@ -1379,6 +1497,9 @@ function destroyRun() {
 
 /** The "New run" path (§4.11: runs are ephemeral) — full teardown + rebuild. */
 function restartRun() {
+  // D35 (§1.15): a restart always lands outside — the interior swap is
+  // island-level state, so leave it cleanly before the run systems rebuild.
+  if (insideCottage) exitCottage();
   destroyRun();
   startRun();
   uiMode = 'game';
@@ -1994,6 +2115,41 @@ window.GERANIUM = {
   get propsByKind() {
     return props ? props.byKind() : {};
   },
+  get propAt() {
+    return props ? props.propAt : null; // tree occupancy (D35 probes: scatter rule)
+  },
+  // D35 (§1.15) probes (read-only; G2 asserts the scatter + light census,
+  // G5 [10] drives the interior through the real F path).
+  get inside() {
+    return insideCottage;
+  },
+  get renderTarget() {
+    return lastRenderTarget;
+  },
+  get interior() {
+    if (!interior) return null;
+    return {
+      scene: interior.scene, // G5 [10d]: render + readback in one task (blank-frame law)
+      grid: interior.world.grid,
+      maxY: interior.world.maxY,
+      kitMeshes: interior.kitMeshes,
+      lightCount: interior.lightCount(), // D35 law: 0 — emissive-only (§1.15/§4.9)
+      exteriorDoor: { ...interior.exteriorDoor },
+      exteriorDoorZone: { ...interior.exteriorDoorZone },
+      innerDoorZone: { ...interior.innerDoorZone },
+    };
+  },
+  get scatter() {
+    if (!scatter) return null;
+    return {
+      campfires: scatter.campfires,
+      flowers: scatter.flowers,
+      dryLandTiles: scatter.dryLandTiles,
+      targetFlowers: scatter.targetFlowers,
+      byKind: scatter.byKind(),
+      meshCount: scatter.meshCount,
+    };
+  },
   get instancedEnemyTypes() {
     return enemySkin ? enemySkin.instancedIds() : [];
   },
@@ -2086,6 +2242,9 @@ window.GERANIUM = {
   },
   get shop() {
     return shop;
+  },
+  get shopOpen() {
+    return shopOpen; // D35 [10f]: the shop panel stays reachable inside
   },
   get dayCycle() {
     return dayCycle;
@@ -2259,7 +2418,12 @@ renderer.setAnimationLoop((nowMs) => {
   // world during play; null-safe before the first run (day palette).
   if (atmos) atmos.update(simDt, player ? player.state.pos : null);
 
-  renderer.render(scene, camera);
+  // D35 (§1.15): inside + FPS view renders the zero-light interior scene;
+  // everywhere else (island, TD, transitions, inside-in-TD) the island scene
+  // renders — the wave sim keeps living behind the cottage door.
+  const renderScene = insideCottage && mode === 'fps' && interior ? interior.scene : scene;
+  lastRenderTarget = renderScene === scene ? 'island' : 'interior';
+  renderer.render(renderScene, camera);
   lastDrawCalls = renderer.info.render.calls; // G10 probe — read before the next reset
   if (frames === 1) {
     const overlay = document.getElementById('boot');

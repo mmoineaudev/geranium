@@ -26,6 +26,7 @@ export const ASSET_CAPS = Object.freeze({
   enemy: Object.freeze({ tris: 800, dimM: 2.0 }),
   boss: Object.freeze({ tris: 4000, dimM: 8.0 }),
   cottage: Object.freeze({ tris: 8000, dimM: 12.0 }),
+  interior: Object.freeze({ tris: 8000, dimM: 12.0 }), // D35/§4.10: the enterable cottage kit (D41 class)
   gate_arch: Object.freeze({ tris: 4000, dimM: 8.0 }),
   viewmodel: Object.freeze({ tris: 1200, dimM: 0.6 }),
   prop: Object.freeze({ tris: 600, dimM: 6.0 }),

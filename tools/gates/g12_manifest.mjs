@@ -109,6 +109,7 @@ if (manifest) {
       // "towers ≤ 2 500 tris / ≤ 3 m · enemies ≤ 800 / ≤ 2 m · …"
       const NAME = {
         towers: 'tower', enemies: 'enemy', bosses: 'boss', cottage: 'cottage',
+        interior: 'interior', // D35/§4.10: the enterable cottage kit (D41 class)
         viewmodels: 'viewmodel', props: 'prop', 'landmarks (gate arch)': 'gate_arch',
       };
       const parsed = new Map();
