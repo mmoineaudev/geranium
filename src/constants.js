@@ -659,7 +659,7 @@ export const FRAME_DELTA_CAP_S = 0.1; // a stalled tab must not integrate a huge
 // --------------------------------------------------------------------------
 
 export const WALK_SPEED_MPS = 4.0; // walk speed <amber>
-export const SPRINT_SPEED_MPS = 6.0; // sprint speed (Shift) <amber>
+export const SPRINT_SPEED_MPS = 12.0; // sprint speed (Shift; D37: doubled 6.0 → 12.0) <amber>
 export const JUMP_VELOCITY_MPS = 7.0; // jump v₀; apex = v₀²/2g = 2.5 m (G4; D24) <amber>
 export const MOVE_ACCEL_MPS2 = 40; // acceleration while input is held <amber>
 export const MOVE_FRICTION_MPS2 = 12; // coast deceleration with no input <amber>

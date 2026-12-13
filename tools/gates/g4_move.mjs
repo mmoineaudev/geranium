@@ -400,11 +400,12 @@ const island = decodeIslandData(
     }
   };
 
-  // 6a. clamped speed: sprint 6 m/s × Δt cap 0.1 s = 0.6 m/frame, sustained
+  // 6a. clamped speed: sprint 12 m/s × Δt cap 0.1 s = 1.2 m/frame, sustained
+  //     (D37: was 6 m/s → 0.6 m/frame; the constant moved, the check did not)
   {
     const world = wallWorld();
     const mover = settledMover(world, startX, 32.5, surf);
-    wallCheck('swept, clamped speed (0.6 m/frame × 40)', mover, createVoxelCollision(world));
+    wallCheck('swept, clamped speed (1.2 m/frame × 40)', mover, createVoxelCollision(world));
   }
 
   // 6b. extreme single step: forced −2000 m/s × 0.1 s ≈ 200 m requested in

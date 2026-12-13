@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D36), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D37), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.14 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D36 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
+Spec **v1.15 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D37 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -50,6 +50,14 @@ surface + body centre for walkers). The bolt barrel **elevates** toward its targ
 the yaw traverse law is untouched) — the committed rig has no pitchable group, so the head
 sub-group pitches around the published `BOLT_RIG` trunnion (G8 [11] + G5 [11] assert endpoints,
 pitch and the fly law; a rigged barrel group is B3 scope). Gameplay numbers are byte-identical.
+
+**Sprint speed doubled (D37):** the owner's "please double the sprint speed" (literal ×2
+reading — the alternative, 2× walk = 8.0 m/s, was offered; veto window open) ships as
+`SPRINT_SPEED_MPS` 6.0 → 12.0 m/s. Everything else in the §4.1 movement law is unchanged —
+walk 4.0, accel 40, friction 12, jump v₀ 7.0 (D24), auto-step 1.0 m (D31) — and the Swift Roots
++10 % multiplier still applies on top. The swept solver holds at the new speed: 0.2 m/frame at
+60 Hz, 1.2 m/frame at the Δt cap (G4 [6] no-tunnel wall green, containment 0 violations on both
+seeds). G4 [1] parses the §4.1 row, so the spec row and the constant moved in the same commit.
 
 ## Division of labour
 
