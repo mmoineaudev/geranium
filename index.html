@@ -126,6 +126,13 @@
     border-radius: 999px; padding: 8px 16px; pointer-events: none;
   }
   #wavehud[hidden] { display: none; }
+  /* D38 (§1.2 V row): sim-speed indicator beside the wave text — "x2"/"x5";
+     x1 shows nothing (clean default). Amber accent, same chip language. */
+  #speedhud {
+    color: #ffd27a;
+    letter-spacing: .12em;
+  }
+  #speedhud[hidden] { display: none; }
   /* §1.3 day-phase chip (P7): day counter / dusk countdown / night. Top
      centre, under the time-stop chip. */
   #dayhud {
@@ -248,7 +255,7 @@
 <div id="boot">GERANIUM — booting…</div>
 <div id="timestop" hidden>TIME STOPPED — building live</div>
 <div id="buildhud" hidden><span id="buildcoins"></span><span id="buildcount"></span></div>
-<div id="wavehud" hidden><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
+<div id="wavehud" hidden><span id="speedhud" hidden></span><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
 <div id="dayhud" hidden><span id="dayinfo"></span></div>
 <div id="weaphud" hidden><span id="weaponname"></span><span id="weaponammo"></span><span id="weaphint"></span></div>
 <div id="crosshair" hidden></div>
@@ -312,6 +319,7 @@
   <div class="helprow"><span class="helpkey">Space</span><span class="helpact">jump (FPS)</span></div>
   <div class="helprow"><span class="helpkey">Tab</span><span class="helpact">switch FPS ↔ TD view (0.4 s interpolated transition, §1.10)</span></div>
   <div class="helprow"><span class="helpkey">P</span><span class="helpact">time stop — freezes the simulation, camera/UI/build stay live (§1.10)</span></div>
+  <div class="helprow"><span class="helpkey">V</span><span class="helpact">sim speed — cycle ×1 → ×2 → ×5 → ×1 (fixed-tick substeps; time stop keeps precedence, D38)</span></div>
   <div class="helprow"><span class="helpkey">Enter</span><span class="helpact">ring the wave from anywhere (starts the 60 s dusk, D12); at dusk/night it stacks the next wave — ringing it immediately on top of the field, unlimited (D32)</span></div>
   <div class="helprow"><span class="helpkey">1 – 7</span><span class="helpact">arm tower ghost for palette slots 1–7 (§1.5)</span></div>
   <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>

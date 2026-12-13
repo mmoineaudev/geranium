@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D37), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D38), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.15 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D37 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
+Spec **v1.16 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D38 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -58,6 +58,22 @@ walk 4.0, accel 40, friction 12, jump v₀ 7.0 (D24), auto-step 1.0 m (D31) — 
 +10 % multiplier still applies on top. The swept solver holds at the new speed: 0.2 m/frame at
 60 Hz, 1.2 m/frame at the Δt cap (G4 [6] no-tunnel wall green, containment 0 violations on both
 seeds). G4 [1] parses the §4.1 row, so the spec row and the constant moved in the same commit.
+
+**Game speed setting (D38):** the owner's "the game is too slow, it would deserve a speed setting
+(x2, x5)" ships as a **V** key cycling the whole simulation x1 → x2 → x5 → x1 (physical `KeyV`,
+AZERTY-safe via `event.code`, D17). Implementation law: **fixed-tick substeps** — at xN the loop
+runs N simulation steps per render frame, never a multiplied dt, so the 60/120 tick laws,
+determinism and every tick-counting gate stay valid (G5 [12d]: x1 vs x5 land byte-identical states
+on the real wave core). Whole-sim scaling per the ruling: player, enemies, wave director, day/dusk
+timers and projectile visual lives all ride sim time (a 0.15 s tracer lives 0.03 s real at x5 —
+published, not clamped). Time stop keeps precedence at any multiplier; the HUD shows "x2"/"x5"
+beside the wave text in both views, x1 shows nothing. G5 [12] asserts the cycle, the exact tick
+ratio in both views (Δtick = N×frames, ΔsimTime = N×Δreal), P-precedence and determinism. x5
+stress probe (wave-15 scene, 60 s, re-armed at the phase boundary): 0 dropped frames, p99 19.6 ms
+(vs the x1 baseline's 20.2 — no degradation under 5× sim load), heap band 0.18 MB; published
+caveat: at x5 the wave clears mid-phase (sim time runs 5× faster), so phase-B field density ends
+lower — the per-frame sim load stays exactly 5× (tick ratio 5.0000 under load). The x1
+double-soak baseline stays with the boss per D23.
 
 ## Division of labour
 

@@ -649,6 +649,7 @@ const island = decodeIslandData(
     Space: 'jump',
     Tab: 'toggleView', // P3 (§1.2): switch FPS ↔ TD view
     KeyP: 'toggleTimeStop', // P3 (§1.2): time stop (§1.10)
+    KeyV: 'cycleSpeed', // D38 (§1.2): sim speed — x1 → x2 → x5 → x1 (§1.10)
     Digit1: 'arm1', // P4 (§1.2): arm tower ghost for palette slots 1–7 (§1.5)
     Digit2: 'arm2',
     Digit3: 'arm3',
@@ -675,7 +676,7 @@ const island = decodeIslandData(
       if (got[code] !== want[code]) mismatch++;
     }
     if (mismatch > 0) fail(`${mismatch} binding(s) point at the wrong action`);
-    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + Digit1–7 + KeyH + Enter + KeyR/Q/F + Escape + F1 (23 codes → 22 actions)`);
+    else ok(`§1.2 bindings exact: WASD + both Shifts + Space + Tab + KeyP + KeyV + Digit1–7 + KeyH + Enter + KeyR/Q/F + Escape + F1 (24 codes → 23 actions)`);
   }
 
   // AZERTY safety (D17): the MOVEMENT cluster must be bound by physical

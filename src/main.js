@@ -571,6 +571,28 @@ function updateWaveHud() {
   seedsEl.textContent = seedText;
 }
 
+// --- D38 (§1.2 V row, §1.10): sim-speed indicator ------------------------------
+// "x2" / "x5" beside the wave text — the chip is view-independent DOM, so it
+// reads in BOTH views; x1 shows nothing (clean default). Written from the
+// real V key path AND every frame (signature-guarded), so a restart can
+// never stale it.
+const speedHudEl = document.getElementById('speedhud');
+let lastSpeedHud = -1;
+
+function updateSpeedHud() {
+  if (!speedHudEl) return;
+  const speed = simClock.speed;
+  if (speed === lastSpeedHud) return;
+  lastSpeedHud = speed;
+  if (speed === 1) {
+    speedHudEl.hidden = true;
+    speedHudEl.textContent = '';
+  } else {
+    speedHudEl.hidden = false;
+    speedHudEl.textContent = `x${speed}`;
+  }
+}
+
 // --- §1.13 (D27): next-wave composition preview — ALWAYS visible ---------------
 // Icons × counts of the next wave, day included (D27: "not only from dusk
 // onward"). The counts are the §4.2 published row (waveRow) — the same
@@ -1888,6 +1910,15 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     simClock.toggle();
     if (timeStopChip) timeStopChip.hidden = !simClock.stopped;
+  } else if (action === 'cycleSpeed') {
+    // D38 (§1.2 V row, §1.10): V cycles the sim speed x1 → x2 → x5 → x1.
+    // Fixed-tick substeps — the loop runs N steps per frame, never a
+    // multiplied dt (the tick laws + determinism stay valid). P / overlays
+    // keep precedence: a frozen clock takes 0 steps at any multiplier, so
+    // the freeze always wins while it holds.
+    e.preventDefault();
+    simClock.cycleSpeed();
+    updateSpeedHud();
   } else if (/^arm[1-7]$/.test(action)) {
     e.preventDefault();
     if (builder) {
@@ -2083,6 +2114,15 @@ window.GERANIUM = {
   },
   get renderFrames() {
     return frames;
+  },
+  // D38 sim-speed probes (read-only; G5 [12] asserts the tick ratio, the
+  // HUD indicator and the P-precedence through these + the real key path;
+  // simTick/simTime/timeStopped already existed for the time-stop probes).
+  get simSpeed() {
+    return simClock.speed;
+  },
+  get frameDtSum() {
+    return frameDtSum; // accumulated real dt — the tick-ratio denominator
   },
   get simTick() {
     return simClock.tick;
@@ -2378,15 +2418,38 @@ window.GERANIUM = {
 // --- main loop ---------------------------------------------------------------
 let lastMs = performance.now();
 let frames = 0;
+let frameDtSum = 0; // D38 probe: accumulated real dt (the tick-ratio denominator)
 renderer.setAnimationLoop((nowMs) => {
   const dt = Math.min((nowMs - lastMs) / 1000, FRAME_DELTA_CAP_S);
   lastMs = nowMs;
   frames++;
+  frameDtSum += dt;
 
   // The simulation clock: 0 while time is stopped (§1.10) OR while an
   // overlay owns the screen (P8 pause/homestead/run-over + D25 help — the
   // world freezes behind it). Camera, UI and build stay on real dt (§1.10).
-  const simDt = uiMode === 'game' ? simClock.step(dt) : 0;
+  //
+  // D38 — FIXED-TICK SUBSTEPS: at xN the loop runs N simulation steps per
+  // render frame (each step = one simClock.step(dt): tick +1, simTime +=
+  // dt). NO dt multiplication: the 60/120 tick laws, determinism (same seed
+  // + same step sequence as x1) and every tick-counting gate stay valid;
+  // render interpolation is untouched. Time stop + overlays keep
+  // precedence: a frozen clock returns 0, the batch ends at 0 steps, and
+  // the frozen frame keeps its old single 0-dt pass below.
+  let simDt = 0;
+  let simSteps = 0;
+  if (uiMode === 'game') {
+    for (let s = 0; s < simClock.speed; s++) {
+      const stepped = simClock.step(dt);
+      if (stepped === 0) break; // frozen (P / overlay) — precedence holds
+      simDt += stepped;
+      simSteps++;
+    }
+  }
+  // One 0-dt pass while frozen (simSteps = 0) — every frozen-frame side
+  // effect stays byte-identical to the pre-D38 loop.
+  const simPasses = simSteps > 0 ? simSteps : 1;
+  const passDt = simSteps > 0 ? dt : 0;
 
   // TD pan from the held WASD keys (§1.2: WASD pans in TD view).
   if (viewManager.mode === 'td' && player) {
@@ -2404,7 +2467,14 @@ renderer.setAnimationLoop((nowMs) => {
   // The builder drives the camera in FPS view; the view manager owns it in
   // TD + transitions. The player simulates only in FPS view (in TD, WASD
   // belongs to the camera — §1.2).
-  if (player && mode === 'fps') player.update(dt);
+  if (player && mode === 'fps') {
+    // D38: whole-sim scaling — the player rides the sim speed too: N fixed
+    // steps per frame while the sim runs. Frozen frames keep the old single
+    // real-dt pass (the controller has moved through time stop since P3 —
+    // D38 does not touch that law; P keeps precedence while frozen).
+    const playerPasses = simSteps > 0 ? simSteps : 1;
+    for (let s = 0; s < playerPasses; s++) player.update(dt);
+  }
   if (player) {
     const eye = player.getEyePose();
     viewManager.setFpsPose(eye.pos, eye.quat); // flights target live shoulders
@@ -2429,7 +2499,17 @@ renderer.setAnimationLoop((nowMs) => {
   // mirrors entity state into placeholder meshes.
   if (director) {
     structWorld.sync();
-    towerCombat.update(simDt, director.enemies);
+    // D38: the combat + director + fx integrations run once per sim
+    // substep — fixed tick, never a multiplied dt. passDt is dt while the
+    // sim runs and 0 on the frozen pass (the old single-call path); the
+    // intra-tick order is unchanged (combat fires on the tick's state,
+    // then the director moves the field, then the fx layer advances its
+    // sim-time lives — a tracer's visual life scales with sim time, D38).
+    for (let s = 0; s < simPasses; s++) {
+      towerCombat.update(passDt, director.enemies);
+      director.update(passDt);
+      towerFx.sync(passDt);
+    }
     // §3.3 heap contract: the browser consumes shot events through the
     // onEvent callback (towerFx), so the core's pull queue is dead weight
     // here — drain it every frame. Undrained, `pending` retained every
@@ -2441,8 +2521,6 @@ renderer.setAnimationLoop((nowMs) => {
     // truth. Cheap — geometry only rebuilds when the modelId changes.
     syncTowerMeshes();
     syncTowerAims(); // §4.3 traverse made visible (per-frame yaw read)
-    director.update(simDt);
-    towerFx.sync(simDt);
     // P8 (§1.12): the skin reads the night + Scout's Eyes context — phantoms
     // hide at night unless lit, and shimmer faintly with the meta upgrade.
     enemySkin.sync(director, viewManager.mode, {
@@ -2461,9 +2539,12 @@ renderer.setAnimationLoop((nowMs) => {
   // clock (time stop freezes reloads/rates); the day cycle too; held LMB
   // keeps firing at the §4.4 rate while the trigger is down (FPS view only,
   // never while the shop panel or a build ghost owns the mouse).
-  if (weaponCore) weaponCore.update(simDt);
+  // D38: both ride the fixed-tick substeps — N passes of dt per frame.
+  if (weaponCore) {
+    for (let s = 0; s < simPasses; s++) weaponCore.update(passDt);
+  }
   if (dayCycle && player) {
-    dayCycle.update(simDt, player.state.pos);
+    for (let s = 0; s < simPasses; s++) dayCycle.update(passDt, player.state.pos);
   }
   if (fireHeld && mode === 'fps' && !shopOpen && !(builder && builder.ghost.engaged)) {
     tryFire();
@@ -2475,13 +2556,19 @@ renderer.setAnimationLoop((nowMs) => {
   if (pickupMeshes && dayCycle) pickupMeshes.sync(dayCycle, dt);
   updateWeaponHud();
   updateDayHud();
+  updateSpeedHud(); // D38: sim-speed chip — fresh from ANY source (V, restart)
   refreshShopIfChanged();
 
   // P8 atmosphere (§2.3): day/night palette, sky, soft shadows, bird boids,
   // wind sway, pollen + procedural audio. Runs on the sim clock so it freezes
   // behind the pause/homestead/run-over overlays (§1.10) and animates with the
   // world during play; null-safe before the first run (day palette).
-  if (atmos) atmos.update(simDt, player ? player.state.pos : null);
+  // D38: the atmosphere rides the sim clock too — N passes per frame while
+  // the sim runs, one 0-dt pass while frozen (it freezes behind the
+  // pause/homestead/run-over overlays exactly as before).
+  if (atmos) {
+    for (let s = 0; s < simPasses; s++) atmos.update(passDt, player ? player.state.pos : null);
+  }
 
   // D35 (§1.15): inside + FPS view renders the zero-light interior scene;
   // everywhere else (island, TD, transitions, inside-in-TD) the island scene
