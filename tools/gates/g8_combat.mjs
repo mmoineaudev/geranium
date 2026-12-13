@@ -74,7 +74,7 @@ import { createCorridor } from '../../src/enemies/corridor.js';
 import { decodeIslandData } from '../../src/world/island.js';
 import { createBuilder } from '../../src/build/place.js';
 import { createStructureWorld } from '../../src/towers/structures.js';
-import { createTowerCombat, SHOT_VISUALS, SHOT_KINDS } from '../../src/towers/combat.js';
+import { createTowerCombat, SHOT_VISUALS, SHOT_KINDS, BOLT_RIG } from '../../src/towers/combat.js';
 import { createWeaponCore, samplePellets } from '../../src/player/weapons.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -136,6 +136,21 @@ function nearestTile(list, x, z, maxR = Infinity) {
   return best;
 }
 
+/**
+ * D36 (§4.9 shot-endpoint law) — the three-free mirror of skin.js renderYOf:
+ * ground = surface + half the chassis height (the §4.5 published 0.8 m
+ * creepling → +0.4), Moth = surface + fly 2.4 + half height 0.2, burrowed
+ * Mole = the 25 %-sink origin + half height. The gate's [11] assertions
+ * compare shot events against THIS law; G5 [11] proves the real mesh law
+ * (the merged model bboxes) in chromium against the same events.
+ */
+function fixtureRenderY(e) {
+  const surf = island.surfaceY(Math.floor(e.x), Math.floor(e.z));
+  if (e.type === 'moth') return surf + 2.4 + 0.2;
+  if (e.state === 'burrow') return surf - 0.5 * 0.25 + 0.5 * 0.5;
+  return surf + 0.4;
+}
+
 function makeWorld({ coins = 200000 } = {}) {
   const builder = createBuilder({ island, coins });
   const structWorld = createStructureWorld({
@@ -144,7 +159,7 @@ function makeWorld({ coins = 200000 } = {}) {
     builder,
     onStructureGone: () => {},
   });
-  const combat = createTowerCombat({ structures: structWorld });
+  const combat = createTowerCombat({ structures: structWorld, targetYOf: fixtureRenderY });
   return { builder, structWorld, combat };
 }
 
@@ -1642,9 +1657,156 @@ if (failures > 0) {
 }
 
 // ---------------------------------------------------------------------------
+// [11] D36 (§4.9) — 3D shot endpoints + barrel elevation. The combat core
+//      terminates shots on the target's rendered body centre (the fixture
+//      law mirrors skin.js renderYOf in pure Node) and elevates the bolt
+//      barrel around the published BOLT_RIG trunnion. The yaw traverse law,
+//      the aligned-gate and every gameplay number are untouched — sections
+//      [4]/[5] re-prove the core numbers on the same events.
+// ---------------------------------------------------------------------------
+{
+  let bad = 0;
+  const bBad = (m) => { bad++; fail(m); };
+
+  // Independent muzzle re-derivation — the gate recomputes BOLT_RIG itself
+  // (the published law), not via combat.js's helper.
+  const expectMuzzle = (s, aim, pitch) => {
+    const rig = BOLT_RIG[s.level] ?? BOLT_RIG[1];
+    const reach = rig.tipZ - rig.pivotZ;
+    const cy = Math.cos(aim);
+    const sy = Math.sin(aim);
+    const cp = Math.cos(pitch);
+    return {
+      x: s.x + cy * (rig.pivotZ + cp * reach),
+      y: s.rec.y + rig.pivotY + Math.sin(pitch) * reach,
+      z: s.z + sy * (rig.pivotZ + cp * reach),
+    };
+  };
+
+  // Elevation fixtures on the committed island (D7: one fixed island —
+  // deterministic). Downhill: the mountain slope (turret high, target low);
+  // uphill: the reverse. Bolt L1 range is 14 — the ring caps at 13.5.
+  function scanElevationPair(wantDown) {
+    const cands = tiles.buildable
+      .map(([x, z]) => ({ x, z, y: island.surfaceY(x, z) }))
+      .filter((t) => (wantDown ? t.y >= 10 : t.y < 8))
+      .sort((a, b) => (wantDown ? b.y - a.y : a.y - b.y))
+      .slice(0, 500);
+    let best = null;
+    for (const t of cands) {
+      for (let dx = -13; dx <= 13; dx++) {
+        for (let dz = -13; dz <= 13; dz++) {
+          const d = Math.hypot(dx, dz);
+          if (d < 6 || d > 13.5) continue;
+          const gx = t.x + dx;
+          const gz = t.z + dz;
+          if (gx < 1 || gz < 1 || gx >= GRID - 1 || gz >= GRID - 1) continue;
+          const gy = island.surfaceY(gx, gz);
+          const delta = wantDown ? t.y - gy : gy - t.y;
+          if (delta < 4) continue;
+          if (!best || delta > best.delta) best = { tx: t.x, tz: t.z, ty: t.y, gx, gz, gy, delta };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Place a bolt turret, fire once at `target`, verify the tracer law. */
+  function runElevationFixture(label, tx, tz, target, wantPitchSign) {
+    const { builder, structWorld, combat } = makeWorld();
+    let r = builder.place('bolt_turret', tx, tz);
+    if (!r.ok) {
+      const alt = nearestTile(tiles.buildable, tx, tz, 3);
+      if (alt) r = builder.place('bolt_turret', alt[0], alt[1]);
+    }
+    if (!r.ok) { bBad(`${label}: cannot place bolt turret (${r.reason})`); return; }
+    structWorld.sync();
+    const s = structWorld.structures().find((x) => x.towerId === 'bolt_turret');
+    const key = s.key;
+    combat.update(DT, [target]); // first tick: aim snaps (no debt), fires
+    const ev = combat.drainEvents().find((e) => e.kind === 'bolt_tracer');
+    if (!ev) { bBad(`${label}: no bolt_tracer after one tick`); return; }
+    const aim = combat.aimOf(key);
+    const pitch = combat.pitchOf(key);
+    const rig = BOLT_RIG[s.level] ?? BOLT_RIG[1];
+    // 1. 'to' == the target's rendered 3D position (ruling tolerance 0.1 m;
+    //    exact here — the provider contract is total).
+    const wantTo = { x: target.x, y: fixtureRenderY(target), z: target.z };
+    const toErr = Math.hypot(ev.to.x - wantTo.x, ev.to.y - wantTo.y, ev.to.z - wantTo.z);
+    if (toErr > 0.1) bBad(`${label}: tracer 'to' misses the target body centre by ${toErr.toFixed(3)} m`);
+    // 2. 'from' == the muzzle law, independently re-derived.
+    const wantFrom = expectMuzzle(s, aim, pitch);
+    const fromErr = Math.hypot(ev.from.x - wantFrom.x, ev.from.y - wantFrom.y, ev.from.z - wantFrom.z);
+    if (fromErr > 1e-9) bBad(`${label}: tracer 'from' ≠ BOLT_RIG muzzle (${fromErr.toExponential(2)} m)`);
+    // 3. pitch == atan2(body-centre − trunnion, horizontal), signed.
+    const horiz = Math.hypot(target.x - s.x, target.z - s.z);
+    if (horiz > 14) { bBad(`${label}: fixture drifted out of L1 range (${horiz.toFixed(1)} m)`); return; }
+    const wantPitch = Math.atan2(wantTo.y - (s.rec.y + rig.pivotY), horiz);
+    if (!near(pitch, wantPitch, 1e-9)) bBad(`${label}: pitch ${pitch.toFixed(6)} ≠ law ${wantPitch.toFixed(6)}`);
+    if (Math.sign(pitch) !== wantPitchSign || Math.abs(pitch) < 0.05) {
+      bBad(`${label}: pitch ${pitch.toFixed(4)} rad wrong sign/magnitude (want ${wantPitchSign > 0 ? 'up' : 'down'} > 0.05)`);
+    }
+    // 4. The endpoints really span 3D (not a horizontal line).
+    const horizSpan = Math.hypot(ev.to.x - ev.from.x, ev.to.z - ev.from.z);
+    const span3d = Math.hypot(ev.to.x - ev.from.x, ev.to.y - ev.from.y, ev.to.z - ev.from.z);
+    if (span3d <= horizSpan + 1e-9) bBad(`${label}: tracer is horizontal — no elevation in the endpoints`);
+    // 5. Hitscan still connects — the gameplay is untouched.
+    if (!(target.hp < 1e9)) bBad(`${label}: target took no damage — hitscan broken?`);
+    const dy = wantTo.y - (s.rec.y + rig.pivotY);
+    ok(`${label}: Δy ${dy >= 0 ? '+' : ''}${dy.toFixed(2)} m over ${horiz.toFixed(1)} m — pitch ${pitch.toFixed(4)} rad, ` +
+      `endpoint err ${toErr.toExponential(1)} m, muzzle err ${fromErr.toExponential(1)} m, span ${span3d.toFixed(2)} m 3D vs ${horizSpan.toFixed(2)} m horizontal`);
+  }
+
+  // (a) Elevated turret → valley target (downhill).
+  const down = scanElevationPair(true);
+  if (!down) bBad('D36: no downhill elevation fixture found on the committed island');
+  else {
+    runElevationFixture(
+      `D36 downhill (turret tile y=${down.ty} → target y=${down.gy})`,
+      down.tx, down.tz,
+      fatTarget('creepling', down.gx + 0.5, down.gz + 0.5),
+      -1,
+    );
+  }
+
+  // (b) Valley turret → elevated target (uphill).
+  const up = scanElevationPair(false);
+  if (!up) bBad('D36: no uphill elevation fixture found on the committed island');
+  else {
+    runElevationFixture(
+      `D36 uphill (turret tile y=${up.ty} → target y=${up.gy})`,
+      up.tx, up.tz,
+      fatTarget('creepling', up.gx + 0.5, up.gz + 0.5),
+      +1,
+    );
+  }
+
+  // (c) Moth flyer — the hover law (surface + fly 2.4 + half height) links.
+  {
+    const flat = tiles.buildable.find(([x, z]) => island.surfaceY(x, z) >= 1 && island.surfaceY(x, z) <= 4);
+    if (!flat) bBad('D36: no flat buildable tile for the Moth fixture');
+    else {
+      const tx = flat[0];
+      const tz = flat[1];
+      runElevationFixture(
+        'D36 Moth flyer (hover +2.4 m)',
+        tx, tz,
+        fatTarget('moth', tx + 8.5, tz + 0.5),
+        +1,
+      );
+    }
+  }
+
+  check(bad === 0, bad === 0
+    ? 'D36: 3D shot endpoints (muzzle → target body centre, fixture law) + barrel pitch on the BOLT_RIG trunnion; hitscan intact'
+    : `D36: ${bad} violation(s)`);
+  console.log(failures === 0 ? 'G8 section [11] GREEN' : `G8 RED after [11] (${failures})`);
+}
+
+// ---------------------------------------------------------------------------
 console.log('');
 if (failures === 0) {
-  console.log('G8: GREEN — §4.3/§4.4/§4.6 doc↔code, D20 visible fire, DPS ±5 %, specials, D14 destruction + rebuild, Geranium petals, P7 weapon laws');
+  console.log('G8: GREEN — §4.3/§4.4/§4.6 doc↔code, D20 visible fire, DPS ±5 %, specials, D14 destruction + rebuild, Geranium petals, P7 weapon laws, D36 3D shot endpoints + barrel elevation');
   process.exit(0);
 } else {
   console.log(`G8: RED (${failures} failure${failures === 1 ? '' : 's'})`);

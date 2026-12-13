@@ -62,17 +62,85 @@ export const SHOT_KINDS = Object.freeze(['bolt_tracer', 'frost_pulse', 'mortar_s
 
 const FLYER = 'moth'; // the only flyer (§4.5) — Mortar/Ember cannot touch it
 
+/**
+ * D36 (§4.9) — the bolt turret's published rig geometry. The committed models
+ * (tower_bolt_l1/l2/l3.glb) are single-node exports with the barrel baked
+ * into the base primitive — read-only rig inspection found NO pitchable
+ * group. Decoded from the GLBs (metre-scaled, foot at origin, barrel toward
+ * +z): the barrel axis height (pivotY), the elevation trunnion along +z
+ * (pivotZ) and the muzzle tip along +z (tipZ). The mesh layer pitches its
+ * head sub-group around the SAME trunnion, and this module terminates the
+ * tracer on the barrel tip — one law, two readers (G8 [11] re-derives both).
+ */
+export const BOLT_RIG = Object.freeze({
+  1: Object.freeze({ pivotY: 0.9, pivotZ: 0.55, tipZ: 1.63 }),
+  2: Object.freeze({ pivotY: 1.0, pivotZ: 0.55, tipZ: 1.83 }),
+  3: Object.freeze({ pivotY: 0.95, pivotZ: 0.6, tipZ: 1.88 }),
+});
+
+/** D36 — the mortar's tube mouth per level (the shell's launch point; the
+ *  mortar mesh does not track yaw, so the offset is a fixed +z). */
+const MORTAR_MUZZLE = Object.freeze({
+  1: Object.freeze({ y: 1.99, z: 0.71 }),
+  2: Object.freeze({ y: 2.31, z: 0.99 }),
+  3: Object.freeze({ y: 2.7, z: 1.25 }),
+});
+
+/** D36 — the arc coil's discharge height: the §4.9 chain's published visual
+ *  height, kept from the old fx estimate and now exact (tile top + this). */
+const ARC_MUZZLE_Y = 1.1;
+
 function normalizeAngle(a) {
   const TAU = Math.PI * 2;
   return ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 }
 
-export function createTowerCombat({ structures, onEvent = null, onSummon = null, dmgMulAt = null }) {
+export function createTowerCombat({ structures, onEvent = null, onSummon = null, dmgMulAt = null, targetYOf = null }) {
   let clock = 0; // sim seconds since core creation — event timestamps
-  const towerState = new Map(); // structure key → { cd, aim }
+  const towerState = new Map(); // structure key → { cd, aim, pitch }
   const bossState = new Map(); // boss uid → timer bag
   const shells = []; // mortar shells in flight { t, flightS, ... }
   const pending = []; // events awaiting drainEvents()
+
+  /**
+   * D36 (§4.9 shot-endpoint law): the target's rendered body-centre y. The
+   * browser wires the enemy skin's placement law (skin.js renderYOf — one
+   * law, two readers: the mesh draws the enemy at this y, the shot ends on
+   * it); the gates wire their own fixtures. Without a provider the event
+   * degrades to level flight at the tower's tile top — a published,
+   * deterministic degenerate that no shipped call site reaches.
+   */
+  const shotTo = (s, e) => ({
+    x: e.x,
+    y: targetYOf ? targetYOf(e) : (s.rec ? s.rec.y : 0),
+    z: e.z,
+  });
+
+  /** D36: the bolt barrel tip in world space — trunnion + reach along the
+   *  aimed (yaw) and elevated (pitch) axis. BOLT_RIG is the published law. */
+  function boltMuzzle(s, aim, pitch) {
+    const rig = BOLT_RIG[s.level] ?? BOLT_RIG[1];
+    const reach = rig.tipZ - rig.pivotZ;
+    const cy = Math.cos(aim);
+    const sy = Math.sin(aim);
+    const cp = Math.cos(pitch);
+    return {
+      x: s.x + cy * (rig.pivotZ + cp * reach),
+      y: (s.rec ? s.rec.y : 0) + rig.pivotY + Math.sin(pitch) * reach,
+      z: s.z + sy * (rig.pivotZ + cp * reach),
+    };
+  }
+
+  /** D36: the mortar tube mouth (the shell's launch point). */
+  function mortarMuzzle(s) {
+    const m = MORTAR_MUZZLE[s.level] ?? MORTAR_MUZZLE[1];
+    return { x: s.x, y: (s.rec ? s.rec.y : 0) + m.y, z: s.z + m.z };
+  }
+
+  /** D36: the arc coil's discharge point (tile top + the published height). */
+  function arcMuzzle(s) {
+    return { x: s.x, y: (s.rec ? s.rec.y : 0) + ARC_MUZZLE_Y, z: s.z };
+  }
 
   /**
    * P7 external damage multiplier hook (§4.7 War Bloom: "towers within 4
@@ -181,25 +249,40 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
     emit({
       kind: 'frost_pulse', visual: SHOT_VISUALS.frost_pulse,
       towerId: s.towerId, level: s.level, key: s.key,
-      from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z }, aoeR: c.aoeR,
+      // D36 (§4.9): the ring centres on the target's rendered body centre —
+      // `from` stays the tower's tile (the pulse is target-centred, not a
+      // directed shot; fx never reads it).
+      from: { x: s.x, z: s.z }, to: shotTo(s, target), aoeR: c.aoeR,
     });
     return true;
   }
 
   /** Bolt Turret: single target, traverse 90°/s, visible tracer (§4.9).
    *  The barrel tracks EVERY tick — traverse is continuous, not gated by the
-   *  fire cadence (§4.3 "traverse 90°/s"); fireBolt only checks alignment. */
+   *  fire cadence (§4.3 "traverse 90°/s"); fireBolt only checks alignment.
+   *  D36 (§4.9): the aim also gains PITCH toward the target's rendered body
+   *  centre — instant tracking (published choice: the §4.3 traverse law is
+   *  the mechanic and stays 90°/s; pitch is aim fidelity, it must not lag
+   *  the target). The yaw law, the aligned-gate and every fire number are
+   *  untouched. */
   function trackBolt(s, st, enemies, dt) {
     const c = TOWERS.bolt_turret.combat;
     const lvl = s.level - 1;
     const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
-    if (!target) return null;
+    if (!target) {
+      st.pitch = 0; // no target: rest position
+      return null;
+    }
     const want = Math.atan2(target.z - s.z, target.x - s.x);
     if (st.aim === null) st.aim = want; // first acquisition: no traverse debt
     const maxTurn = ((c.traverseDps * Math.PI) / 180) * dt;
     const err = normalizeAngle(want - st.aim);
     if (Math.abs(err) > maxTurn) st.aim += Math.sign(err) * maxTurn; // still swinging
     else st.aim = want;
+    const rig = BOLT_RIG[s.level] ?? BOLT_RIG[1];
+    const pivotY = (s.rec ? s.rec.y : 0) + rig.pivotY;
+    const horiz = Math.hypot(target.x - s.x, target.z - s.z);
+    st.pitch = horiz > 1e-9 ? Math.atan2(shotTo(s, target).y - pivotY, horiz) : 0;
     return { target, aligned: Math.abs(normalizeAngle(want - st.aim)) <= 1e-9 };
   }
 
@@ -214,7 +297,11 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
     emit({
       kind: 'bolt_tracer', visual: SHOT_VISUALS.bolt_tracer,
       towerId: s.towerId, level: s.level, key: s.key,
-      from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z },
+      // D36 (§4.9): 3D endpoints — from the muzzle (barrel tip, elevation-
+      // aware) to the target's rendered body centre. Hitscan damage above is
+      // unchanged; the endpoints are the visible-projectile law.
+      from: boltMuzzle(s, st.aim, st.pitch),
+      to: shotTo(s, target),
       lifeS: c.tracerS,
     });
     return true;
@@ -239,7 +326,11 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
     emit({
       kind: 'mortar_shell', visual: SHOT_VISUALS.mortar_shell,
       towerId: s.towerId, level: s.level, key: s.key,
-      from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z },
+      // D36 (§4.9): the arc spans muzzle → target position in 3D. The shell
+      // SIM state above stays 2D (splash is a horizontal-radius law — the
+      // gameplay is untouched; "cannot hit flyers" still holds).
+      from: mortarMuzzle(s),
+      to: shotTo(s, target),
       flightS: c.arcS,
     });
     return true;
@@ -254,14 +345,16 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
     st.cd = 1 / c.rate[lvl];
     const base = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
     const hit = new Set([target.uid]);
-    const segs = [{ from: { x: s.x, z: s.z }, to: { x: target.x, z: target.z } }];
+    // D36 (§4.9): segments span the endpoints' actual rendered y — coil
+    // discharge → target body centre → next body centre → ...
+    const segs = [{ from: arcMuzzle(s), to: shotTo(s, target) }];
     damageEnemy(target, base, { x: s.x, z: s.z }, 'tower');
     let cur = target;
     for (let i = 1; i < c.chains[lvl]; i++) {
       const next = nearestFrom(cur, c.jumpM, enemies, hit);
       if (!next) break;
       hit.add(next.uid);
-      segs.push({ from: { x: cur.x, z: cur.z }, to: { x: next.x, z: next.z } });
+      segs.push({ from: shotTo(s, cur), to: shotTo(s, next) });
       damageEnemy(next, base * Math.pow(1 - c.jumpFalloff, i), { x: cur.x, z: cur.z }, 'tower');
       cur = next;
     }
@@ -511,7 +604,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
       if (c.rate == null) continue; // Barricade / Beacon / Ember: no shots
       let st = towerState.get(s.key);
       if (!st) {
-        st = { cd: 0, aim: null };
+        st = { cd: 0, aim: null, pitch: 0 };
         towerState.set(s.key, st);
       }
       if (s.disabledT > 0) {
@@ -576,6 +669,13 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
      * visible).
      */
     aimOf: (key) => towerState.get(key)?.aim ?? null,
+    /**
+     * Probe read (browser mesh layer, D36 §4.9): the bolt barrel's current
+     * PITCH in radians — + = the target sits above the trunnion, 0 = rest /
+     * no target. The mesh layer turns it into head.rotation.x = −pitch (the
+     * models' barrels point +z; three's +rotation.x tips +z down).
+     */
+    pitchOf: (key) => towerState.get(key)?.pitch ?? 0,
     /** Probe read: the sim clock of the core. */
     get clock() {
       return clock;

@@ -59,7 +59,7 @@ import { createWaveDirector } from './enemies/waves.js';
 import { createCottage } from './enemies/cottage.js';
 import { createEnemySkin, enemyModelId, bossModelId } from './enemies/skin.js';
 import { createStructureWorld } from './towers/structures.js';
-import { createTowerCombat } from './towers/combat.js';
+import { createTowerCombat, BOLT_RIG } from './towers/combat.js';
 import { createTowerFx } from './towers/fx.js';
 import { createModelLoader } from './assets/glb-mesh.js';
 import { integrateRow } from './assets/loader.js';
@@ -907,6 +907,51 @@ function doInteract() {
 }
 
 /**
+ * D36 (§4.9): the bolt turret's elevating head. The committed rig
+ * (tower_bolt_l1/l2/l3.glb) is a single node with the barrel baked into the
+ * base primitive — read-only inspection found no pitchable group. The steel
+ * head housing and the amber muzzle are separate primitives and pitch
+ * together around the published trunnion (BOLT_RIG — the same law the
+ * combat core's muzzle endpoint uses). The dark barrel body stays
+ * horizontal: a model artifact — a rigged barrel group is B3 scope
+ * (t_745d1906). Returns the head group, or null when the rig changed shape
+ * (loud, never silent — elevation degrades, shots still link in 3D).
+ */
+function buildBoltHead(m, level) {
+  const rig = BOLT_RIG[level] ?? BOLT_RIG[1];
+  let housing = null;
+  let muzzle = null;
+  for (const child of m.children) {
+    if (!child.isMesh || !child.geometry) continue;
+    if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+    const bb = child.geometry.boundingBox;
+    // Amber muzzle: the rig's only emissive primitive.
+    const em = child.material?.emissive;
+    if (em && (em.r !== 0 || em.g !== 0 || em.b !== 0)) {
+      muzzle = child;
+      continue;
+    }
+    // Head housing: floats above the ground and is centred on the model
+    // axis (the base primitive touches y = 0; the wood mounts are off-axis).
+    if (bb.min.y > 0.05 && Math.abs(bb.min.x + bb.max.x) < 0.05 && Math.abs(bb.min.z + bb.max.z) < 0.05) {
+      housing = child;
+    }
+  }
+  if (!housing || !muzzle) {
+    console.error(`[D36] bolt turret L${level}: no pitchable head found in the rig — barrel elevation disabled`);
+    return null;
+  }
+  const head = new THREE.Group();
+  head.position.set(0, rig.pivotY, rig.pivotZ);
+  for (const part of [housing, muzzle]) {
+    part.position.set(0, -rig.pivotY, -rig.pivotZ); // geometry stays in model space
+    head.add(part);
+  }
+  m.add(head);
+  return head;
+}
+
+/**
  * One mesh per placed tower. §4.10/D16: the mesh is the B0 GLB model for the
  * tower's family+level (loaded through the manifest, cloned so geometry and
  * materials are shared); a missing/unloaded model falls back to the level's
@@ -943,6 +988,12 @@ function syncTowerMeshes() {
       }
       m.userData.isTower = true; // probe/gate counting (the ghost shares unitBox)
       m.userData.tileKey = k; // D27: TD click-selection maps a hit back to a tile
+      // D36 (§4.9): the bolt turret's elevating head rides the clone (an
+      // upgrade rebuilds it at the new level's trunnion — BOLT_RIG).
+      if (template && rec.towerId === 'bolt_turret') {
+        const head = buildBoltHead(m, rec.level);
+        if (head) m.userData.boltHead = head;
+      }
       towerMeshes.set(k, m);
       scene.add(m);
     }
@@ -987,6 +1038,10 @@ function syncTowerAims() {
     if (rec && rec.towerId === 'barricade') continue;
     const aim = towerCombat.aimOf(k);
     m.rotation.y = aim == null ? 0 : Math.PI / 2 - aim;
+    // D36 (§4.9): the bolt head elevates with the tracked pitch — negative
+    // because the models' barrels point +z and three's +rotation.x tips +z
+    // down; +pitch (target above) must lift the muzzle.
+    if (m.userData.boltHead) m.userData.boltHead.rotation.x = -towerCombat.pitchOf(k);
   }
 }
 
@@ -1424,6 +1479,10 @@ function startRun() {
   towerCombat = createTowerCombat({
     structures: structWorld,
     onEvent: (ev) => towerFx.onEvent(ev),
+    // D36 (§4.9): shot events are 3D — the target endpoint is the enemy's
+    // rendered body centre, straight from the skin's placement law (one law,
+    // two readers: the mesh draws the enemy at this y, the tracer ends on it).
+    targetYOf: (e) => enemySkin.renderYOf(e),
     // §4.7 War Bloom: towers within 4 tiles of the cottage +15 % damage for
     // one night (day.js owns the state; default null keeps G8's bare DPS).
     dmgMulAt: (x, z) => {
@@ -2106,6 +2165,12 @@ window.GERANIUM = {
   },
   get enemyMeshCount() {
     return enemySkin ? enemySkin.meshCount : 0;
+  },
+  // D36 (§4.9): the enemy skin instance — G5 [11] asserts the tracer
+  // endpoint against renderYOf, the body-centre law the combat core
+  // consumes (one law, two readers).
+  get enemySkin() {
+    return enemySkin;
   },
   // P8 mesh-integration probes (read-only; the browser smoke asserts the B1
   // enemies render as instanced GLBs and the B2 prop kit actually placed).

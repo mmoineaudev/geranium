@@ -1463,11 +1463,308 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [11] D36 (§4.9): tracer linkage across an elevation delta + barrel
+//      elevation under the real scene graph. The bolt turret goes through
+//      the real builder path on the best uphill pair the committed island
+//      offers; a Moth is injected through the real director spawn path and
+//      stepped into range (the placePlayer precedent — the gate drives real
+//      sim state); time stops (KeyP — the real binding) and ONE combat tick
+//      is driven through the probe, so the frozen tracer's endpoints are
+//      exact. Proof chain: the tracer's far endpoint == the skin's
+//      body-centre law (renderYOf) for the live Moth entity; the Moth's
+//      InstancedMesh translation == the published fly law (the drawn ground
+//      truth, independent of renderYOf); the bolt head's pitch rotation ==
+//      −pitchOf. The screenshot frames the fixture at the 30 m zoom clamp.
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G5_PORT || 8992) + 3;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1200);
+
+    // [11a] fixture scan in-page: the best uphill pair on the committed
+    //       island (D7-fixed) — turret on a buildable low tile, the Moth's
+    //       corridor path above it, ring 6-12 m, delta >= 4 m.
+    const fix = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      const island = G.island;
+      const corridor = G.corridor;
+      let best = null;
+      for (let d = 0; d <= corridor.lengthM; d += 4) {
+        const p = corridor.positionAt(d);
+        const py = island.surfaceY(Math.floor(p.x), Math.floor(p.z));
+        for (let dx = -12; dx <= 12; dx++) {
+          for (let dz = -12; dz <= 12; dz++) {
+            const dist = Math.hypot(dx, dz);
+            if (dist < 6 || dist > 12) continue;
+            const tx = Math.floor(p.x) + dx;
+            const tz = Math.floor(p.z) + dz;
+            if (tx < 1 || tz < 1 || tx > 382 || tz > 382) continue;
+            if (!G.builder.validityAt('bolt_turret', tx, tz).valid) continue;
+            const ty = island.surfaceY(tx, tz);
+            const delta = py - ty;
+            if (delta < 4) continue;
+            if (!best || delta > best.delta) best = { tx, tz, ty, d, px: p.x, pz: p.z, py, delta };
+          }
+        }
+      }
+      return best;
+    });
+    if (!fix) fail('[11a] no uphill elevation fixture found on the committed island');
+    else ok(`[11a] fixture: turret tile (${fix.tx},${fix.tz}) y=${fix.ty} → corridor d=${fix.d} y=${fix.py} — Δ ${fix.delta.toFixed(1)} m`);
+
+    // [11b] place the bolt turret through the real builder path (credit is
+    //       the real economy feed — the fixture never assumes start coins).
+    const placed = await page.evaluate(([tx, tz]) => {
+      const G = window.GERANIUM;
+      G.builder.credit(600);
+      const r = G.builder.place('bolt_turret', tx, tz);
+      return { ok: r.ok, reason: r.reason ?? null, y: r.y ?? null };
+    }, [fix.tx, fix.tz]);
+    if (!placed.ok) fail(`[11b] bolt turret placement refused: ${placed.reason}`);
+    else ok(`[11b] bolt turret placed at (${fix.tx},${fix.tz}) tile y=${placed.y} through the real builder path`);
+
+    // [11c] the Moth through the real director path: ring wave 1 (if not
+    //       already running), inject the spawn entry at the queue head —
+    //       the real spawnEntry consumes it on the next director tick.
+    await page.evaluate(() => {
+      const G = window.GERANIUM;
+      if (G.director.phase !== 'running') G.director.startWave(1);
+      G.director.queue.unshift({ typeId: 'moth', wave: 1, t: G.director.clock });
+    });
+    let moth = null;
+    for (let i = 0; i < 60 && !moth; i++) {
+      await sleep(100);
+      moth = await page.evaluate(() => {
+        const G = window.GERANIUM;
+        const e = G.director.enemies.find((x) => x.type === 'moth');
+        return e ? { uid: e.uid } : null;
+      });
+    }
+    if (!moth) fail('[11c] the injected Moth never spawned through the real director path');
+    else ok(`[11c] Moth spawned through the real director path (uid ${moth.uid})`);
+
+    // [11d] step the Moth to the fixture's corridor point. The Moth is a
+    //       FREE flyer (stepMoth integrates x/z straight gate→cottage — the
+    //       road is irrelevant to it), so the teleport writes x/z, not dist
+    //       (the placePlayer precedent — the gate drives real sim state).
+    //       Then time-stop (KeyP — the real binding): the frozen field
+    //       cannot move, so the tracer the probe tick fires below has exact
+    //       endpoints. The fixture sits ~12 m out — the Moth's 4 m dive
+    //       range never triggers.
+    await page.evaluate(([uid, x, z]) => {
+      const G = window.GERANIUM;
+      const e = G.director.enemies.find((q) => q.uid === uid);
+      if (e) {
+        e.x = x;
+        e.z = z;
+      }
+    }, [moth.uid, fix.px, fix.pz]);
+    await sleep(200);
+    await page.keyboard.press('KeyP');
+    await sleep(150);
+    const stopped = await page.evaluate(() => window.GERANIUM.timeStopped);
+    if (!stopped) fail('[11d] KeyP did not stop time');
+    const inRange = await page.evaluate(([uid, tx, tz]) => {
+      const G = window.GERANIUM;
+      const e = G.director.enemies.find((x) => x.uid === uid);
+      return e ? Math.hypot(e.x - (tx + 0.5), e.z - (tz + 0.5)) : Infinity;
+    }, [moth.uid, fix.tx, fix.tz]);
+    if (!(inRange <= 14)) fail(`[11d] Moth not within L1 range after the step: ${inRange.toFixed(2)} m`);
+
+    // [11e] ONE combat tick through the probe (cd drains, the turret fires);
+    //       the scene diff isolates the new shot mesh. Endpoints are
+    //       reconstructed from the mesh transform with three's own rotation
+    //       code (local +x is the shot axis — the fx law).
+    const shot = await page.evaluate(([uid]) => {
+      const G = window.GERANIUM;
+      const scene = G.scene;
+      const before = new Set();
+      scene.traverse((o) => before.add(o));
+      const moth = G.director.enemies.find((e) => e.uid === uid);
+      G.towerCombat.update(10, [moth]); // one tick: the frozen field fires once
+      const V3 = scene.position.constructor; // three's Vector3, from the page itself
+      const shots = [];
+      scene.traverse((o) => {
+        if (before.has(o) || !o.isMesh || !o.scale) return;
+        const dir = new V3(1, 0, 0).applyQuaternion(o.quaternion);
+        const len = o.scale.x;
+        const c = o.position; // shot meshes hang off the scene root — world == local
+        shots.push({
+          from: { x: c.x - (dir.x * len) / 2, y: c.y - (dir.y * len) / 2, z: c.z - (dir.z * len) / 2 },
+          to: { x: c.x + (dir.x * len) / 2, y: c.y + (dir.y * len) / 2, z: c.z + (dir.z * len) / 2 },
+        });
+      });
+      return {
+        shots,
+        moth: { x: moth.x, z: moth.z, renderY: G.enemySkin.renderYOf(moth) },
+      };
+    }, [moth.uid]);
+    if (!shot.shots.length) fail('[11e] the probe tick fired no shot mesh');
+
+    // [11f] the tracer law: the far endpoint equals the Moth's rendered body
+    //       centre (the ruling's 0.1 m tolerance — the fixture is frozen, so
+    //       the error is float dust), and the span carries the elevation.
+    let linkBad = 0;
+    let maxErr = 0;
+    let proofLine = null;
+    for (const s of shot.shots) {
+      const dA = Math.hypot(s.from.x - shot.moth.x, s.from.z - shot.moth.z);
+      const dB = Math.hypot(s.to.x - shot.moth.x, s.to.z - shot.moth.z);
+      const far = dA < dB ? s.from : s.to;
+      const near = dA < dB ? s.to : s.from;
+      const err = Math.hypot(far.x - shot.moth.x, far.y - shot.moth.renderY, far.z - shot.moth.z);
+      maxErr = Math.max(maxErr, err);
+      if (err > 0.1) { linkBad++; fail(`[11f] tracer endpoint misses the Moth body centre by ${err.toFixed(3)} m`); }
+      if (!(far.y > near.y + 0.5)) { linkBad++; fail(`[11f] tracer span carries no elevation: Δy ${(far.y - near.y).toFixed(2)} m`); }
+      proofLine = { err, dy: far.y - near.y, far, near };
+    }
+    if (!linkBad && proofLine) {
+      ok(`[11f] tracer links across the delta: endpoint error ${proofLine.err.toExponential(1)} m (tolerance 0.1 m), Δy ${proofLine.dy.toFixed(2)} m over the span — muzzle y ${proofLine.near.y.toFixed(2)} → Moth body centre y ${proofLine.far.y.toFixed(2)}`);
+    }
+
+    // [11g] the drawn ground truth: the Moth's InstancedMesh translation is
+    //       the published fly law (surface + 2.4) at the entity's x/z —
+    //       independent of renderYOf, straight from the instance matrix.
+    const inst = await page.evaluate(([uid]) => {
+      const G = window.GERANIUM;
+      const moth = G.director.enemies.find((e) => e.uid === uid);
+      let hit = null;
+      G.scene.traverse((o) => {
+        if (!o.isInstancedMesh || hit) return;
+        const mtx = new o.matrixWorld.constructor();
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, mtx);
+          const e = mtx.elements;
+          if (Math.abs(e[12] - moth.x) < 0.01 && Math.abs(e[14] - moth.z) < 0.01) {
+            hit = { x: e[12], y: e[13], z: e[14] };
+            break;
+          }
+        }
+      });
+      return hit ? { ...hit, surf: G.island.surfaceY(Math.floor(moth.x), Math.floor(moth.z)) } : null;
+    }, [moth.uid]);
+    if (!inst) fail('[11g] no InstancedMesh instance found at the Moth position — the skin does not draw it');
+    else if (Math.abs(inst.y - (inst.surf + 2.4)) > 0.001) {
+      fail(`[11g] Moth instance y=${inst.y.toFixed(3)} ≠ the published fly law ${inst.surf + 2.4} (surface ${inst.surf} + 2.4)`);
+    } else {
+      ok(`[11g] Moth instance matrix == the fly law: y ${inst.y.toFixed(3)} == surface ${inst.surf} + 2.4, x/z identity at the entity`);
+    }
+
+    // [11h] the barrel elevates: the bolt head exists and its rotation is
+    //       −pitchOf (the mesh layer's half of the BOLT_RIG law), pitched
+    //       UP toward the Moth above the trunnion. One frame is let settle
+    //       first: syncTowerAims copies pitch → head.rotation once per
+    //       frame, so an immediate read after the [11e] manual update could
+    //       catch a one-frame-stale rotation; after a settle the two are
+    //       exact (diag: diff 0.0e+0 across frames on the frozen fixture).
+    await sleep(160);
+    const head = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      let mesh = null;
+      G.scene.traverse((o) => {
+        if (o.userData && o.userData.isTower && o.userData.boltHead) mesh = o;
+      });
+      if (!mesh) return null;
+      const key = mesh.userData.tileKey;
+      return {
+        key,
+        headRotX: mesh.userData.boltHead.rotation.x,
+        pitch: G.towerCombat.pitchOf(key),
+      };
+    });
+    if (!head) fail('[11h] no bolt turret mesh with an elevating head in the scene');
+    else if (Math.abs(head.headRotX + head.pitch) > 1e-9) {
+      fail(`[11h] head rotation ${head.headRotX} ≠ −pitch ${-head.pitch}`);
+    } else if (!(head.pitch > 0.05)) {
+      fail(`[11h] bolt pitch ${head.pitch.toFixed(4)} rad — the Moth sits above, the barrel must elevate`);
+    } else {
+      ok(`[11h] barrel elevates: head rotation.x ${head.headRotX.toFixed(4)} == −pitch, pitch ${head.pitch.toFixed(4)} rad toward the Moth (${(head.pitch * 57.2958).toFixed(1)}° up)`);
+    }
+
+    // [11i] screenshot evidence: zoom to the 30 m clamp, pan the rig onto
+    //       the fixture midpoint, capture the frozen tracer frame. Pan
+    //       semantics (manager.js): rig.z −= forward·speed·dt, rig.x +=
+    //       strafe·speed·dt, speed = K × zoom — pan() does NOT clamp
+    //       forward/strafe, so one calibration call (measure speed) + one
+    //       exact call lands the rig on the midpoint (clampTarget keeps it
+    //       on the island; the fixture is inland).
+    const midX = (fix.tx + 0.5 + shot.moth.x) / 2;
+    const midZ = (fix.tz + 0.5 + shot.moth.z) / 2;
+    const framed = await page.evaluate(([mx, mz]) => {
+      const G = window.GERANIUM;
+      G.view.wheel(-100); // scroll-up zooms in — clamps at 30 m
+      const t0 = G.view.target;
+      G.view.pan(1, 0, 1); // calibration: measure the pan speed (m per unit·s)
+      const t1 = G.view.target;
+      const speed = Math.max(1e-6, Math.abs(t0.z - t1.z));
+      G.view.pan((t1.z - mz) / speed, (mx - t1.x) / speed, 1); // exact landing
+      const t = G.view.target;
+      return { x: t.x, z: t.z, zoom: G.view.zoom, speed };
+    }, [midX, midZ]);
+    await sleep(400);
+    if (Math.hypot(framed.x - midX, framed.z - midZ) > 2) {
+      fail(`[11i] rig did not frame the fixture: target (${framed.x.toFixed(1)}, ${framed.z.toFixed(1)}) vs midpoint (${midX.toFixed(1)}, ${midZ.toFixed(1)})`);
+    }
+    const shotPath = '/home/neo/.hermes/profiles/gamedev/cache/scratch/geranium-d36-tracer.png';
+    await page.screenshot({ path: shotPath });
+    ok(`[11i] tracer frame captured: ${shotPath} (zoom ${framed.zoom.toFixed(0)} m, rig on the fixture midpoint ±${Math.hypot(framed.x - midX, framed.z - midZ).toFixed(1)} m)`);
+
+    // [11j] console-error sweep over the whole D36 window (G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[11j] zero pageerror/console errors across boot + the full D36 tracer window');
+      } else {
+        fail(`[11j] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (e) {
+    fail(`[11] D36 tracer window crashed: ${e && e.message ? e.message : e}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), zero console errors, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights), D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), zero console errors, §1.10 constants match the doc.',
 );
 process.exit(0);

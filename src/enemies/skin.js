@@ -353,8 +353,37 @@ export function createEnemySkin({ scene, island, lightsProvider = null, modelLoa
     lastLive = liveCount;
   }
 
+  /**
+   * D36 (§4.9 shot-endpoint law): the enemy's rendered BODY-CENTRE y —
+   * exactly where the mesh layer draws it. One law, two readers: sync()
+   * places the instances by the origin rules below, and the combat core
+   * reads this (injected as targetYOf in main.js) to terminate tracers,
+   * shells and chains on the enemy instead of a terrain estimate.
+   *   instanced: origin = ground foot-at-surface / Moth hover / burrow
+   *   sink (the sync() laws); body centre = origin + (minY + height/2)×scale.
+   *   fallback (model missing): the chassis position IS the body centre.
+   */
+  function renderYOf(e) {
+    const vis = e.boss ? BOSS_VISUALS[e.bossId] : ENEMY_VISUALS[e.type];
+    const scale = e.boss ? 1 : e.generation > 0 ? BLOB_SPLIT_SCALE : 1;
+    const surfY = island.surfaceY(Math.floor(e.x), Math.floor(e.z));
+    const rec = instanced.get(kindKey(e));
+    if (rec) {
+      let y = surfY - rec.minY; // foot-at-surface whatever the model origin
+      if (vis?.fly) y = surfY + vis.fly;
+      if (e.state === 'burrow' && vis?.burrow) y = surfY - rec.height * BURLY_SINK_FRAC;
+      return y + (rec.minY + rec.height / 2) * scale;
+    }
+    const h = vis.h * scale;
+    let y = surfY + h / 2;
+    if (vis.fly) y = surfY + vis.fly + h / 2;
+    if (e.state === 'burrow' && vis.burrow) y = surfY - h * 0.25;
+    return y;
+  }
+
   return {
     sync,
+    renderYOf,
     /**
      * Tear down for a run restart (P8 §2.3): every instanced/phantom/
      * fallback mesh leaves the scene and the pools clear. The merged

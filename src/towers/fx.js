@@ -21,6 +21,12 @@
 import * as THREE from 'three';
 import { SHOT_VISUALS } from './combat.js';
 
+// D36 (§4.9): shot meshes are oriented along their 3D direction with a
+// quaternion (the +x box axis → the shot direction) — no Euler-order
+// ambiguity, no terrain estimates left in the shot path.
+const _X_AXIS = new THREE.Vector3(1, 0, 0);
+const _shotDir = new THREE.Vector3();
+
 // §4.9 hues — warning/accent families only (P5 skin parity).
 const HUE = Object.freeze({
   tracer: 0xffe08a, // bright amber-white
@@ -102,14 +108,21 @@ export function createTowerFx({ scene, island, structures }) {
     switch (ev.kind) {
       case 'bolt_tracer': {
         const m = acquire('tracer');
+        // D36 (§4.9): the event carries 3D endpoints — muzzle → target body
+        // centre — and the tracer spans them exactly. The old terrain-height
+        // estimates (surfY + 1.3 / + 0.5) are gone: on the flat island they
+        // rendered every tracer horizontal and detached from anything that
+        // was not at terrain level (the owner's D36 remark).
         const dx = ev.to.x - ev.from.x;
+        const dy = ev.to.y - ev.from.y;
         const dz = ev.to.z - ev.from.z;
-        const len = Math.hypot(dx, dz);
-        const y0 = surfY(ev.from.x, ev.from.z) + 1.3;
-        const y1 = surfY(ev.to.x, ev.to.z) + 0.5;
+        const len = Math.hypot(dx, dy, dz);
         m.scale.set(Math.max(len, 0.2), 0.07, 0.07);
-        m.position.set((ev.from.x + ev.to.x) / 2, (y0 + y1) / 2, (ev.from.z + ev.to.z) / 2);
-        m.rotation.set(0, Math.atan2(-dz, dx), Math.atan2(y1 - y0, Math.max(len, 0.001)));
+        m.position.set((ev.from.x + ev.to.x) / 2, (ev.from.y + ev.to.y) / 2, (ev.from.z + ev.to.z) / 2);
+        if (len > 1e-6) {
+          _shotDir.set(dx / len, dy / len, dz / len);
+          m.quaternion.setFromUnitVectors(_X_AXIS, _shotDir);
+        }
         setMat(m, 'tracer', HUE.tracer, 1);
         m.visible = true;
         scene.add(m);
@@ -119,7 +132,12 @@ export function createTowerFx({ scene, island, structures }) {
       case 'frost_pulse': {
         const m = acquire('pulse');
         m.rotation.x = -Math.PI / 2;
-        m.position.set(ev.to.x, surfY(ev.to.x, ev.to.z) + 0.15, ev.to.z);
+        // D36 (§4.9): the ring centres on the target's rendered y (the event
+        // always carries it — the provider contract is total; the surfY term
+        // below is the one defensive fallback left in the shot path, for a
+        // contract-violating event that would otherwise render NaN).
+        const ry = Number.isFinite(ev.to.y) ? ev.to.y : surfY(ev.to.x, ev.to.z) + 0.15;
+        m.position.set(ev.to.x, ry, ev.to.z);
         m.scale.setScalar(0.3);
         setMat(m, 'pulse', HUE.pulse, 0.9);
         m.visible = true;
@@ -136,8 +154,9 @@ export function createTowerFx({ scene, island, structures }) {
         active.push({
           mesh: m, kind: 'shell', life: vis.lifeS, maxLife: vis.lifeS,
           from: ev.from, to: ev.to,
-          y0: surfY(ev.from.x, ev.from.z) + 1.0,
-          y1: surfY(ev.to.x, ev.to.z) + 0.2,
+          // D36 (§4.9): the arc spans muzzle → target position in 3D.
+          y0: ev.from.y,
+          y1: ev.to.y,
           trail: null,
         });
         break;
@@ -156,13 +175,18 @@ export function createTowerFx({ scene, island, structures }) {
         // One segment mesh per jump — the §4.9 "chain segments" read.
         for (const seg of ev.segs ?? []) {
           const m = acquire('chain');
+          // D36 (§4.9): segments span the endpoints' actual rendered y
+          // (coil discharge → body centre → body centre ...), 3D-oriented.
           const dx = seg.to.x - seg.from.x;
+          const dy = seg.to.y - seg.from.y;
           const dz = seg.to.z - seg.from.z;
-          const len = Math.hypot(dx, dz);
-          const y = surfY(seg.from.x, seg.from.z) + 1.1;
+          const len = Math.hypot(dx, dy, dz);
           m.scale.set(Math.max(len, 0.2), 0.06, 0.06);
-          m.position.set((seg.from.x + seg.to.x) / 2, y, (seg.from.z + seg.to.z) / 2);
-          m.rotation.set(0, Math.atan2(-dz, dx), 0);
+          m.position.set((seg.from.x + seg.to.x) / 2, (seg.from.y + seg.to.y) / 2, (seg.from.z + seg.to.z) / 2);
+          if (len > 1e-6) {
+            _shotDir.set(dx / len, dy / len, dz / len);
+            m.quaternion.setFromUnitVectors(_X_AXIS, _shotDir);
+          }
           setMat(m, 'chain', HUE.chain, 1);
           m.visible = true;
           scene.add(m);

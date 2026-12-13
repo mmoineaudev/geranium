@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D35), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D36), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.13 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
+Spec **v1.14 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D36 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -40,6 +40,16 @@ anchors along the corridor and 95 glow flowers (1 per 1 200 dry land tiles) — 
 the census is unchanged (1 hemi + 1 sun + the 12-light pool; G2 [7] asserts it, G5 [10] proves
 the interior through the real F path). Class `interior` (≤ 8 000 tris / ≤ 12 m) is formalized in
 §4.10 + the loader caps (D41).
+
+**Turret shot linkage + barrel elevation (D36):** the owner's "projectiles from turrets do not
+link to enemies, they seem to fire horizontally" was a visual-fidelity gap — shot events carried
+2D endpoints and the fx layer *estimated* heights from terrain. Every shot kind now carries true
+3D endpoints: muzzle (barrel tip, elevation-aware) → the target's **actual rendered position**
+(the mesh layer's own body-centre law — `renderYOf`: hover for Moths, sink for burrowed Moles,
+surface + body centre for walkers). The bolt barrel **elevates** toward its target (instant pitch;
+the yaw traverse law is untouched) — the committed rig has no pitchable group, so the head
+sub-group pitches around the published `BOLT_RIG` trunnion (G8 [11] + G5 [11] assert endpoints,
+pitch and the fly law; a rigged barrel group is B3 scope). Gameplay numbers are byte-identical.
 
 ## Division of labour
 
