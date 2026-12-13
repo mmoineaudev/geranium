@@ -952,7 +952,7 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
       Object.assign(m.upgrades, over);
       return m;
     };
-    // purse → starting coins (50 base, +100/level)
+    // purse → starting coins (200 base — D40; +100/level)
     for (let lv = 0; lv <= 3; lv++) {
       if (startingCoins(mk({ purse: lv })) !== START_COINS + 100 * lv) { bad++; fail(`purse: level ${lv} starting coins wrong`); }
     }
@@ -1155,7 +1155,9 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
 //      Model: reqDPS(n) = waveEHP(n) / CLEAR_T_S (the EHP law is unchanged —
 //      D30 moved coins, not HP); availDPS(n) = cumCoins(n) × DPS_PER_COIN ×
 //      COVERAGE; ratio = availDPS/reqDPS. cumCoins is the published model
-//      input (D30: ×1.2 on every coin source, integer-rounded at source).
+//      input (D30: ×1.2 on every coin source, integer-rounded at source);
+//      D40: START_COINS 200 is NOT a term of this model — the start surplus
+//      rides on top of the baseline (branch 2, the D39 forage verdict reused).
 //      Integer cells round half-up-ish via Math.round, ratios to 2 decimals —
 //      the published table's own convention (verified against the pre-D30
 //      rows: 5.61 = round2(140 × 0.1283…/3.2), etc.).

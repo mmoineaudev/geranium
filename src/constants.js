@@ -245,7 +245,7 @@ export function waveRow(n) {
 export const DAY_LENGTH_S = 240; // §4.1: day ≈ 4 min, or until bell/Enter (D12)
 export const DUSK_LENGTH_S = 60; // §4.1: dusk window (D12) <amber>
 export const COTTAGE_HP = 100; // §4.1: no base-game repair <amber>
-export const START_COINS = 50; // §4.1 <amber> — NOT income: the starting grant, D30 leaves it
+export const START_COINS = 200; // §4.1 <amber> — NOT income: the starting grant, D40: 50 → 200 (owner: "approve the start at 200 coin"; ×4)
 export const ONE_TIME_ROCK_PAYOUT = 108; // §4.1 note: "+≈108 one-time rock payout" (D30: 90 ×1.2) <amber>
 export const DAY_INCOME_MIN = 599; // §4.1: 599–1066 coins typical sweep (D39 re-derivation: stash ×10; D30: 108–192; G9 band)
 export const DAY_INCOME_MAX = 1066; // D39 re-derivation (was 192, D30: 160 ×1.2)
@@ -602,7 +602,8 @@ export const META_SCHEMA_VERSION = 1; // §4.11 "schema": 1
 export const META_ORDER = Object.freeze(['purse', 'roots', 'hands', 'thumb', 'bell', 'scout']);
 
 /**
- * §1.12 adopted catalog (D21). perLevel/costs are the published cells:
+ * §1.12 adopted catalog (D21). perLevel/costs are the published cells —
+ * base starting coins 200 (D40); purse adds on top, L3 effective start 500:
  *   purse  +100 starting coins/level        cap 3   150 / 300 / 450
  *   roots  cottage self-repairs +5 HP/dawn  cap 2   250 / 500
  *   hands  placement 25 % / 50 % faster     cap 2   250 / 500

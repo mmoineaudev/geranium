@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D39), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D40), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.17 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D39 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
+Spec **v1.18 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D40 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -87,6 +87,15 @@ convention that produced the old values (20-day deterministic draws: mean 833.75
 as such, and no derivation from the published income constants reproduces it — so the table and the
 ratio band [1.2, 6.8] are **unchanged**; the ×10 forage surplus rides on top of the baseline model
 by design (a full stash sweep alone: 600–4800 coins/day).
+
+**Start at 200 coins (D40):** the owner's "approve the start at 200 coin" ships as `START_COINS`
+50 → 200 (×4). The Homestead Purse stacks on top, unchanged: starting coins = 200 + 100 × purse
+level — effective start at purse L3 = **500**. Grounding verdict (D39's reused): the §4.2 cumCoins
+table is an adopted input and the grant is **not** a term of the model — G9 [10] recomputes every
+derived row from the cells plus the wave constants alone, D30 scaled the column ×1.2 while the
+runtime grant stayed 50, and no published derivation reproduces any cell — so the table and the
+ratio band [1.2, 6.8] are **unchanged**; the +150 starting surplus rides on top of the baseline
+model by design, the same framing as the D39 forage surplus.
 
 ## Division of labour
 

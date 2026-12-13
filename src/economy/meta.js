@@ -156,7 +156,7 @@ export function endRun(state, { wavesSurvived = 0, coinsEarned = 0 } = {}) {
 // reads it per frame). Hands speeds the build stamp — the multiplier is
 // published here; the stamp animation it drives is the render phase's.
 
-/** §1.11 starting coins: 50 + 100/level (purse). */
+/** §1.11 starting coins: 200 + 100/level (purse; D40 base 50 → 200). */
 export function startingCoins(state) {
   return START_COINS + META_UPGRADES.purse.perLevel * (state.upgrades.purse ?? 0);
 }
