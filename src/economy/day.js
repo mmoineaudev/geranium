@@ -2,7 +2,7 @@
 //
 // Three-free: G9 gates the exact code main.js runs. Owns the run's clock
 // beyond the wave:
-//   DAY   — free roam; forage 10 coin stashes (6–48), mine 8 rocks (18–48,
+//   DAY   — free roam; forage 10 coin stashes (60–480, D39 ×10), mine 8 rocks (18–48,
 //           ONE payout per rock per day, §4.7), grab 3–5 buff pickups
 //   DUSK  — bell/Enter (§1.2/D12) starts the 60 s window; uncollected buffs
 //           fade at its start; the collected "until dusk" buffs end with it

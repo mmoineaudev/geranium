@@ -247,8 +247,8 @@ export const DUSK_LENGTH_S = 60; // §4.1: dusk window (D12) <amber>
 export const COTTAGE_HP = 100; // §4.1: no base-game repair <amber>
 export const START_COINS = 50; // §4.1 <amber> — NOT income: the starting grant, D30 leaves it
 export const ONE_TIME_ROCK_PAYOUT = 108; // §4.1 note: "+≈108 one-time rock payout" (D30: 90 ×1.2) <amber>
-export const DAY_INCOME_MIN = 108; // §4.1: 108–192 coins typical sweep (D30: 90–160 ×1.2; G9 band)
-export const DAY_INCOME_MAX = 192;
+export const DAY_INCOME_MIN = 599; // §4.1: 599–1066 coins typical sweep (D39 re-derivation: stash ×10; D30: 108–192; G9 band)
+export const DAY_INCOME_MAX = 1066; // D39 re-derivation (was 192, D30: 160 ×1.2)
 export const SEEDS_PER_WAVE = 10; // §4.1: waves × 10 + coins // 100 <amber>
 export const SEEDS_COIN_DIVISOR = 100;
 export const TOWER_REBUILD_FRACTION = 0.5; // §4.1: 50 % of base cost (D14) <amber>
@@ -259,10 +259,10 @@ export const BOLT_L1_COST = 120;
 export const DPS_PER_COIN = BOLT_L1_DPS / BOLT_L1_COST; // §4.1: ≈ 0.367
 export const RATIO_BAND_MIN = 1.2; // §4.1: coverage-folded availDPS/reqDPS band
 export const RATIO_BAND_MAX = 6.8; // D30: 6.0 → 6.8 — cumCoins ×1.2 scales every ratio (owner order)
-// §4.7 daily pickups (adopted counts, D21; D30 values ×1.2, integer-rounded)
+// §4.7 daily pickups (adopted counts, D21; D30 values ×1.2, integer-rounded; D39: stashes ×10)
 export const STASH_COUNT = 10;
-export const STASH_COIN_MIN = 6; // D30: 5 → 6
-export const STASH_COIN_MAX = 48; // D30: 40 → 48
+export const STASH_COIN_MIN = 60; // D39: 6 → 60 (owner order: chest money ×10; D30: 5 → 6)
+export const STASH_COIN_MAX = 480; // D39: 48 → 480 (owner order: chest money ×10; D30: 40 → 48)
 export const ROCK_COUNT = 8;
 export const ROCK_PAYOUT_MIN = 18; // D30: 15 → 18
 export const ROCK_PAYOUT_MAX = 48; // D30: 40 → 48

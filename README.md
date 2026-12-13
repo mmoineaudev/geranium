@@ -5,12 +5,12 @@ the wave comes down the single drawn road and you fight it two ways at once — 
 the defence, first-person to pull the trigger yourself. Endless: the score is the wave you died on.
 
 **The specification is the source of truth:** [`SPEC.html`](SPEC.html) — open it in a browser.
-It carries the owner decision log (D1–D38), the published wave/economy tables, the gate registry
+It carries the owner decision log (D1–D39), the published wave/economy tables, the gate registry
 and the Blender asset-manifest contract.
 
 ## Status
 
-Spec **v1.16 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D38 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
+Spec **v1.17 — owner-approved 2026-12-10 (D1–D22); D23–D27 ratified 2026-12-11, D28–D34 ratified 2026-12-12, D35–D39 ratified 2026-12-13**. Pipeline **P0–P8 complete**, B0–B3 assets
 shipped, owner taste reviews closed; all committed gates **G1–G12 green**. The repo awaits final
 acceptance and the **v1.0.0** tag.
 
@@ -74,6 +74,19 @@ stress probe (wave-15 scene, 60 s, re-armed at the phase boundary): 0 dropped fr
 caveat: at x5 the wave clears mid-phase (sim time runs 5× faster), so phase-B field density ends
 lower — the per-frame sim load stays exactly 5× (tick ratio 5.0000 under load). The x1
 double-soak baseline stays with the boss per D23.
+
+**Chest money ×10 (D39):** the owner's "chest money should be x10" ships as
+`STASH_COIN_MIN/MAX` 6 → 60 and 48 → 480 (×10 on the committed D30 values; ×10 of the original
+base 5–40 would be 50–400 — within rounding distance, 60–480 takes it). Counts, daily
+randomization and the determinism laws are untouched — the owner said *chest*, so rocks and buffs
+stay put. The day-income band is a per-item-value contract, so it re-derives: the typical 1/4-
+coverage sweep expectation moves 133.5 → 741 coins/day, the §4.1 band **108–192 → 599–1066**, and
+G9 [4]'s documented per-day envelope **[72, 240] → [234, 1536]** under the same published
+convention that produced the old values (20-day deterministic draws: mean 833.75, per-day
+[300, 1401]). Grounding verdict: the §4.2 cumCoins table is an **adopted input** — G9 [10] reads it
+as such, and no derivation from the published income constants reproduces it — so the table and the
+ratio band [1.2, 6.8] are **unchanged**; the ×10 forage surplus rides on top of the baseline model
+by design (a full stash sweep alone: 600–4800 coins/day).
 
 ## Division of labour
 

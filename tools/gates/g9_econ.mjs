@@ -17,7 +17,8 @@
 //       Pip's reserve is infinite and free
 //   [4] day-income band (§1.6/O3/R11): §4.7 counts + ranges and the §4.1
 //       day-income row parsed live from SPEC.html; the typical-sweep income
-//       curve stays in the published 108–192 band (D30: 90–160 ×1.2) over
+//       curve stays in the published 599–1066 band (D39 re-derivation: the
+//       stash term ×10 on the owner order; D30: 90–160 → 108–192) over
 //       20 simulated days
 //   [5] buff expiry at dusk (§4.7/D12): uncollected buffs fade when the bell
 //       rings, "until dusk" buffs end with it, War Bloom ends at dawn, Gold
@@ -41,15 +42,17 @@
 //       [1.2, 6.8] and the published cells match the recompute exactly —
 //       the doc↔code drift alarm the §4.1 row promises ("G7/G9")
 //
-// The income band is an EXPECTED-VALUE target (§1.6: "108–192 coins typical
-// sweep", D30 ruling — the D21/O3 90–160 band ×1.2 on every coin source).
-// Per-day strictness is arithmetically impossible under the published
-// per-item ranges: a FULL sweep already bottoms out at 10×6 + 8×18 = 204 >
-// 192, and any partial policy has uniform-value variance wide enough to
-// cross 108/192 on individual days. G9 therefore asserts the 20-day MEAN
-// inside the published band plus a documented per-day envelope [72, 240]
-// (the pre-D30 [60, 200] envelope ×1.2) — drift in either direction (too
-// rich / too poor, R11) breaks it.
+// The income band is an EXPECTED-VALUE target (§4.1 "Day income target":
+// "599–1066 coins typical sweep", D39 re-derivation — the stash term ×10 on
+// the owner order; D30: 90–160 → 108–192). Per-day strictness is
+// arithmetically impossible under the published per-item ranges: the typical
+// 1/4-coverage sweep spans a theoretical [156, 1536] per day (2–3 stashes ×
+// [60,480] + 2 rocks × [18,48]) — far wider than the band — so G9 asserts
+// the 20-day MEAN inside the published band plus a documented per-day
+// envelope [234, 1536] (the published convention: floor = 1.5 × the
+// theoretical per-day minimum, ceiling = the theoretical per-day maximum —
+// the same convention gives the pre-D30 [60, 200] and the D30 [72, 240]) —
+// drift in either direction (too rich / too poor, R11) breaks it.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G8: numbered checks, loud
 // failure, no silent passes. P8 lands the meta section [9] (§3.1 gate
@@ -504,11 +507,14 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
   const mean = incomes.reduce((a, b) => a + b, 0) / incomes.length;
   const min = Math.min(...incomes);
   const max = Math.max(...incomes);
-  // Documented per-day envelope: the pre-D30 [60, 200] ×1.2 (D30 ruling).
-  const ENV_MIN = 72;
-  const ENV_MAX = 240;
+  // Documented per-day envelope (D39 re-derivation): floor = 1.5 × the
+  // theoretical per-day minimum (2×60 + 2×18 = 156 → 234), ceiling = the
+  // theoretical per-day maximum (3×480 + 2×48 = 1536) — the published
+  // convention (it gives the pre-D30 [60, 200] and the D30 [72, 240]).
+  const ENV_MIN = 234;
+  const ENV_MAX = 1536;
   if (!(mean >= DAY_INCOME_MIN && mean <= DAY_INCOME_MAX)) {
-    bBad(`income band: 20-day mean ${mean.toFixed(1)} outside the published ${DAY_INCOME_MIN}–${DAY_INCOME_MAX} (§1.6/O3, D30)`);
+    bBad(`income band: 20-day mean ${mean.toFixed(1)} outside the published ${DAY_INCOME_MIN}–${DAY_INCOME_MAX} (§4.1 row, D39)`);
   }
   if (min < ENV_MIN || max > ENV_MAX) {
     bBad(`income envelope: day range [${min}, ${max}] outside the documented [${ENV_MIN}, ${ENV_MAX}] envelope`);
@@ -1228,7 +1234,7 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
 // ---------------------------------------------------------------------------
 console.log('');
 if (failures === 0) {
-  console.log('G9: GREEN — ledger conservation (20 days), paid-ammo caps (D15), day-income band 108–192 (D30), buff dusk expiry, rock law, determinism + daily-random loot, dawn income, ratio band [1.2, 6.8], meta (§1.11/§1.12/§4.11)');
+  console.log('G9: GREEN — ledger conservation (20 days), paid-ammo caps (D15), day-income band 599–1066 (D39), buff dusk expiry, rock law, determinism + daily-random loot, dawn income, ratio band [1.2, 6.8], meta (§1.11/§1.12/§4.11)');
   process.exit(0);
 } else {
   console.log(`G9: RED (${failures} failure${failures === 1 ? '' : 's'})`);
