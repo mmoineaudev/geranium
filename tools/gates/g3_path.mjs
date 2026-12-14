@@ -344,7 +344,7 @@ for (let z = 0; z < grid; z++) {
 //     elevation). The two transition windows are published — a 10 m cliff exit
 //     cannot be flush with 4 m ground — their measured faces are printed,
 //     never hidden. D29 window re-derivation (old→new): W1 cave/ramp [0,56] →
-//     [0,64] (the ramp now ends at staircase s=62.2, not 54); W2 cottage
+//     [0,64] (the ramp ends at staircase s=62.7); W2 cottage
 //     approach [L−24, L] → [staircase−26, end] (the final grade is keyed on
 //     the staircase arclength, ~1124→1150, not the authored length scale).
 // ---------------------------------------------------------------------------
@@ -355,7 +355,7 @@ for (let z = 0; z < grid; z++) {
     sOf.push(sOf[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
   }
   const STAIR = sOf[sOf.length - 1];
-  const W1_MAX = 64; // cave floor + exit lip + 36 m ramp (ends staircase s=62.2) + margin
+  const W1_MAX = 64; // cave floor + exit lip + 36 m ramp (ends staircase s=62.7) + margin
   const W2_MIN = STAIR - 26; // 22 m final grade + plateau + margin (staircase scale)
   const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   let measured = 0;
@@ -413,10 +413,11 @@ for (let z = 0; z < grid; z++) {
 //     centreline is ~1 m spaced, so this is the polyline's 25 m Minkowski
 //     coverage); denominator = 384×384 = 147 456 cells; quadrant share
 //     denominator = 192×192 = 36 864. Old→new: coverage 17.8 % → ≥25 %
-//     (measured 31.8 %), NE quadrant 0.0 % → used. V2-A path redraw
-//     (2026-12-14, owner ruling "gentler curves"): the 3.413× serpentine
-//     becomes a 2.43× horseshoe — coverage 26.6 % (≥25 % stands), all four
-//     quadrants still carry route presence.
+//     (measured 31.8 %), NE quadrant 0.0 % → used. V2-A turny-path iteration
+//     (2026-12-14, owner verdict #2 "more turny, irregular, rounded + sharp,
+//     at least 8 turns"): the 3.413× serpentine → 2.43× horseshoe → 2.416×
+//     turny route with 13 irregular turns (4 sharp / 9 rounded) — coverage
+//     25.6 % (≥25 % stands), all four quadrants still carry route presence.
 // ---------------------------------------------------------------------------
 {
   const R = 25;

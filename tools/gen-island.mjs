@@ -40,9 +40,9 @@
 //   → west cliff ridge framing the gate
 //   → pond (90,250) r≈12 apron + bowl
 //   → cottage plateau (300,300) flattened 12×12 at 8 m
-//   → road corridor grading (3 tiles wide, ≈756 m full-penetration route,
+//   → road corridor grading (3 tiles wide, ≈752 m full-penetration route,
 //     gate→cottage; stepped profile over the terraces — D29 machinery, V2-A
-//     path-redraw geometry: gentler curves, sinuosity 2.43×)
+//     turny-path geometry: 13 irregular turns, sinuosity 2.416×)
 //   → gate cave-mouth carve following the road
 //   → surface materials, masks (path/water/buildable), prop zones, landmarks.
 //
@@ -222,100 +222,146 @@ const A = {
   // tile. Grass tufts + the old prop_flower zones are retired (D44 — the v2
   // flower batch is the B5 asset card; placeholders render until then).
   flowerField: { densityDiv: 80, salt: 0x4f17 },
-  // Road waypoints — V2-A PATH REDRAW (owner verdict 2026-12-14, verbatim:
-  // "the path needs to be redrawn, it's not that good" → "Too winding — redraw
-  // with gentler curves (keep island coverage, lower sinuosity toward ~2.0–2.5)").
+  // Road waypoints — V2-A TURNY-PATH ITERATION (owner verdict #2, 2026-12-14,
+  // verbatim: "I would like the path more turny, but irregular, it should
+  // have rounded parts and sharp edges, at least 8 turns"). This supersedes
+  // the "gentler curves / ~2.0–2.5 band" direction (verdict #1) as a hard
+  // target: the character ask is now distinct, irregular turns with varied
+  // curvature — not a uniform meander, not over-smoothed. The 25-waypoint
+  // smooth horseshoe (sinuosity 2.427, ONE countable turn) becomes a 22-waypoint
+  // turny route with 13 countable turns (≥30° deflection): 4 SHARP (118° north
+  // turn at (165,281) — the signature corner; 75° S-curve swing; 73° north-row
+  // entry; 72° sweep entry) + 9 rounded (30–56°), irregular in angle AND
+  // spacing (legs 17–53 m), with long straights as breather rhythm (cave exit
+  // run, south row, north row ~190 m, sweep south run).
   // The D29 full-penetration TOPOLOGY stands (gate→cottage, all four quadrants,
-  // ≥25 % coverage, D26 sinuosity floor ≥2.0, single walkable component), but the
-  // 3.413× switchback serpentine is replaced by a smooth horseshoe: cave mouth
-  // (8,192) → cliff exit (34,202) → pond shore (78,262), 16.4 m from the bowl
-  // centre (never through the water) → deep south row (172,300) → north up the
-  // west-middle (the mountain keep-out held at ≥47.1 m footprint clearance; the
-  // north leg is rerouted to x ≈ 126–140 so the whole climb stays 42.4–48.8 m
-  // from the 22 m hill peak — outside its 40 m valley-cut exemption, so the
-  // cut-side grades below can always lower ground and the 22 m peak stays
-  // untouched terrain) → north row across the top → east sweep down → cottage
-  // (300,300).
-  // Authored length 755.6 m = 2.427× the 311.33 m straight line — inside the
-  // owner's 2.0–2.5 band (the coverage floor forces length at this topology's
-  // ~91 % disc efficiency, so 2.43× IS the gentle end of the feasible band:
-  // ≥25 % coverage needs ≥~772 m staircase at 90.9 % efficiency); 25 m coverage
-  // 26.5 % (D29 ≥25 % stands); bbox 322 × 204 m; no switchback rows — the D29
-  // route's 2089 sub-45 m self-approach pairs drop to 97 at ≥31.2 m, disc
-  // efficiency 78.9 % → 90.9 %. The D8 first leg (8,192)→(34,202) keeps the
-  // G3 [4c/4d] / G4 [6d] wall-test region (z 190–205, x 2–32) and the cave
-  // carve unchanged. The generator resamples at 1 m; profile keys below are
+  // ≥25 % coverage, D26 sinuosity floor ≥2.0, single walkable component):
+  // cave mouth (8,192) → cliff exit (34,202) → rounded arc around the pond's
+  // NE shoulder (76,236)/(94,230)/(108,240) — 17.5 m min from the bowl centre,
+  // never through the water → SSE descent (122,273) → ENE straight → SHARP
+  // 118° north turn (165,281) → S-curve climb up the west-middle (mountain
+  // footprint clearance ≥46.4 m; the whole climb stays ≥42 m from the 22 m
+  // hill peak — outside its 40 m valley-cut exemption) → SHARP 73° bend onto
+  // the north row (124,120) → ~190 m north row (z ≈ 106–112) → SHARP 72°
+  // sweep entry (292,112) → south run down the east side (303,162)/(317,218)/
+  // (326,270) → 51° final bend → cottage (300,300).
+  // Authored length 752.1 m = 2.416× the 311.33 m straight (D26 ≥2.0; the
+  // superseded 2.0–2.5 band is no longer a hard target); coverage 25.6 %
+  // (D29 ≥25 %); staircase 808.2 m / authored = 1.075 (G7 ±10 % band);
+  // bbox 318 × 194 m. The D8 first leg (8,192)→(34,202) keeps the G3 [4c/4d]
+  // / G4 [6d] wall-test region (z 190–205, x 2–32) and the cave carve
+  // unchanged. The generator resamples at 1 m; profile keys below are
   // staircase arclengths.
   waypoints: [
-    [8, 192], // cave mouth (cliff side, floor 10)
-    [34, 202], // cliff exit — blend zone x 22–30
-    [60, 232], // west-middle descent (10 m band)
-    [78, 262], // pond SHORE — 16.4 m from (90,250), on the apron
-    [108, 282], // pond shore east (10 m band)
-    [145, 298], // south row west
-    [172, 300], // south row east end — the turn north (the only ~100° bend)
-    [160, 268], // leaving the south row (14 m band)
-    [145, 238], // north-west climb (mountain keep-out ≥46.8 m)
-    [135, 208], // 14 → 18 grade at the d′ = 75 crossing (s ≈ 277)
-    [130, 178], // hill foot west — 48.8 m from (170,150), cut applies
-    [126, 158], // plateau west edge — the d′ = 75 exit sits ~2 m north, 44.7 m from the hill (cut applies: the reroute keeps the whole north leg OUT of the hill's 40 m valley-cut exemption)
-    [128, 140], // leaving the 18 m plateau (43.2 m from the hill)
-    [140, 120], // north row approach (42.4 m — influence-zone add = 0, cut applies)
-    [165, 105], // north row west (14 m band)
-    [180, 102], // north row mid (14 m band)
-    [220, 96], // north row — the island's northern edge of route
-    [258, 102], // north row east (NE quadrant)
-    [288, 118], // leaving the north row (14 → 10 at the d′ = 115 exit, s ≈ 585)
-    [310, 145], // east sweep north (10 m band)
-    [324, 178], // east side
-    [330, 212], // due east — the sweep's far edge
-    [328, 246], // south-east
-    [318, 274], // turning in to the cottage
-    [306, 292], // cottage approach (10 m band)
+    [8, 192],   // cave mouth (cliff side, floor 10)
+    [34, 202],  // cliff exit — blend zone x 22–30 — T1 30°
+    [50, 222],  // cave-exit run (straight)
+    [76, 236],  // T2 47° — pond-arc entry (NE shoulder)
+    [94, 230],  // T3 54° — arc around the pond's north side
+    [108, 240], // T4 31° — arc exit
+    [122, 273], // T5 56° — SSE descent bend
+    [165, 281], // T6 SHARP 118° — the signature north turn
+    [154, 247], // T7 45° — S-curve 1
+    [131, 235], // T8 SHARP 75° — S-curve swing (the climb's hairpin-ish corner)
+    [137, 208], // T9 40° — S-curve 2
+    [124, 183], // T10 35° — S-curve 3
+    [128, 151], // quiet joint — the climb's straight north section
+    [124, 120], // T11 SHARP 73° — north-row entry
+    [150, 108], // quiet joint
+    [200, 106], // north row west-mid (long straight)
+    [250, 108], // north row east-mid (long straight)
+    [292, 112], // T12 SHARP 72° — sweep entry
+    [303, 162], // quiet joint — the sweep's south run
+    [317, 218], // quiet joint
+    [326, 270], // T13 51° — final bend onto the doorstep
     [300, 300], // cottage door
   ],
-  // Road surface profile over STAIRCASE arclength s (m) — V2-A redraw re-grade
-  // on the D29 stepped-band machinery (owner ruling: gentler curves; the
-  // corridor follows the terraces instead of trenching them, D28 flush
-  // invariant stands). Grades are positioned CUT-SIDE-ONLY: the profile never
-  // stands above local terrain (the valley cut can only LOWER ground), so
-  // ascending grades start after the latest lateral+noise terrace rise and
-  // descending grades finish before the earliest rise — the D28 flush invariant
-  // then holds by construction instead of by noise luck (the first redraw
-  // pass's straddling grades produced 31 exposed +2..+4 m faces at the ragged
-  // d′ boundaries, G3 [7]). Cave floor 10 m through the tunnel, hold at the
-  // exit lip, the D28 36 m ramp 10 → 4 (1:6), the constant 4 m valley across
-  // the south row + pond shore (D28's killbox character, 88 m run), a 1:7.5
-  // grade 4 → 8 and a 1:5 grade 8 → 14 climbing the d′ = 115 riser (cut side,
-  // max depth 6 m = the old valley's depth), the 14 m band across the
-  // south-east climb, a 1:5 grade 14 → 18 at the d′ = 75 rise (cut side), the
-  // 18 m band across the central plateau / hill foot west, a 1:5 grade 18 → 14
-  // at the d′ = 75 exit — finished before the earliest lateral+noise drop, and
-  // the rerouted north leg keeps this crossing OUT of the hill's 40 m valley-
-  // cut exemption (42.4–48.8 m from the peak, influence add = 0), the 14 m band
-  // across the north row, a 1:5 grade 14 → 10 at the d′ = 115 exit (cut side,
-  // finished early), the 10 m band down the east sweep (the longest constant
-  // run, 237 m), and the final 27 m grade 10 → 8 (1:13.5) up to the doorstep.
-  // Published transition windows (G3 [7]): W1 cave/ramp [0,64] + W2 cottage
-  // approach [staircase−26, end] — unchanged from D29; the ramp still ends at
-  // staircase s = 62.2. The valley cut follows this profile (buildValley),
-  // embedding the corridor at every elevation; 0.55/m cut walls (slope law).
+  // Road surface profile over STAIRCASE arclength s (m) — V2-A TURNY-PATH
+  // re-grade on the D29 stepped-band machinery (owner verdict #2: the path's
+  // character changes; the elevation profile follows the new geometry under
+  // the same D28/D29 laws — the corridor embeds flush at every terrace
+  // elevation, the D28 flush invariant holds). DERIVED, not hand-waved:
+  // `node tools/gen-island.mjs --derive-profile` reproduces these keys from
+  // the waypoints above (deterministic — integer-hash terrain only):
+  //   1. ceiling(s) = min of two natural-terrain (pre-cut) ceilings: (a) the
+  //      terrain under the centreline itself, and (b) the EXACT neighbour-ring
+  //      ceiling G3 [7] measures on — for every path tile, the max natural
+  //      height of its 4-neighbour non-path land tiles, minimised along the
+  //      route. The valley cut can only LOWER ground, so a neighbour below the
+  //      profile keeps its natural height and becomes an exposed face; the
+  //      profile must respect the lowest of them. (The first turny pass pinned
+  //      18 m against the 18 m centreline while the west neighbours sat on the
+  //      14 m band across the d′ = 75 terrace edge → +4 m faces at the
+  //      S-swing; the neighbour-ring ceiling pulls the profile down to 14 m
+  //      exactly there.)
+  //   2. envelope = the 1:5-Lipschitz infimal convolution of the ceiling
+  //      (min over s' of ceiling(s') + 0.2·|s−s'|) — the steepest profile
+  //      that never stands above the terrain: ascending grades always start
+  //      after the latest rise, descending grades finish before the earliest
+  //      drop (cut-side-only by construction).
+  //   3. authored pins (the D28/D29 character): the cave floor HOLDS at 10 m
+  //      through the tunnel + exit lip (s ≤ 26.7 — the lip faces live inside
+  //      the published W1 window), the D28 1:6 ramp 10 → 4 over 36 m (ends at
+  //      s = 62.7, inside W1 ≤ 64), then the envelope under a causal cap
+  //      4 + 0.2·(s − 62.7) (the killbox release) and the causal doorstep
+  //      drop 8 + 0.2·(dToEnd − 4) landing the 8 m plateau;
+  //   4. quantized to 0.1 m keys at ≥2 m spacing, section boundaries forced.
+  // Character over the new geometry: 10 m cave floor → 1:6 ramp → the 4–6.3 m
+  // killbox valley across the pond NE-arc + south row (s ≈ 63–136, the D28
+  // killbox character on the low pond/coast ground) → the stepped climb
+  // 4 → 14 (1:5) → the 14 m band, dipping back to 14 m across the S-swing
+  // where the d′ = 75 terrace edge puts 14 m neighbours beside the 18 m
+  // centreline (s ≈ 262–285) → the 18 m band across the central plateau /
+  // hill foot west (s ≈ 309–356) → 18 → 14 at the d′ = 75 exit → the 14 m
+  // band across the north row (s ≈ 375–549) → 14 → 10 at the d′ = 115 exit →
+  // the 10 m band down the east sweep (s ≈ 569–740) → the cottage approach,
+  // which clips the d′ = 155 terrace edge and rides the 6 m neighbours with a
+  // gentle undulation (s ≈ 740–797) → the final grade up to the 8 m doorstep
+  // (s ≈ 797–808, inside the published W2 window). Published transition
+  // windows (G3 [7]): W1 cave/ramp [0,64] (the ramp ends at staircase s =
+  // 62.7) + W2 cottage approach [staircase−26, end]. The valley cut follows
+  // this profile (buildValley), embedding the corridor at every elevation;
+  // 0.55/m cut walls (slope law). Max key slope ≈ 0.21 (1:4.8); out-of-window
+  // the quantized profile stands ≤ ~0.3 m above the ceiling (chord deviation —
+  // far inside the 1 m flush tolerance).
   profile: [
-    [0, 10], // cave floor (tunnel x ≤ 22, s ≈ 0–15.5)
-    [26.2, 10], // hold at the exit lip (cliff blend x 22–30)
-    [62.2, 4], // ramp 10 → 4 over 36 m (1:6 — D28 steepness)
-    [150, 4], // constant 4 m valley band — south row + pond shore (killbox, 88 m run)
-    [180, 8], // grade 4 → 8 (30 m, 1:7.5) — cut side (terrain 10)
-    [205, 8], // transient 8 m hold — the d′ = 115 rise (s ≈ 197) passes under it
-    [235, 14], // grade 8 → 14 (30 m, 1:5) at the d′ = 115 rise, cut side (terrain 14)
-    [285, 14], // constant 14 m band (south-east climb; d′ = 75 rise passes under)
-    [305, 18], // grade 14 → 18 (20 m, 1:5) at the d′ = 75 rise, cut side
-    [351, 18], // constant 18 m band — central plateau / hill foot west
-    [371, 14], // grade 18 → 14 (20 m, 1:5) at the d′ = 75 exit — cut side, finished early
-    [535, 14], // constant 14 m band — north row
-    [555, 10], // grade 14 → 10 (20 m, 1:5) at the d′ = 115 exit — cut side, finished early
-    [792, 10], // constant 10 m band (east sweep — the longest constant run, 237 m)
-    [819, 8], // final grade 10 → 8 (27 m, 1:13.5) up to the doorstep
+    /* cave floor hold (10 m) through the tunnel + exit lip */
+    [0, 10], [26.7, 10], [27.7, 9.8], [30.1, 9.4],
+    [32.6, 9], [36, 8.4], [38.8, 7.9], [41.2, 7.5],
+    [43.2, 7.2], [46, 6.7], [48, 6.4], [50.5, 6],
+    [53.3, 5.5], [55.7, 5.1], [59.1, 4.6], [61.5, 4.2],
+    /* the killbox valley — pond NE-arc + south row (D28 character) */
+    [62.7, 4], [63.5, 4.1], [65.9, 4.6], [68.4, 5.1],
+    [70.8, 5.6], [73.8, 6.2], [76.2, 6.3], [78.6, 5.8],
+    [81.6, 5.2], [84, 4.7], [86.4, 4.2], [88.8, 4],
+    [101.1, 4.2], [103.5, 4.4], [105.9, 4], [109.3, 4.2],
+    [111.3, 4.6], [113.7, 4.8], [116.2, 4.4], [119.6, 4],
+    [131.6, 4.2], [134.1, 4.6], [136.5, 5], [141.9, 4.9],
+    [144.3, 4.4], [146.7, 4], [148.7, 4.4], [151.1, 4.8],
+    [153.5, 5.3], [156, 5.8], [158.4, 6.3], [160.8, 6.8],
+    [163.2, 7.2], [166.6, 7.9], [169, 8.4], [171.4, 8.9],
+    [173.4, 9.3], [175.9, 9.8], [178.9, 10.4], [182.3, 11.1],
+    [185.3, 11.7], [187.7, 12.1], [190.7, 12.7], [194.1, 13.4],
+    /* 14 band hold, then the S-swing dips to the 14 m neighbours (d′=75 edge) */
+    [197.1, 14], [246.7, 14.2], [249.1, 14.7], [252.1, 15.3],
+    [254.5, 15.8], [256.9, 16.3], [260.3, 17], [262.7, 17.4],
+    [265.1, 17.9], [267.6, 17.4], [270, 16.9], [272.4, 16.4],
+    [274.8, 16], [277.2, 15.5], [279.6, 15], [282.5, 14.4],
+    [284.9, 14], [289.3, 14.2], [292.3, 14.8], [294.7, 15.3],
+    [297.7, 15.9], [300.1, 16.4], [302.1, 16.8], [304.5, 17.3],
+    [306.5, 17.7], [308.9, 18], [356.1, 17.8], [358.6, 17.3],
+    [361.6, 16.7], [364.6, 16.1], [367, 15.6], [370, 15],
+    [373, 14.4], [375.4, 14], [549.7, 13.9], [552.1, 13.4],
+    [555.1, 12.8], [558.1, 12.2], [561.5, 11.6], [563.5, 11.2],
+    [565.5, 10.8], [567.5, 10.4], [569.5, 10], [740.1, 9.8],
+    /* the cottage approach — rides the 6 m neighbours, climbs the d′=155 edge inside W2 */
+    [742.5, 9.3], [744.5, 8.9], [746.5, 8.5], [748.9, 8],
+    [750.9, 7.6], [752.9, 7.2], [755.3, 6.8], [757.3, 6.4],
+    [759.3, 6], [764.2, 6.2], [767.6, 6.4], [770, 6.9],
+    [772, 7.3], [774.4, 6.9], [776.8, 6.4], [779.2, 6],
+    [782.7, 6.2], [785.5, 6.8], [787.9, 7.3], [790.3, 7.8],
+    [792.7, 8.2], [794.7, 8.6], [797.1, 8.4], [799.6, 8],
+    [808.2, 8]
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -543,6 +589,159 @@ function profileH(s) {
     if (s <= s1) return h0 + ((s - s0) / (s1 - s0)) * (h1 - h0);
   }
   return pts[pts.length - 1][1];
+}
+
+// ---------------------------------------------------------------------------
+// --derive-profile: reproduce the committed A.profile keys from the waypoints
+// ---------------------------------------------------------------------------
+// Provenance tool (the profile is committed DATA; this proves it is derived,
+// not hand-waved). Deterministic: integer-hash terrain only, no RNG.
+//
+//   node tools/gen-island.mjs --derive-profile   prints the keys as JSON.
+//
+// Method (matches the A.profile comment block):
+//   1. ceiling(s) — min of two natural-terrain (pre-cut) ceilings per
+//      centreline point: (a) the terrain under the centreline itself, and
+//      (b) the EXACT neighbour-ring ceiling G3 [7] measures on — for every
+//      path tile, the max natural height of its 4-neighbour non-path land
+//      tiles, minimised along the route. The valley cut can only LOWER
+//      ground, so a neighbour below the profile keeps its natural height and
+//      becomes an exposed face; the profile must respect the lowest of them.
+//      Built WITHOUT the valley cut (the cut is downstream of this ceiling).
+//   2. envelope — the 1:5-Lipschitz infimal convolution of the ceiling:
+//      env(s) = min_s' (ceiling(s') + 0.2·|s − s'|). The steepest profile
+//      that never stands above the terrain; ascending grades start after the
+//      latest rise, descending grades finish before the earliest drop.
+//   3. authored pins (the D28/D29 character): cave floor hold 10 (s ≤ sLip),
+//      the D28 1:6 ramp 10 → 4 over 36 m, then min(envelope, causal cap
+//      4 + 0.2·(s − sRampEnd), causal doorstep 8 + 0.2·(dToEnd − 4)).
+//   4. quantized to 0.1 m keys at ≥2 m spacing, section boundaries forced.
+function deriveProfile() {
+  // Pre-cut terrain with every feature except the valley cut.
+  buildBands();
+  resampleWaypoints();
+  buildHill();
+  buildMountain();
+  buildCliff();
+  buildPond();
+  buildPlateau();
+  buildPathMask(); // the D28 flush ceiling is measured on the path mask
+
+  // 1b. EXACT neighbour-ring ceiling — what G3 [7] actually measures. For
+  // every path tile, the max natural height of its 4-neighbour non-path land
+  // tiles; the profile must never stand above the LOWEST such neighbour along
+  // the route (the valley cut can only LOWER ground, so a neighbour below the
+  // profile keeps its natural height → an exposed face; the first turny pass
+  // pinned 18 m against the 18 m centreline while west neighbours sat on the
+  // 14 m band across the d′=75 terrace edge → +4 m faces at the S-swing).
+  // min() with the centreline ceiling keeps the road embedded in its column.
+  const clCeil = CENTERLINE.map((c) => hAt(c.x, c.z));
+  const nbrCeil = new Float64Array(CENTERLINE.length).fill(Infinity);
+  const clIdxOf = (s) => {
+    let lo = 0;
+    let hi = CENTERLINE.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (CENTERLINE[mid].s <= s) lo = mid;
+      else hi = mid;
+    }
+    return s - CENTERLINE[lo].s <= CENTERLINE[hi].s - s ? lo : hi;
+  };
+  const NB = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      if (!PATH[idx(x, z)]) continue;
+      let maxLand = -Infinity;
+      for (const [dx, dz] of NB) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        if (PATH[idx(nx, nz)]) continue;
+        const h = hAt(nx, nz);
+        if (h < 1) continue; // water/sea — G3 skips non-land
+        if (h > maxLand) maxLand = h;
+      }
+      if (maxLand === -Infinity) continue; // path-enclosed: no face to measure
+      const j = clIdxOf(PATH_S[idx(x, z)]);
+      if (maxLand < nbrCeil[j]) nbrCeil[j] = maxLand;
+    }
+  }
+  const stairLen = CENTERLINE[CENTERLINE.length - 1].s;
+  // The neighbour-ring constraint is EXACTLY what G3 [7] measures in-band:
+  // outside the two published transition windows (W1 cave/ramp [0,64], W2
+  // cottage approach [staircase−26, end]) faces must stay ≤1 m. Inside them
+  // the faces are published (the cliff-exit lip; the cottage plateau that
+  // flattenPlateau forces to 8 m) and the profile is shaped by the authored
+  // pins + the plateau instead — applying the low-band neighbour constraint
+  // there would sink the cottage approach below the plateau and break the D29
+  // band law (the centreline must track the graded surface within 1 m).
+  const W1_MAX = 64;
+  const W2_MIN = stairLen - 26;
+  const ceil = CENTERLINE.map((c, i) => {
+    if (c.s <= W1_MAX || c.s >= W2_MIN) return clCeil[i];
+    const adj = nbrCeil[i] === Infinity ? clCeil[i] : nbrCeil[i];
+    return Math.min(clCeil[i], adj);
+  });
+
+  // 2. infimal convolution (O(n²) — n ≈ 800, instant).
+  const env = new Float64Array(CENTERLINE.length);
+  for (let i = 0; i < CENTERLINE.length; i++) {
+    let m = Infinity;
+    for (let j = 0; j < CENTERLINE.length; j++) {
+      const v = ceil[j] + 0.2 * Math.abs(CENTERLINE[j].s - CENTERLINE[i].s);
+      if (v < m) m = v;
+    }
+    env[i] = m;
+  }
+
+  // 3. authored pins.
+  const sLip = CENTERLINE.find((c) => c.x > 30).s; // cliff-exit lip (first x > 30)
+  const sRampEnd = sLip + 36; // the D28 1:6 ramp 10 → 4 (ends inside W1 ≤ 64)
+  const pinned = new Float64Array(CENTERLINE.length);
+  for (let i = 0; i < CENTERLINE.length; i++) {
+    const s = CENTERLINE[i].s;
+    let p;
+    if (s <= sLip) p = 10;
+    else if (s <= sRampEnd) p = 10 - 6 * ((s - sLip) / 36);
+    else {
+      const dToEnd = stairLen - s;
+      p = Math.min(env[i], 4 + 0.2 * (s - sRampEnd), 8 + 0.2 * Math.max(0, dToEnd - 4));
+    }
+    pinned[i] = p;
+  }
+
+  // 4. quantize: 0.1 m keys at ≥2 m spacing, boundaries forced.
+  const q = (v) => Math.floor(v * 10) / 10;
+  const keys = [[0, q(pinned[0])]];
+  for (let i = 1; i < CENTERLINE.length; i++) {
+    const h = q(pinned[i]);
+    const last = keys[keys.length - 1];
+    if (h !== last[1] && CENTERLINE[i].s - last[0] >= 2) {
+      keys.push([Math.round(CENTERLINE[i].s * 10) / 10, h]);
+    }
+  }
+  const forceAt = (s) => {
+    if (keys.some(([ks]) => Math.abs(ks - s) < 0.05)) return;
+    let bi = 0;
+    let bd = Infinity;
+    for (let i = 0; i < CENTERLINE.length; i++) {
+      const d = Math.abs(CENTERLINE[i].s - s);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    keys.push([Math.round(s * 10) / 10, q(pinned[bi])]);
+    keys.sort((a, b) => a[0] - b[0]);
+  };
+  forceAt(sLip);
+  forceAt(sRampEnd);
+  if (keys[keys.length - 1][0] < stairLen - 0.05) {
+    keys.push([Math.round(stairLen * 10) / 10, q(pinned[CENTERLINE.length - 1])]);
+  }
+  console.log(JSON.stringify(keys));
 }
 
 function buildValley() {
@@ -1545,91 +1744,98 @@ function generate() {
 // Main
 // ---------------------------------------------------------------------------
 
-const { data, text } = generate();
-mkdirSync(path.dirname(outArg), { recursive: true });
-writeFileSync(outArg, text);
-
-if (ASCII) {
-  // coarse debug view: 96 × 48 downsample. '~' water · '.' road · ' ' sea ·
-  // ',' sand · '-' 6m · '+' 8-11 · '%' 12-15 · '#' 16-19 · '^' 20+
-  const rows = 48;
-  const cols = 96;
-  let out = '';
-  for (let rz = 0; rz < rows; rz++) {
-    let line = '';
-    for (let rx = 0; rx < cols; rx++) {
-      const x = Math.floor((rx + 0.5) * (N / cols));
-      const z = Math.floor((rz + 0.5) * (N / rows));
-      const i = idx(x, z);
-      let ch;
-      if (WATER[i]) ch = '~';
-      else if (PATH[i]) ch = '.';
-      else if (hAt(x, z) === 0) ch = ' ';
-      else if (SPAWN[i]) {
-        // v2 D45: the stone-and-lava field — 'L' lava surface, ':' field stone
-        ch = voxels[vIdx(Math.max(0, hAt(x, z) - 1), z, x)] === 6 ? 'L' : ':';
-      } else if (hAt(x, z) <= 2) ch = ',';
-      else if (hAt(x, z) >= 20) ch = '^';
-      else {
-        const h = hAt(x, z);
-        ch = h >= 16 ? '#' : h >= 12 ? '%' : h >= 8 ? '+' : '-';
+if (argv.includes('--derive-profile')) {
+  // Provenance tool: print the profile keys derived from the waypoints and
+  // exit — never writes the island file.
+  deriveProfile();
+} else {
+  
+  const { data, text } = generate();
+  mkdirSync(path.dirname(outArg), { recursive: true });
+  writeFileSync(outArg, text);
+  
+  if (ASCII) {
+    // coarse debug view: 96 × 48 downsample. '~' water · '.' road · ' ' sea ·
+    // ',' sand · '-' 6m · '+' 8-11 · '%' 12-15 · '#' 16-19 · '^' 20+
+    const rows = 48;
+    const cols = 96;
+    let out = '';
+    for (let rz = 0; rz < rows; rz++) {
+      let line = '';
+      for (let rx = 0; rx < cols; rx++) {
+        const x = Math.floor((rx + 0.5) * (N / cols));
+        const z = Math.floor((rz + 0.5) * (N / rows));
+        const i = idx(x, z);
+        let ch;
+        if (WATER[i]) ch = '~';
+        else if (PATH[i]) ch = '.';
+        else if (hAt(x, z) === 0) ch = ' ';
+        else if (SPAWN[i]) {
+          // v2 D45: the stone-and-lava field — 'L' lava surface, ':' field stone
+          ch = voxels[vIdx(Math.max(0, hAt(x, z) - 1), z, x)] === 6 ? 'L' : ':';
+        } else if (hAt(x, z) <= 2) ch = ',';
+        else if (hAt(x, z) >= 20) ch = '^';
+        else {
+          const h = hAt(x, z);
+          ch = h >= 16 ? '#' : h >= 12 ? '%' : h >= 8 ? '+' : '-';
+        }
+        line += ch;
       }
-      line += ch;
+      out += line + '\n';
     }
-    out += line + '\n';
+    console.log(out);
   }
-  console.log(out);
-}
-
-if (!QUIET) {
-  const m = data.meta;
-  console.log('gen-island: wrote ' + path.relative(ROOT, outArg));
-  console.log(
-    `  grid ${m.grid}×${m.grid} · land ${m.landTiles} tiles · void(sea+pond) ${N * N - m.landTiles}`,
-  );
-  console.log(
-    `  corridor ${m.corridorLengthM} m · path tiles ${m.pathTiles} · buildable ${m.buildableTiles} · water ${m.waterTiles}`,
-  );
-  console.log(
-    `  voxel RLE runs ${data.voxels.runs.length} · file ${(text.length / 1024).toFixed(0)} KiB`,
-  );
-  console.log(
-    `  prop zones ${data.propZones.length} · landmarks ${data.landmarks.length}`,
-  );
-  console.log(
-    `  hill peak ${hAt(A.hill.x, A.hill.z)} m @ (${A.hill.x},${A.hill.z}) · gate @ (${A.gate.x},${A.gate.z}) surface=${surfaceYAt(A.gate.x, A.gate.z)}`,
-  );
-  {
-    // D34: publish the mountain numbers with every run.
-    const M = A.mountain;
-    let minRoadD = Infinity;
-    for (let z = 0; z < N; z++) {
-      for (let x = 0; x < N; x++) {
-        if (Math.hypot(x - M.x, z - M.z) > M.r) continue;
-        const { d } = roadMetrics(x, z);
-        if (d < minRoadD) minRoadD = d;
+  
+  if (!QUIET) {
+    const m = data.meta;
+    console.log('gen-island: wrote ' + path.relative(ROOT, outArg));
+    console.log(
+      `  grid ${m.grid}×${m.grid} · land ${m.landTiles} tiles · void(sea+pond) ${N * N - m.landTiles}`,
+    );
+    console.log(
+      `  corridor ${m.corridorLengthM} m · path tiles ${m.pathTiles} · buildable ${m.buildableTiles} · water ${m.waterTiles}`,
+    );
+    console.log(
+      `  voxel RLE runs ${data.voxels.runs.length} · file ${(text.length / 1024).toFixed(0)} KiB`,
+    );
+    console.log(
+      `  prop zones ${data.propZones.length} · landmarks ${data.landmarks.length}`,
+    );
+    console.log(
+      `  hill peak ${hAt(A.hill.x, A.hill.z)} m @ (${A.hill.x},${A.hill.z}) · gate @ (${A.gate.x},${A.gate.z}) surface=${surfaceYAt(A.gate.x, A.gate.z)}`,
+    );
+    {
+      // D34: publish the mountain numbers with every run.
+      const M = A.mountain;
+      let minRoadD = Infinity;
+      for (let z = 0; z < N; z++) {
+        for (let x = 0; x < N; x++) {
+          if (Math.hypot(x - M.x, z - M.z) > M.r) continue;
+          const { d } = roadMetrics(x, z);
+          if (d < minRoadD) minRoadD = d;
+        }
       }
+      console.log(
+        `  mountain peak ${hAt(M.x, M.z)} m @ (${M.x},${M.z}) · footprint r=${M.r} m (crag r≤${M.cragR}, cliff r≤${M.cliffR}) · min clearance to the D29 centreline ${minRoadD.toFixed(1)} m`,
+      );
     }
-    console.log(
-      `  mountain peak ${hAt(M.x, M.z)} m @ (${M.x},${M.z}) · footprint r=${M.r} m (crag r≤${M.cragR}, cliff r≤${M.cliffR}) · min clearance to the D29 centreline ${minRoadD.toFixed(1)} m`,
-    );
-  }
-  // v2 redraft (D42–D46): publish the layout-gate stats with every run.
-  {
-    const SZ = A.spawnZone;
-    const lan = m.lanterns;
-    const flo = m.flowerField;
-    console.log(
-      `  spawn zone: ${m.spawnTiles} tiles · organic blob @ (${SZ.cx},${SZ.cz}) r=${SZ.baseR}±${SZ.blobAmp} m · lava tiles ${m.spawnZone.lavaTiles} · gate + path origin inside · buildable-excluded`,
-    );
-    console.log(
-      `  lanterns: ${lan.count} anchors · pairs every ${lan.spacingM} m flanking the corridor + ${lan.yardPlaced}/${lan.yardN} cottage-yard ring (r=${lan.yardR} m) · campfires retired (D46)`,
-    );
-    console.log(
-      `  flower field: ${flo.count} flowers · 1/${flo.densityDiv} over ${flo.eligible} eligible dry non-path tiles (D44) · grass tufts + old flower zones retired`,
-    );
-    console.log(
-      `  cottage door: yaw ${m.cottage.doorYaw} rad (${((m.cottage.doorYaw * 180) / Math.PI).toFixed(1)}°) — faces the arriving path (D43)`,
-    );
+    // v2 redraft (D42–D46): publish the layout-gate stats with every run.
+    {
+      const SZ = A.spawnZone;
+      const lan = m.lanterns;
+      const flo = m.flowerField;
+      console.log(
+        `  spawn zone: ${m.spawnTiles} tiles · organic blob @ (${SZ.cx},${SZ.cz}) r=${SZ.baseR}±${SZ.blobAmp} m · lava tiles ${m.spawnZone.lavaTiles} · gate + path origin inside · buildable-excluded`,
+      );
+      console.log(
+        `  lanterns: ${lan.count} anchors · pairs every ${lan.spacingM} m flanking the corridor + ${lan.yardPlaced}/${lan.yardN} cottage-yard ring (r=${lan.yardR} m) · campfires retired (D46)`,
+      );
+      console.log(
+        `  flower field: ${flo.count} flowers · 1/${flo.densityDiv} over ${flo.eligible} eligible dry non-path tiles (D44) · grass tufts + old flower zones retired`,
+      );
+      console.log(
+        `  cottage door: yaw ${m.cottage.doorYaw} rad (${((m.cottage.doorYaw * 180) / Math.PI).toFixed(1)}°) — faces the arriving path (D43)`,
+      );
+    }
   }
 }

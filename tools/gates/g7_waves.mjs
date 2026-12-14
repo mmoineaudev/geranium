@@ -808,10 +808,10 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
     // D29: the frame guard scales with the corridor — the wave ends when the
     // last spawn has walked the whole length and leaked. The last of 8 spawns
     // lands at W(1)·(n−1)/n = 22·7/8 = 19.25 s; the walk is corridor.lengthM /
-    // creepling speed = 821.2 / 2.2 = 373.3 s. The old 30000-frame guard
+    // creepling speed = 808.2 / 2.2 = 367.4 s. The old 30000-frame guard
     // (500 s) was sized for the 695 m corridor (walk ≈ 708 m → 322 s); the
-    // V2-A redraw corridor (821.2 m staircase) walks ≈ 373 s, so the guard
-    // becomes (spawn spread + walk + 60 s margin) × 60 ≈ 27 255 frames.
+    // V2-A turny-path corridor (808.2 m staircase) walks ≈ 367 s, so the guard
+    // becomes (spawn spread + walk + 60 s margin) × 60 ≈ 26 800 frames.
     const walkS = corridor.lengthM / ENEMIES.creepling.speed;
     const lastSpawnS = (Math.min(20 + 2 * 1, 80) * (sched.length - 1)) / sched.length;
     const guard = Math.ceil((lastSpawnS + walkS + 60) * 60);

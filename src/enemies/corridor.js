@@ -11,12 +11,12 @@
 //
 // Two lengths, both committed (tools/gen-island.mjs):
 //   authoredLengthM — the official D29 corridor length: the authored waypoint
-//     polyline (path.lengthM, 755.6 m — "≈756 m" per §4.1/§4.8; V2-A path
-//     redraw 2026-12-14, sinuosity 2.43× straight);
+//     polyline (path.lengthM, 752.1 m — "≈752 m" per §4.1/§4.8; V2-A turny-path
+//     iteration 2026-12-14, owner verdict #2, sinuosity 2.416× straight);
 //   lengthM — the 1 m staircase centerline's walking length (the generator's
 //     own ±10 % band vs the authored length; diagonal raster steps make the
-//     walk slightly longer than the straight waypoint chain — V2-A: 821.2 m,
-//     ratio 1.087).
+//     walk slightly longer than the straight waypoint chain — V2-A: 808.2 m,
+//     ratio 1.075).
 // Ground units integrate speed against the walking length; progress
 // fractions (the Mole's 30 % burrow trigger) are fractions of the walk.
 

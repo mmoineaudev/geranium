@@ -27,7 +27,7 @@ export const TERRAIN_MAX_Y = 24;
 export const CHUNK_SIZE = 32; // §4.1: 32 × 32-voxel chunks → 144 chunks (G2)
 export const CHUNKS_PER_AXIS = ISLAND_GRID / CHUNK_SIZE; // 12
 export const CHUNK_COUNT = CHUNKS_PER_AXIS * CHUNKS_PER_AXIS; // 144
-export const CORRIDOR_LENGTH_M = 756; // §4.1: ≈756 m gate→cottage (D29 full-penetration topology; V2-A path redraw 2026-12-14: gentler curves, sinuosity 2.43× straight — owner band ~2.0–2.5) <amber>
+export const CORRIDOR_LENGTH_M = 752; // §4.1: ≈752 m gate→cottage (D29 full-penetration topology; V2-A turny-path iteration 2026-12-14, owner verdict #2: 13 irregular turns — 4 sharp / 9 rounded — sinuosity 2.416× straight) <amber>
 export const CORRIDOR_WIDTH_TILES = 3; // §4.8: corridor 3 tiles wide (D8)
 
 // --------------------------------------------------------------------------
