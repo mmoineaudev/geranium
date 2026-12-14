@@ -20,6 +20,7 @@
 //   - sea level y = 0 (§4.8); land columns have h ∈ [1, 24] ("terrain y ∈ [1,24]")
 //   - pond: bowl floor at h = 0, water surface plane at y = 1 ("water level 1 m")
 //   - materials: 0 air · 1 stone · 2 dirt · 3 grass · 4 road · 5 sand
+//     · 6 lava (v2 D45 — the spawn-zone field theme; visual-only, solid)
 //     (water is a committed mask, never a voxel — §4.9 renders it as a plane)
 //   - walker surface: for columns without overhangs the surface is the column
 //     top; the gate cave carve is the one overhang feature, so walkers use
@@ -43,6 +44,27 @@
 //     gate→cottage; stepped profile over the terraces — D29)
 //   → gate cave-mouth carve following the road
 //   → surface materials, masks (path/water/buildable), prop zones, landmarks.
+//
+// v2.0 REDRAFT (D42–D46, owner ruling: "redrafting a map entirely … more
+// coherence than just updating the current one"): the committed island data
+// is regenerated under the SAME laws (seeded generator, D29 full-penetration
+// route, D26/D28 serpentine corridor laws, §4.2 coin model as adopted input —
+// D39 precedent) with a NEW feature-aware layout:
+//   - spawn zone (D45): a committed stone-and-lava field around the gate —
+//     the only enemy source, excluded from the buildable mask, themed with
+//     material 6 (lava) veins + pools on stone; production FX (lightning
+//     flash + smoke column, visual only, zero audio) is the V2-C spawn
+//     integration — meta.spawnZone.fx carries the contract.
+//   - cottage door faces the path (D43): meta.cottage.doorYaw is derived
+//     from the final approach leg and committed; the runtime turns the
+//     landmark (and the exterior door zone) by it. The interior fix is V2-D.
+//   - lantern lines (D46): committed anchors flanking the corridor at a
+//     published regular interval + a cottage-yard ring, replacing the 6 D35
+//     campfire anchors; prop geometry is the B5 batch — placeholders render
+//     until then. Campfires are retired (zero current-state references).
+//   - flower fields (D44): 1 flower per 80 dry non-path land tiles outside
+//     the spawn zone + landmark footprints, committed positions; grass tufts
+//     and the old prop_flower zones are retired (the v2 flower batch is B5).
 
 import { writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -162,6 +184,43 @@ const A = {
   pond: { x: 90, z: 250, r: 12, apronR: 24, apronH: 5, floorR: 11 },
   cottage: { x: 300, z: 300, plateau: 12, height: 8, blend: 3 },
   gate: { x: 8, z: 192 }, // cave mouth, west cliff edge (D9: one gate only)
+  // Spawn zone (D45, proposed at the D42 layout gate): an organic blob
+  // around the gate — centre on the cliff-top shelf east of the cave mouth,
+  // base radius 17 m with a ±2.6 m noise-wobbled edge (value noise, scale
+  // 11 m). Clipped to land (h ≥ 1). The ONLY enemy source: excluded from
+  // the buildable mask, the sole spawn origin (G3), themed stone + lava
+  // veins/pools (material 6). The gate (8,192) and the path origin sit
+  // inside it; the road runs out through it (path tiles stay road).
+  spawnZone: { cx: 17, cz: 192, baseR: 17, blobAmp: 2.6, noiseScale: 11, salt: 0x5a1e },
+  // Lantern lines (D46, proposed at the D42 layout gate): pairs of lanterns
+  // flanking the corridor at a regular 24 m interval (staircase arclength),
+  // lateral 3.5–6 m off the centreline (±3 m along-window per attempt),
+  // sides alternating; both sides where legal. Excluded: the spawn zone,
+  // the cave tunnel (x ≤ 24), path/water, landmark footprints, < 6 m from
+  // any committed lantern. Plus a cottage-yard ring: 8 lanterns at r = 6.5 m
+  // around the cottage centre (clear of the rotated model corners — the
+  // half-diagonal is 6.12 m). Replaces the 6 D35 campfire anchors; campfires
+  // are retired. Pure-hash rejection (the generator's determinism law).
+  lanterns: {
+    spacingM: 24,
+    sStart: 36, // first pair just east of the spawn zone (the field reads hostile)
+    sEndMargin: 40, // last pairs yield to the cottage-yard ring
+    offsetMin: 3.5,
+    offsetMax: 6.0,
+    alongM: 3.0, // ± slide along the corridor axis per attempt
+    attempts: 40, // per side per anchor
+    minSpacing: 6, // no two lanterns within this Euclidean distance
+    yardR: 6.5,
+    yardN: 8,
+    salt: 0x1a2b,
+  },
+  // Flower fields (D44, proposed at the D42 layout gate): N = floor(E / 80)
+  // flowers, E = dry non-path land tiles OUTSIDE the spawn zone and OUTSIDE
+  // the landmark footprints (flowers do not grow in the lava field or the
+  // cottage yard). Positions: pure-hash rejection over E, one flower per
+  // tile. Grass tufts + the old prop_flower zones are retired (D44 — the v2
+  // flower batch is the B5 asset card; placeholders render until then).
+  flowerField: { densityDiv: 80, salt: 0x4f17 },
   // Road waypoints — D29 full-penetration route (owner: "most of the space in
   // the map is unused, please make the path go more deeply in the map"):
   // cave mouth (8,192) → cliff exit → west-middle descent → south coast →
@@ -267,9 +326,10 @@ const A = {
     cottage: 3,
   },
   propDensities: {
-    // per 64×64 cell: density × eligible tiles, capped
-    prop_grass_tuft: { density: 0.03, cap: 40 },
-    prop_flower: { density: 0.015, cap: 25 },
+    // per 64×64 cell: density × eligible tiles, capped.
+    // v2 redraft (D44): prop_grass_tuft + prop_flower are RETIRED — the v2
+    // flower batch (~1/80 dry land, committed positions) replaces them as
+    // the ground-cover accent; the committed flowerField carries the law.
     prop_tree_pine: { density: 0.01, cap: 14 },
     prop_tree_round: { density: 0.01, cap: 14 },
     prop_tree_palm: { density: 0.012, cap: 10 },
@@ -574,6 +634,8 @@ const solidAt = (x, y, z) =>
 const PATH = new Uint8Array(N * N);
 const PATH_S = new Float64Array(N * N); // arclength of nearest road point
 const PATH_LAT = new Uint8Array(N * N); // lateral distance bucket (0..2)
+// Spawn zone mask (D45): the committed stone-and-lava field around the gate.
+const SPAWN = new Uint8Array(N * N);
 
 const inTunnelZone = (x, z) => x <= A.cave.tunnelX; // road runs ~east there
 
@@ -632,6 +694,33 @@ function flattenPlateau() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Spawn zone (D45) — the committed stone-and-lava field around the gate
+// ---------------------------------------------------------------------------
+
+function buildSpawnZone() {
+  // Organic blob: d(x,z) ≤ baseR + blobAmp·(noise−0.5)·2, clipped to land.
+  // Deterministic by law (integer-hash value noise). The gate (8,192) and the
+  // path origin sit inside; the road runs out through it (path tiles stay
+  // path — the mask only drives theme + the buildable exclusion).
+  const { cx, cz, baseR, blobAmp, noiseScale, salt } = A.spawnZone;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      if (hAt(x, z) < 1) continue; // sea / pond bowl stays out
+      const d = Math.hypot(x - cx, z - cz);
+      const edge = baseR + blobAmp * (valueNoise(SEED, x, z, noiseScale, salt) - 0.5) * 2;
+      if (d <= edge) SPAWN[idx(x, z)] = 1;
+    }
+  }
+}
+
+/** True when a spawn-zone tile's surface is lava (vein or pool, D45 theme). */
+function isLavaTile(x, z) {
+  const vein = Math.abs(valueNoise(SEED, x, z, 9, 0x4a1) - 0.5);
+  const pool = valueNoise(SEED, x, z, 14, 0xd01);
+  return vein < 0.055 || pool > 0.82;
+}
+
 function fillVoxels() {
   for (let z = 0; z < N; z++) {
     for (let x = 0; x < N; x++) {
@@ -649,6 +738,12 @@ function fillVoxels() {
 
 function surfaceMaterial(x, z) {
   if (PATH[idx(x, z)]) return 4; // road
+  if (SPAWN[idx(x, z)]) {
+    // D45 stone-and-lava theme: lava veins + pools on field stone. Visual
+    // only — lava is a solid voxel like any other (no damage law); the road
+    // crossing the field stays road (checked above).
+    return isLavaTile(x, z) ? 6 : 1;
+  }
   const h = hAt(x, z);
   if (h <= 2) return 5; // sand: beach + pond rim
   // exposed cliff face → stone
@@ -738,6 +833,7 @@ function buildBuildableMask() {
       if (hAt(x, z) < 1) continue; // sea / pond bowl: not inside the island
       if (WATER[i]) continue;
       if (PATH[i]) continue; // road accepts only Barricade + Ember Vent (D8)
+      if (SPAWN[i]) continue; // D45: the spawn zone is player-unbuildable
       if (landmarkFootprintExcluded(x, z)) continue;
       if (!slopeOk(x, z)) continue;
       BUILDABLE[i] = 1;
@@ -762,17 +858,12 @@ function buildPropZones() {
             const i = idx(x, z);
             const h = hAt(x, z);
             if (h < 1 || WATER[i] || PATH[i]) continue;
+            if (SPAWN[i]) continue; // D45: the field carries its own theme
             if (landmarkFootprintExcluded(x, z)) continue;
             if (!slopeOk(x, z)) continue;
             const surf = voxels[vIdx(h - 1, z, x)];
             let ok = false;
             switch (kind) {
-              case 'prop_grass_tuft':
-                ok = surf === 3;
-                break;
-              case 'prop_flower':
-                ok = surf === 3 && h <= 12; // meadow terraces
-                break;
               case 'prop_tree_pine':
                 ok = surf === 3 && h >= 14; // upper terraces + hill
                 break;
@@ -804,6 +895,194 @@ function buildPropZones() {
     }
   }
   return zones;
+}
+
+// ---------------------------------------------------------------------------
+// v2 redraft layout commits (D43/D44/D46): lantern anchors, flower-field
+// positions, cottage door yaw. Pure-hash rejection only (the generator's
+// determinism law: counter-free pure hashes, every draw a hash of its
+// coordinates — two runs are bit-identical).
+// ---------------------------------------------------------------------------
+
+/** Pure-hash draw in [0,1) from two integers + a salt (determinism law). */
+function hashDraw(salt, a, b) {
+  let h = (SEED ^ salt) >>> 0;
+  h = (h ^ Math.imul(a | 0, 0x27d4eb2d)) >>> 0;
+  h = (h ^ Math.imul(b | 0, 0x9e3779b1)) >>> 0;
+  return hashU32(h) / 4294967296;
+}
+
+/** Centerline point (x, z) at staircase arclength s (binary search). */
+function centerlineAt(s) {
+  const cl = CENTERLINE;
+  if (s <= cl[0].s) return cl[0];
+  if (s >= cl[cl.length - 1].s) return cl[cl.length - 1];
+  let lo = 0;
+  let hi = cl.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (cl[mid].s <= s) lo = mid;
+    else hi = mid;
+  }
+  const a = cl[lo];
+  const b = cl[hi];
+  const t = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0;
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, s };
+}
+
+function buildLanterns() {
+  const L = A.lanterns;
+  const anchors = []; // committed tile positions { x, z }
+  // Ground legality shared by both the corridor lines and the yard ring:
+  // dry, off-path, off-water, outside the spawn zone + footprints, slope-legal.
+  const legalGround = (x, z) => {
+    if (x < 2 || z < 2 || x > N - 3 || z > N - 3) return false;
+    const i = idx(x, z);
+    if (PATH[i] || WATER[i] || SPAWN[i]) return false; // off the road / sea / the field
+    if (hAt(x, z) < 1) return false;
+    if (x <= 24) return false; // the cave tunnel + cliff shelf read hostile
+    if (landmarkFootprintExcluded(x, z)) return false;
+    if (!slopeOk(x, z)) return false;
+    return true;
+  };
+  // Corridor-only: no two corridor lanterns within minSpacing (the switchback
+  // rows run parallel, so a naive lateral offset can land on the next row).
+  // The yard ring is EXEMPT — its lanterns are a deliberate ring at ~5 m
+  // spacing, and the minSpacing rule exists for the corridor lines, not them.
+  const legalCorridor = (x, z) => {
+    if (!legalGround(x, z)) return false;
+    for (const a of anchors) {
+      if (Math.hypot(a.x - x, a.z - z) < L.minSpacing) return false;
+    }
+    return true;
+  };
+  const push = (x, z) => anchors.push({ x, z });
+
+  // --- corridor lines: pairs at a regular interval, both sides where legal --
+  const sEnd = STAIR_LENGTH - L.sEndMargin;
+  let ai = 0;
+  for (let s = L.sStart; s <= sEnd; s += L.spacingM, ai++) {
+    const p = centerlineAt(s);
+    const a = centerlineAt(Math.max(0, s - 0.5));
+    const b = centerlineAt(Math.min(STAIR_LENGTH, s + 0.5));
+    const tx = b.x - a.x;
+    const tz = b.z - a.z;
+    const tl = Math.hypot(tx, tz) || 1;
+    const ux = tx / tl;
+    const uz = tz / tl; // unit tangent
+    const px = -uz;
+    const pz = ux; // left-hand perpendicular
+    for (const side of [1, -1]) {
+      const salt = (L.salt ^ (side > 0 ? 0x11 : 0x22)) >>> 0;
+      let placed = false;
+      for (let att = 0; att < L.attempts && !placed; att++) {
+        const along = (hashDraw(salt, ai, att) * 2 - 1) * L.alongM;
+        const lat = L.offsetMin + hashDraw(salt, ai, att + 8192) * (L.offsetMax - L.offsetMin);
+        const wx = p.x + ux * along + px * side * lat;
+        const wz = p.z + uz * along + pz * side * lat;
+        const txi = Math.floor(wx);
+        const tzi = Math.floor(wz);
+        if (!legalCorridor(txi, tzi)) continue;
+        push(txi, tzi);
+        placed = true;
+      }
+    }
+  }
+
+  // --- cottage yard ring: yardN anchors at yardR around the cottage -------
+  // The door-approach anchors land on the path (the door faces the path) —
+  // the rejection resolves them to the nearest legal ring sample (a small
+  // deterministic angle/radius spiral), so the yard keeps its ring shape and
+  // the door approach stays clear. Yard lanterns are exempt from the corridor
+  // minSpacing rule (a ring is deliberate), but still obey legalGround.
+  const cot = A.cottage;
+  let yardPlaced = 0;
+  for (let k = 0; k < L.yardN; k++) {
+    const baseAng = ((k + 0.5) / L.yardN) * Math.PI * 2;
+    let placed = false;
+    for (let att = 0; att < 24 && !placed; att++) {
+      const ring = att % 3; // radius probe: exact, +1, −1
+      const da = (Math.floor(att / 3) % 2 === 0 ? 1 : -1) * Math.ceil(Math.floor(att / 6)) * 0.06;
+      const ang = baseAng + da;
+      const r = L.yardR + (ring === 1 ? 1 : ring === 2 ? -1 : 0);
+      const txi = Math.floor(cot.x + Math.cos(ang) * r);
+      const tzi = Math.floor(cot.z + Math.sin(ang) * r);
+      if (!legalGround(txi, tzi)) continue;
+      push(txi, tzi);
+      yardPlaced++;
+      placed = true;
+    }
+    if (!placed) console.error(`[D46] yard lantern ${k} found no legal ring spot — skipped`);
+  }
+
+  return {
+    law:
+      `pairs flanking the corridor every ${L.spacingM} m (staircase arclength, s ${L.sStart}..${Math.round(sEnd)}), ` +
+      `lateral ${L.offsetMin}–${L.offsetMax} m (±${L.alongM} m along-window), both sides where legal; ` +
+      `excluded: spawn zone, cave tunnel x ≤ 24, path/water, landmark footprints, < ${L.minSpacing} m spacing; ` +
+      `+ cottage-yard ring: ${yardPlaced}/${L.yardN} anchors at r = ${L.yardR} m, tile-snapped (door-approach anchors resolve off the path, ` +
+      `resolution band ≤ 1.75 m; the ring is exempt from the corridor minSpacing rule). ` +
+      `Replaces the 6 D35 campfire anchors (D46 — campfires retired).`,
+    spacingM: L.spacingM,
+    yardR: L.yardR,
+    yardN: L.yardN,
+    yardPlaced,
+    anchors,
+    count: anchors.length,
+  };
+}
+
+function buildFlowerField() {
+  const F = A.flowerField;
+  // E = eligible tiles: dry non-path land OUTSIDE the spawn zone and OUTSIDE
+  // the landmark footprints (published law — flowers do not grow in the lava
+  // field or the cottage yard). N = floor(E / densityDiv).
+  const ELIG = new Uint8Array(N * N);
+  let E = 0;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const i = idx(x, z);
+      if (hAt(x, z) < 1 || PATH[i] || WATER[i] || SPAWN[i]) continue;
+      if (landmarkFootprintExcluded(x, z)) continue;
+      ELIG[i] = 1;
+      E++;
+    }
+  }
+  const count = Math.floor(E / F.densityDiv);
+  const positions = [];
+  const taken = new Set();
+  let a = 0;
+  const budget = count * 40; // rejection headroom (40× the target)
+  while (positions.length < count && a < budget) {
+    const x = Math.floor(hashDraw(F.salt, a, 1) * N);
+    const z = Math.floor(hashDraw(F.salt, a, 2) * N);
+    a++;
+    const i = idx(x, z);
+    if (!ELIG[i] || taken.has(i)) continue;
+    taken.add(i);
+    positions.push([x, z]);
+  }
+  return {
+    law: `1 flower per ${F.densityDiv} dry non-path land tiles outside the spawn zone + landmark footprints (D44); ` +
+      `committed positions, pure-hash rejection, one per tile. Grass tufts + the old prop_flower zones retired.`,
+    densityDiv: F.densityDiv,
+    eligible: E,
+    count: positions.length,
+    positions,
+  };
+}
+
+/**
+ * Cottage door yaw (D43): the door faces the arriving road — the direction
+ * from the cottage toward the waypoint before the doorstep. The model's door
+ * faces +Z at rotY = 0 and a Y-rotation maps +Z to (sin θ, cos θ) in (x, z),
+ * so θ = atan2(dx, dz) of the approach direction. Committed with the data;
+ * the runtime turns the landmark (and the exterior door zone) by it.
+ */
+function computeDoorYaw() {
+  const wp = A.waypoints;
+  const prev = wp[wp.length - 2];
+  return Math.atan2(prev[0] - A.cottage.x, prev[1] - A.cottage.z);
 }
 
 // ---------------------------------------------------------------------------
@@ -846,7 +1125,7 @@ function buildPathGraph() {
 // Generator self-checks — fail loudly rather than commit a broken map
 // ---------------------------------------------------------------------------
 
-function selfCheck() {
+function selfCheck(lanterns, flowerField, doorYaw) {
   const errors = [];
   const err = (m) => errors.push(m);
 
@@ -959,6 +1238,104 @@ function selfCheck() {
     }
   }
   if (!plateauOk) err('cottage plateau not flat at 8 m');
+
+  // --- v2 redraft layout laws (D42–D46) ------------------------------------
+  // D45: the spawn zone carries the gate + the path origin, is land-only,
+  // holds lava, and is excluded from the buildable mask.
+  if (!SPAWN[idx(A.gate.x, A.gate.z)]) {
+    err('D45: the gate tile is outside the spawn zone');
+  }
+  const origin = CENTERLINE[0];
+  if (!SPAWN[idx(origin.x, origin.z)]) {
+    err('D45: the path origin is outside the spawn zone');
+  }
+  let spawnTiles = 0;
+  let spawnBadLand = 0;
+  let spawnBuildable = 0;
+  let lavaCount = 0;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const i = idx(x, z);
+      if (!SPAWN[i]) continue;
+      spawnTiles++;
+      if (hAt(x, z) < 1) spawnBadLand++;
+      if (BUILDABLE[i]) spawnBuildable++;
+      if (!PATH[i] && isLavaTile(x, z)) lavaCount++;
+    }
+  }
+  if (spawnTiles < 300) err(`D45: spawn zone suspiciously small: ${spawnTiles} tiles`);
+  if (spawnBadLand > 0) err(`D45: ${spawnBadLand} spawn-zone tile(s) are not land`);
+  if (spawnBuildable > 0) err(`D45: ${spawnBuildable} spawn-zone tile(s) are buildable (must be 0)`);
+  if (lavaCount === 0) err('D45: the stone-and-lava field carries no lava tiles');
+  // D46: every committed lantern anchor is legal ground (dry, off-path,
+  // off-water, outside the spawn zone + footprints, slope-legal). The corridor
+  // lines additionally hold ≥ minSpacing between anchors (the yard ring is a
+  // deliberate ~5 m ring and is exempt — the split is anchors within 9 m of
+  // the cottage centre; the last corridor pair sits ≥ 40 m out by law).
+  let badAnchors = 0;
+  const corridorAnchors = lanterns.anchors.filter(
+    (a) => Math.hypot(a.x - A.cottage.x, a.z - A.cottage.z) > 9,
+  );
+  for (const a of lanterns.anchors) {
+    const i = idx(a.x, a.z);
+    if (
+      a.x < 2 || a.z < 2 || a.x > N - 3 || a.z > N - 3 ||
+      PATH[i] || WATER[i] || SPAWN[i] || hAt(a.x, a.z) < 1 ||
+      a.x <= 24 || landmarkFootprintExcluded(a.x, a.z) || !slopeOk(a.x, a.z)
+    ) {
+      badAnchors++;
+      continue;
+    }
+    if (!corridorAnchors.includes(a)) continue; // yard ring: exempt
+    for (const b of corridorAnchors) {
+      if (b === a) continue;
+      if (Math.hypot(a.x - b.x, a.z - b.z) < A.lanterns.minSpacing - 1e-9) {
+        badAnchors++;
+        break;
+      }
+    }
+  }
+  if (badAnchors > 0) err(`D46: ${badAnchors} illegal lantern anchor(s)`);
+  if (lanterns.count < 60) err(`D46: lantern count suspiciously low: ${lanterns.count}`);
+  // D44: the flower count is exactly floor(E / 80) over the published
+  // eligible set, every position legal, no duplicates.
+  let elig2 = 0;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const i = idx(x, z);
+      if (hAt(x, z) < 1 || PATH[i] || WATER[i] || SPAWN[i]) continue;
+      if (landmarkFootprintExcluded(x, z)) continue;
+      elig2++;
+    }
+  }
+  if (flowerField.count !== Math.floor(elig2 / A.flowerField.densityDiv)) {
+    err(`D44: flower count ${flowerField.count} ≠ floor(${elig2}/${A.flowerField.densityDiv})`);
+  }
+  const seenFlower = new Set();
+  let badFlowers = 0;
+  for (const [fx, fz] of flowerField.positions) {
+    const i = idx(fx, fz);
+    const key = `${fx},${fz}`;
+    if (
+      seenFlower.has(key) || hAt(fx, fz) < 1 || PATH[i] || WATER[i] ||
+      SPAWN[i] || landmarkFootprintExcluded(fx, fz)
+    ) {
+      badFlowers++;
+      continue;
+    }
+    seenFlower.add(key);
+  }
+  if (badFlowers > 0) err(`D44: ${badFlowers} illegal/duplicate flower position(s)`);
+  // D43: the committed door yaw is finite and faces the arriving path.
+  if (!Number.isFinite(doorYaw)) {
+    err('D43: doorYaw is not finite');
+  } else {
+    const prev = A.waypoints[A.waypoints.length - 2];
+    const want = Math.atan2(prev[0] - A.cottage.x, prev[1] - A.cottage.z);
+    if (Math.abs(doorYaw - want) > 1e-9) {
+      err(`D43: doorYaw ${doorYaw} ≠ the approach direction ${want}`);
+    }
+  }
   return errors;
 }
 
@@ -1025,10 +1402,15 @@ function generate() {
   buildPathMask();
   gradeRoad();
   flattenPlateau();
+  buildSpawnZone(); // D45 — heights are final here; surfaceMaterial themes it
   fillVoxels(); // surface materials need final heights
   carveCave();
   buildWaterMask();
   buildBuildableMask();
+  // v2 redraft layout commits (D43/D44/D46) — need the final masks.
+  const lanterns = buildLanterns();
+  const flowerField = buildFlowerField();
+  const doorYaw = computeDoorYaw();
   // Walker-surface mask (committed): tunnel floors inside the cave carve,
   // column tops everywhere else. G3 cross-checks it against the voxel recompute.
   const SURF = new Uint8Array(N * N);
@@ -1040,7 +1422,7 @@ function generate() {
   const propZones = buildPropZones();
   const path = buildPathGraph();
 
-  const errors = selfCheck();
+  const errors = selfCheck(lanterns, flowerField, doorYaw);
   if (errors.length) {
     console.error('gen-island: SELF-CHECK FAILED');
     for (const e of errors.slice(0, 20)) console.error('  ✗ ' + e);
@@ -1054,6 +1436,12 @@ function generate() {
   };
   let landTiles = 0;
   for (let i = 0; i < N * N; i++) if (hAt(i % N, Math.floor(i / N)) >= 1) landTiles++;
+  let lavaTiles = 0;
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      if (SPAWN[idx(x, z)] && !PATH[idx(x, z)] && isLavaTile(x, z)) lavaTiles++;
+    }
+  }
 
   const data = {
     schema: 1,
@@ -1084,11 +1472,28 @@ function generate() {
       valley: { floor: 4, profileDriven: true }, // D29: cut floor follows the road profile
       pond: { x: A.pond.x, z: A.pond.z, r: A.pond.r, waterLevelY: 1 },
       gate: { x: A.gate.x, z: A.gate.z },
+      // D45: the spawn zone — the committed stone-and-lava field around the
+      // gate: the only enemy source, player-unbuildable (excluded from the
+      // buildable mask), the sole spawn origin (G3). Shape: an organic blob
+      // (noise-wobbled disc) clipped to land. Production FX contract for the
+      // V2-C spawn integration: a lightning flash + smoke column per mob
+      // production, VISUAL ONLY, zero audio nodes (owner ruling D45).
+      spawnZone: {
+        ...A.spawnZone,
+        shape: 'organic blob (noise-wobbled disc, land-clipped)',
+        tiles: count(SPAWN),
+        lavaTiles,
+        fx: { flash: 'lightning', smoke: 'column', perEvent: 'mob production', audio: 'none' },
+      },
       cottage: {
         x: A.cottage.x,
         z: A.cottage.z,
         plateau: A.cottage.plateau,
         height: A.cottage.height,
+        // D43: the door faces the arriving path — yaw committed with the data
+        // (the model's door faces +Z at rotY 0; the runtime turns the landmark
+        // and the exterior door zone by it). radians.
+        doorYaw: Math.round(doorYaw * 1e6) / 1e6,
       },
       corridorLengthM: path.lengthM,
       corridorWidthTiles: CORRIDOR_WIDTH_TILES,
@@ -1096,6 +1501,14 @@ function generate() {
       pathTiles: count(PATH),
       waterTiles: count(WATER),
       buildableTiles: count(BUILDABLE),
+      spawnTiles: count(SPAWN),
+      // D46: the committed lantern anchors (corridor lines + cottage yard —
+      // campfires retired). Placeholder geometry until the B5 batch.
+      lanterns,
+      // D44: the committed flower-field scatter (positions + density law).
+      // Placeholder geometry until the B5 batch; glow flowers keep the
+      // runtime 1/1 200 night-light scatter (D35, unchanged).
+      flowerField,
     },
     voxels: {
       encoding: 'rle',
@@ -1111,12 +1524,13 @@ function generate() {
       path: maskToRle(PATH),
       water: maskToRle(WATER),
       buildable: maskToRle(BUILDABLE),
+      spawn: maskToRle(SPAWN), // D45: the stone-and-lava field (unbuildable)
       surfaces: maskToRle(SURF), // walker surface per tile (0..24)
     },
     path,
     landmarks: [
       { kind: 'gate_arch', x: A.gate.x, z: A.gate.z, rotY: 0 },
-      { kind: 'cottage', x: A.cottage.x, z: A.cottage.z, rotY: 0 },
+      { kind: 'cottage', x: A.cottage.x, z: A.cottage.z, rotY: Math.round(doorYaw * 1e6) / 1e6 },
     ],
     propZones,
   };
@@ -1148,7 +1562,10 @@ if (ASCII) {
       if (WATER[i]) ch = '~';
       else if (PATH[i]) ch = '.';
       else if (hAt(x, z) === 0) ch = ' ';
-      else if (hAt(x, z) <= 2) ch = ',';
+      else if (SPAWN[i]) {
+        // v2 D45: the stone-and-lava field — 'L' lava surface, ':' field stone
+        ch = voxels[vIdx(Math.max(0, hAt(x, z) - 1), z, x)] === 6 ? 'L' : ':';
+      } else if (hAt(x, z) <= 2) ch = ',';
       else if (hAt(x, z) >= 20) ch = '^';
       else {
         const h = hAt(x, z);
@@ -1192,6 +1609,24 @@ if (!QUIET) {
     }
     console.log(
       `  mountain peak ${hAt(M.x, M.z)} m @ (${M.x},${M.z}) · footprint r=${M.r} m (crag r≤${M.cragR}, cliff r≤${M.cliffR}) · min clearance to the D29 centreline ${minRoadD.toFixed(1)} m`,
+    );
+  }
+  // v2 redraft (D42–D46): publish the layout-gate stats with every run.
+  {
+    const SZ = A.spawnZone;
+    const lan = m.lanterns;
+    const flo = m.flowerField;
+    console.log(
+      `  spawn zone: ${m.spawnTiles} tiles · organic blob @ (${SZ.cx},${SZ.cz}) r=${SZ.baseR}±${SZ.blobAmp} m · lava tiles ${m.spawnZone.lavaTiles} · gate + path origin inside · buildable-excluded`,
+    );
+    console.log(
+      `  lanterns: ${lan.count} anchors · pairs every ${lan.spacingM} m flanking the corridor + ${lan.yardPlaced}/${lan.yardN} cottage-yard ring (r=${lan.yardR} m) · campfires retired (D46)`,
+    );
+    console.log(
+      `  flower field: ${flo.count} flowers · 1/${flo.densityDiv} over ${flo.eligible} eligible dry non-path tiles (D44) · grass tufts + old flower zones retired`,
+    );
+    console.log(
+      `  cottage door: yaw ${m.cottage.doorYaw} rad (${((m.cottage.doorYaw * 180) / Math.PI).toFixed(1)}°) — faces the arriving path (D43)`,
     );
   }
 }

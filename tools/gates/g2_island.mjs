@@ -9,6 +9,12 @@
 //     2. committed data decodes through the game's own loader (island.js) and
 //        obeys the §4.8 laws (grid 384, sea y=0, terrain y∈[1,24], corridor
 //        ≈1063 m, D8 road-placeable law, D34 central mountain = visual max)
+//     2b. v2.0 redraft layout laws (D42–D46): the committed spawn-zone mask
+//        (D45 — gate + path origin inside, buildable-excluded, solid lava),
+//        the committed lantern anchors (D46 — legal ground, corridor 6 m min
+//        spacing, 8/8 yard ring; campfires retired), the committed flower
+//        field (D44 — 1/80 eligible, all positions legal), and the committed
+//        cottage door yaw (D43 — faces the arriving path)
 //     3. the committed surfaces mask equals the voxel-derived walker surface
 //        on every tile (mask ↔ voxels cannot drift)
 //     4. chunk meshing (chunk-mesher.js, three-free): exactly 144 chunks,
@@ -24,6 +30,9 @@
 //        plane + slack), and ≥ 40 (the island is actually drawn — P3 boots on
 //        the TD rig at 120 m, whose ground footprint covers ≈ 60 chunks; the
 //        [5] pixel-variety check is the blank-scene guard)
+//     7. v2 redraft scatter (D44/D46, D35 unchanged): the committed lantern
+//        anchors + flower field render (campfires retired), glow flowers =
+//        floor(dry/1200), the light census is the unchanged 14 (emissive-only)
 //
 // Playwright resolves from this repo's node_modules or the sibling
 // void-cartel repo (this box's established pattern — the gate must fail
@@ -148,10 +157,154 @@ if (mountain) {
     `${peakOutside} peak-height tile(s) outside the mountain footprint (D34)`,
   );
 }
+
+// [2b] v2.0 redraft (D42–D46) — the committed layout laws:
+//   D45  spawn zone: committed mask, tile counts agree with meta, the gate +
+//        path origin sit inside it, NO spawn tile is buildable, and the lava
+//        veins are solid material 6 confined to the zone.
+//   D46  lanterns: committed anchors on legal ground; corridor pairs keep the
+//        6 m min spacing (the yard ring is exempt); the yard ring is 8/8 at
+//        r = 6.5 m; campfires are retired (no campfire data committed).
+//   D44  flower field: committed positions, all on eligible dry non-path land
+//        outside the zone + landmark footprints, one flower per tile,
+//        density = 1 per 80 eligible tiles.
+//   D43  the cottage door yaw is committed and faces the arriving path.
+{
+  const cot = meta.cottage;
+  const gateNode = island.path.nodes[0];
+  // --- D45 spawn zone -------------------------------------------------------
+  let spawnCount = 0;
+  let spawnBuildable = 0;
+  let lavaCount = 0;
+  let lavaNotSolid = 0;
+  for (let z = 0; z < island.grid; z++) {
+    for (let x = 0; x < island.grid; x++) {
+      if (island.maskAt('spawn', x, z) !== 1) continue;
+      spawnCount++;
+      if (island.isBuildable(x, z)) spawnBuildable++;
+      const top = island.surfaceY(x, z) - 1; // topmost solid voxel
+      const m = top >= 0 ? island.matAt(x, top, z) : 0;
+      if (m === 6) {
+        lavaCount++;
+        if (top < 1 || island.matAt(x, top, z) === 0) lavaNotSolid++; // lava is SOLID (visual only)
+      }
+    }
+  }
+  // lava confined to the zone: count material-6 surface voxels island-wide
+  let lavaAll = 0;
+  for (let z = 0; z < island.grid; z++) {
+    for (let x = 0; x < island.grid; x++) {
+      if (island.maskAt('spawn', x, z) === 1) continue;
+      const top = island.surfaceY(x, z) - 1;
+      if (top >= 0 && island.matAt(x, top, z) === 6) lavaAll++;
+    }
+  }
+  check(
+    spawnCount > 0 &&
+      spawnCount === meta.spawnTiles &&
+      spawnCount === meta.spawnZone.tiles,
+    `D45 spawn zone: mask ${spawnCount} tiles vs meta ${meta.spawnTiles} / spawnZone ${meta.spawnZone.tiles}`,
+  );
+  check(
+    island.isSpawnZone(gateNode.x, gateNode.z),
+    `D45: the gate tile (${gateNode.x},${gateNode.z}) is outside the spawn zone`,
+  );
+  check(
+    spawnBuildable === 0,
+    `D45: ${spawnBuildable} spawn-zone tile(s) still buildable (must be excluded)`,
+  );
+  check(
+    lavaCount > 0 && lavaCount === meta.spawnZone.lavaTiles && lavaAll === 0 && lavaNotSolid === 0,
+    `D45 lava: ${lavaCount} in-zone material-6 tiles (meta ${meta.spawnZone.lavaTiles}), ${lavaAll} outside the zone, ${lavaNotSolid} non-solid`,
+  );
+  // --- D46 lantern anchors ----------------------------------------------------
+  const lan = meta.lanterns;
+  const anchors = Array.isArray(lan?.anchors) ? lan.anchors : [];
+  check(anchors.length > 0 && anchors.length === lan.count, `D46: ${anchors.length} anchors vs meta count ${lan?.count}`);
+  let illegalAnchors = 0;
+  for (const a of anchors) {
+    const { x, z } = a;
+    const dry = island.heightAt(x, z) > 0;
+    const clear = !island.isPath(x, z) && !island.isWater(x, z) && !island.isSpawnZone(x, z);
+    if (!dry || !clear) illegalAnchors++;
+  }
+  check(illegalAnchors === 0, `D46: ${illegalAnchors} lantern anchor(s) on illegal ground (wet/path/spawn/void)`);
+  // corridor min-spacing: anchors > 9 m from the cottage centre (the yard/corridor
+  // boundary the generator commits); the yard ring is exempt by law.
+  let closePair = 0;
+  const corridor = anchors.filter((a) => Math.hypot(a.x - cot.x, a.z - cot.z) > 9);
+  for (let i = 0; i < corridor.length; i++) {
+    for (let j = i + 1; j < corridor.length; j++) {
+      if (Math.hypot(corridor[i].x - corridor[j].x, corridor[i].z - corridor[j].z) < 6 - 1e-6) closePair++;
+    }
+  }
+  check(closePair === 0, `D46: ${closePair} corridor lantern pair(s) closer than 6 m (min spacing)`);
+  const yard = anchors.filter((a) => Math.hypot(a.x - cot.x, a.z - cot.z) <= 9);
+  check(
+    yard.length === lan.yardN && lan.yardPlaced === lan.yardN,
+    `D46 yard ring: ${yard.length}/${lan.yardN} anchors placed (yardPlaced ${lan.yardPlaced})`,
+  );
+  let yardOffRing = 0;
+  for (const a of yard) {
+    const r = Math.hypot(a.x - cot.x, a.z - cot.z);
+    // Tile-snapped ring: anchors sit on tile centres near r = yardR, and the
+    // door-approach anchor resolves off the path (committed law) — the band
+    // covers tile quantisation (≤ ~0.71 m) + the resolution (≤ ~1.6 m).
+    if (r < lan.yardR - 1.75 || r > lan.yardR + 1.75) yardOffRing++;
+  }
+  check(yardOffRing === 0, `D46 yard ring: ${yardOffRing} anchor(s) off the r = ${lan.yardR} m ring (> 1.75 m tile-snap/resolution band)`);
+  // --- D44 flower field --------------------------------------------------------
+  const ff = meta.flowerField;
+  const positions = Array.isArray(ff?.positions) ? ff.positions : [];
+  const seenTiles = new Set();
+  let badFlower = 0;
+  for (const [x, z] of positions) {
+    const key = `${x},${z}`;
+    const ok =
+      !seenTiles.has(key) &&
+      island.heightAt(x, z) > 0 &&
+      !island.isPath(x, z) &&
+      !island.isWater(x, z) &&
+      !island.isSpawnZone(x, z);
+    seenTiles.add(key);
+    if (!ok) badFlower++;
+  }
+  check(
+    positions.length === ff.count && positions.length === Math.floor(ff.eligible / ff.densityDiv),
+    `D44: ${positions.length} flowers vs meta ${ff.count} (eligible ${ff.eligible} / ${ff.densityDiv} = ${Math.floor(ff.eligible / ff.densityDiv)})`,
+  );
+  check(badFlower === 0, `D44: ${badFlower} flower position(s) on ineligible ground (wet/path/zone/dup/void)`);
+  // --- D43 door yaw -------------------------------------------------------------
+  const nodes = island.path.nodes;
+  const last = nodes[nodes.length - 1];
+  const prev = nodes[nodes.length - 2];
+  const ax = prev.x - last.x;
+  const az = prev.z - last.z;
+  const aLen = Math.hypot(ax, az) || 1;
+  const doorYaw = cot.doorYaw;
+  const dot =
+    (Math.sin(doorYaw) * ax + Math.cos(doorYaw) * az) / aLen; // +Z-at-yaw-0 convention
+  check(
+    Number.isFinite(doorYaw) && dot > 0.9,
+    `D43: door yaw ${doorYaw} does not face the arriving path (cos ${dot.toFixed(3)} > 0.9 required)`,
+  );
+  const cotLm = island.landmarks.find((l) => l.kind === 'cottage');
+  check(
+    cotLm && Math.abs(cotLm.rotY - doorYaw) < 1e-9,
+    `D43: landmark rotY ${cotLm?.rotY} ≠ committed doorYaw ${doorYaw}`,
+  );
+}
 console.log(
   `  [2] laws: grid 384 · sea 0 · terrain 1..${TERRAIN_MAX_Y} · corridor ${meta.corridorLengthM} m · ` +
     `D8 roadPlaceable ${JSON.stringify(meta.roadPlaceable)}` +
     (mountain ? ` · D34 mountain ${mountain.peak} m @ (${mountain.x},${mountain.z}) r=${mountain.r} = visual max (hill ${meta.hill.peak} m)` : ''),
+);
+console.log(
+  `  [2b] v2 layout (D42–D46): spawn zone ${meta.spawnTiles} tiles (gate+origin inside, ` +
+    `buildable-excluded, ${meta.spawnZone.lavaTiles} lava) · lanterns ${meta.lanterns.count} anchors ` +
+    `(yard ${meta.lanterns.yardPlaced}/${meta.lanterns.yardN} @ r=${meta.lanterns.yardR} m) · ` +
+    `flower field ${meta.flowerField.count} (1/${meta.flowerField.densityDiv} of ${meta.flowerField.eligible}) · ` +
+    `door yaw ${(meta.cottage.doorYaw * 180 / Math.PI).toFixed(1)}° faces the path`,
 );
 
 // ---------------------------------------------------------------------------
@@ -426,12 +579,13 @@ try {
   check(pageErrors.length === 0, `page errors: ${pageErrors.join(' | ')}`);
   check(httpErrors.length === 0, `HTTP ≥ 400: ${httpErrors.join(' | ')}`);
 
-  // [7] D35 (§1.15) light-source scatter + the emissive-only ruling:
-  //     campfires = 6 (published rule), glow flowers = floor(dry non-path
-  //     land / 1200), and the light census is UNCHANGED by D35 — the island
-  //     scene still carries exactly 1 hemi + 1 sun + the 12-light night pool,
-  //     and the interior scene carries 0: the glow is EMISSIVE-ONLY (no
-  //     PointLight added; §4.9, G10 perf protection).
+  // [7] v2 redraft (D44/D46) light + ground-cover scatter + the emissive-only
+  //     ruling: the COMMITTED lantern anchors (D46 — the 6 D35 campfires are
+  //     retired), the COMMITTED flower field (D44), glow flowers = floor(dry
+  //     non-path land / 1200) (D35, unchanged law), and the light census is
+  //     UNCHANGED — the island scene still carries exactly 1 hemi + 1 sun +
+  //     the 12-light night pool, and the interior scene carries 0: the glow is
+  //     EMISSIVE-ONLY (no PointLight added; §4.9, G10 perf protection).
   const d35 = await page.evaluate(() => {
     const G = window.GERANIUM;
     const lights = { total: 0, point: 0, hemi: 0, dir: 0, other: 0 };
@@ -464,24 +618,39 @@ try {
   });
   check(
     d35.lights.total === 14 && d35.lights.hemi === 1 && d35.lights.dir === 1 && d35.lights.point === 12 && d35.lights.other === 0,
-    `D35 light census: ${JSON.stringify(d35.lights)} — expected the unchanged 14 (1 hemi + 1 sun + 12 point pool; emissive-only, §1.15)`,
+    `D46 light census: ${JSON.stringify(d35.lights)} — expected the unchanged 14 (1 hemi + 1 sun + 12 point pool; emissive-only, §1.15)`,
   );
   check(
     d35.interiorLights === 0,
-    `D35 interior scene lights: ${d35.interiorLights} — expected 0 (emissive-only, §1.15)`,
+    `D46 interior scene lights: ${d35.interiorLights} — expected 0 (emissive-only, §1.15)`,
   );
   check(
-    d35.scatter != null && d35.scatter.campfires === 6,
-    `D35 campfires: ${d35.scatter ? d35.scatter.campfires : 'no scatter'} — expected 6 (published rule, scatter.js)`,
-  );
-  const wantFlowers = Math.floor(d35.dry / 1200);
-  check(
-    d35.scatter != null && d35.scatter.flowers === wantFlowers && d35.scatter.flowers === d35.scatter.targetFlowers,
-    `D35 glow flowers: ${d35.scatter ? `${d35.scatter.flowers} placed / target ${d35.scatter.targetFlowers}` : 'no scatter'} — expected ${wantFlowers} (1 per 1 200 dry non-path land tiles; dry = ${d35.dry})`,
+    d35.scatter != null &&
+      d35.scatter.lanterns === island.meta.lanterns.count &&
+      d35.scatter.campfires === undefined,
+    `D46 lanterns: ${d35.scatter ? d35.scatter.lanterns : 'no scatter'} — expected the committed ${island.meta.lanterns.count} anchors; campfires retired (field must be gone)`,
   );
   check(
-    d35.scatterMeshes === 21,
-    `D35 scatter instanced meshes: ${d35.scatterMeshes} — expected 21 (campfire pit 9 material groups + 3 glow flower kinds × 4; draw budget §4.9)`,
+    d35.scatter != null && d35.scatter.flowers === island.meta.flowerField.count,
+    `D44 flower field: ${d35.scatter ? d35.scatter.flowers : 'no scatter'} — expected the committed ${island.meta.flowerField.count} positions`,
+  );
+  const wantGlow = Math.floor(d35.dry / 1200);
+  check(
+    d35.scatter != null &&
+      d35.scatter.glowFlowers === wantGlow &&
+      d35.scatter.glowFlowers === d35.scatter.targetGlowFlowers,
+    `D35 glow flowers: ${d35.scatter ? `${d35.scatter.glowFlowers} placed / target ${d35.scatter.targetGlowFlowers}` : 'no scatter'} — expected ${wantGlow} (1 per 1 200 dry non-path land tiles; dry = ${d35.dry})`,
+  );
+  // instanced-mesh law: lantern pole + lantern head + flower field (3
+  // placeholder meshes) + one mesh per glow-flower material group (the B3
+  // merge-per-material trick — 4 groups per kind while the B3 kit ships).
+  const glowKinds = Object.keys(d35.scatter?.byKind ?? {}).filter(
+    (k) => k !== 'lantern' && k !== 'flower_field',
+  ).length;
+  const wantMeshes = 3 + glowKinds * 4;
+  check(
+    d35.scatterMeshes === wantMeshes,
+    `D44/D46 scatter instanced meshes: ${d35.scatterMeshes} — expected ${wantMeshes} (lantern pole + head + flower field + ${glowKinds} glow kinds × 4 material groups; draw budget §4.9)`,
   );
 
   console.log(
@@ -493,8 +662,10 @@ try {
       `(≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
   );
   console.log(
-    `  [7] D35: ${d35.scatter.campfires} campfires + ${d35.scatter.flowers} glow flowers ` +
-      `(1/${1200} dry land = ${d35.dry} tiles), ${d35.scatterMeshes} instanced meshes · ` +
+    `  [7] D44/D46: ${d35.scatter.lanterns} lanterns (committed anchors, campfires retired) + ` +
+      `${d35.scatter.flowers} flower-field flowers (committed, 1/${island.meta.flowerField.densityDiv}) + ` +
+      `${d35.scatter.glowFlowers} glow flowers (1/${1200} dry land = ${d35.dry} tiles), ` +
+      `${d35.scatterMeshes} instanced meshes · ` +
       `light census unchanged: ${d35.lights.total} lights (1 hemi + 1 sun + ${d35.lights.point} pool), interior ${d35.interiorLights} — emissive-only`,
   );
 } catch (err) {

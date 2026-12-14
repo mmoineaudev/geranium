@@ -13,10 +13,12 @@
 // of world coordinates (vertex-colour jitter), never Math.random.
 //
 // Materials (committed by tools/gen-island.mjs):
-//   0 air · 1 stone · 2 dirt · 3 grass · 4 road · 5 sand
+//   0 air · 1 stone · 2 dirt · 3 grass · 4 road · 5 sand · 6 lava (v2 D45 —
+//   the spawn-zone field theme)
 // §4.9 palette: grass #7ddf64 family · road #c89b6a · rock #9aa7b8 ·
-// sand #e8d8a0 · water #5cc8ff. Dirt is not an enumerated terrain colour —
-// it renders as the road (dirt) family darkened: the subsurface of the road.
+// sand #e8d8a0 · water #5cc8ff · lava #ff6a2a (spawn-zone theme). Dirt is
+// not an enumerated terrain colour — it renders as the road (dirt) family
+// darkened: the subsurface of the road.
 //
 // Coordinate law: voxel (x, y, z) occupies the world cube [x,x+1)×[y,y+1)×
 // [z,z+1). Chunks are 32×32 columns (x, z); y runs the full 0..23. Neighbour
@@ -27,7 +29,7 @@
 import { CHUNK_SIZE, TERRAIN_MAX_Y } from '../constants.js';
 
 export const MAT = Object.freeze({
-  AIR: 0, STONE: 1, DIRT: 2, GRASS: 3, ROAD: 4, SAND: 5,
+  AIR: 0, STONE: 1, DIRT: 2, GRASS: 3, ROAD: 4, SAND: 5, LAVA: 6,
 });
 
 export const PALETTE = Object.freeze({
@@ -36,6 +38,9 @@ export const PALETTE = Object.freeze({
   3: 0x7ddf64, // grass
   4: 0xc89b6a, // road
   5: 0xe8d8a0, // sand
+  6: 0xff6a2a, // lava (v2 D45 — the spawn-zone field theme; hot orange, §4.9
+  //   "bright and saturated"; a flat vertex colour placeholder until the B6
+  //   spawn-zone field assets land — visual only, solid, no damage law)
 });
 
 const AO_LEVELS = Object.freeze([1.0, 0.8, 0.66, 0.54]); // 0..3 occluders
@@ -259,7 +264,15 @@ export function meshChunk(island, cx, cz) {
             normals.push(nrm[0], nrm[1], nrm[2]);
             const ao = AO_LEVELS[(sig >> (c * 2)) & 3];
             const jit = 0.96 + 0.08 * jitterHash(p[0], p[1], p[2]);
-            colors.push(col[0] * ao * jit, col[1] * ao * jit, col[2] * ao * jit);
+            // Clamp to the committed [0,1] colour law (G2 [4]): the jitter can
+            // peak at 1.04, and saturated palette channels (e.g. the lava
+            // 0xff red, linear 1.0) would overflow — the clamp only ever
+            // touches channels at the ceiling, so the look is unchanged.
+            colors.push(
+              Math.min(col[0] * ao * jit, 1),
+              Math.min(col[1] * ao * jit, 1),
+              Math.min(col[2] * ao * jit, 1),
+            );
           }
           indices.push(vStart, vStart + 1, vStart + 2, vStart, vStart + 2, vStart + 3);
           quads++;

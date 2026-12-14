@@ -3,6 +3,10 @@
 // Decodes the committed data/island.json into queryable arrays. The island is
 // committed data (D3/D7): runs load this file, they never regenerate it.
 //
+// v2.0 redraft (D42–D46): the committed data carries the feature-aware
+// layout — masks.spawn (the D45 stone-and-lava field, unbuildable) plus the
+// committed lantern anchors (D46) and flower-field scatter (D44) in meta.
+//
 // Plain ES module, zero three.js import — importable in plain Node so the
 // gates (G2/G3) run the exact same decode path the game uses.
 //
@@ -106,6 +110,12 @@ export function decodeIslandData(json) {
   const pathMask = decodeRleRuns(json.masks.path, maskCells);
   const waterMask = decodeRleRuns(json.masks.water, maskCells);
   const buildableMask = decodeRleRuns(json.masks.buildable, maskCells);
+  // v2 redraft (D45): the committed stone-and-lava spawn field. Required —
+  // a missing mask is a bad decode and must never pass silently.
+  if (!json.masks.spawn) {
+    throw new Error('island.json: masks.spawn missing (D45 spawn-zone law)');
+  }
+  const spawnMask = decodeRleRuns(json.masks.spawn, maskCells);
   const surfaceMask = json.masks.surfaces
     ? decodeRleRuns(json.masks.surfaces, maskCells)
     : null;
@@ -155,9 +165,17 @@ export function decodeIslandData(json) {
     isBuildable(x, z) {
       return inBounds(x, z) && buildableMask[mIdx(z, x)] === 1;
     },
+    /** D45: inside the committed stone-and-lava spawn field (unbuildable). */
+    isSpawnZone(x, z) {
+      return inBounds(x, z) && spawnMask[mIdx(z, x)] === 1;
+    },
     /** Raw mask access for gates (1/0). */
     maskAt(kind, x, z) {
-      const m = kind === 'path' ? pathMask : kind === 'water' ? waterMask : buildableMask;
+      const m =
+        kind === 'path' ? pathMask
+        : kind === 'water' ? waterMask
+        : kind === 'spawn' ? spawnMask
+        : buildableMask;
       return inBounds(x, z) ? m[mIdx(z, x)] : 0;
     },
   };

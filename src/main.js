@@ -73,8 +73,9 @@ import { createPickupMeshes } from './view/pickups.js';
 // island's propZones as instanced meshes and owns the builder's propAt
 // occupancy (reserved since P4).
 import { createProps } from './world/props.js';
-// D35 (§1.15): the enterable cottage interior (interior world + zero-light
-// scene) and the light-source scatter (campfires + glow flowers, emissive-only).
+// D35 (§1.15) + v2 redraft (D44/D46): the enterable cottage interior (interior
+// world + zero-light scene) and the light/ground-cover scatter (lanterns +
+// flower fields + glow flowers, emissive-only).
 import { createInterior } from './world/interior.js';
 import { createScatter } from './world/scatter.js';
 import { createAtmosphere } from './render/atmosphere.js';
@@ -1184,6 +1185,12 @@ function addLandmarkMeshes() {
   const cot = island.meta.cottage;
   const gc = tileCenter(gate.x, gate.z);
   const gy = island.surfaceY(gate.x, gate.z);
+  // v2 redraft (D43): the committed landmark yaws — the cottage door turns
+  // to the arriving path (meta.cottage.doorYaw, derived from the final
+  // approach leg and committed with the data). The model's door faces +Z at
+  // rotY 0; the mesh (and, in interior.js, the exterior door zone) turn by it.
+  const gateLm = (island.landmarks ?? []).find((l) => l.kind === 'gate_arch');
+  const cotLm = (island.landmarks ?? []).find((l) => l.kind === 'cottage');
   // §4.10/D16: the B0 gate_arch + cottage models (foot-at-origin, metre-
   // scaled). A missing model falls back to the old placeholder box and logs
   // loudly — landmarks are structural, never silently absent.
@@ -1191,6 +1198,7 @@ function addLandmarkMeshes() {
   if (gateTemplate) {
     const gateMesh = gateTemplate.clone(true);
     gateMesh.position.set(gc.x, gy, gc.z);
+    gateMesh.rotation.y = gateLm?.rotY ?? 0;
     gateMesh.userData.isLandmark = true;
     scene.add(gateMesh);
   } else {
@@ -1208,6 +1216,7 @@ function addLandmarkMeshes() {
   if (cotTemplate) {
     const cotMesh = cotTemplate.clone(true);
     cotMesh.position.set(cc.x, cy, cc.z);
+    cotMesh.rotation.y = cotLm?.rotY ?? 0; // D43: the door faces the path
     cotMesh.userData.isLandmark = true;
     scene.add(cotMesh);
   } else {
@@ -1268,10 +1277,13 @@ async function bootIsland() {
     for (const type of Object.keys(ENEMIES)) wanted.push(enemyModelId(type));
     for (const bossId of Object.keys(BOSSES)) wanted.push(bossModelId(bossId));
     for (const kind of new Set((island.propZones ?? []).map((z) => z.kind))) wanted.push(kind);
-    // D35 (§1.15): the cottage interior kit + the campfire model; the glow
+    // D35 (§1.15) + v2 redraft (D46): the cottage interior kit; the glow
     // flower list is DERIVED from the manifest (id prefix) so new approved
     // variants load automatically — never a hardcoded file list (same law).
-    wanted.push('cottage_interior', 'prop_campfire_pit');
+    // The campfire model is no longer requested — campfires are RETIRED
+    // (D46: lanterns replace them; the manifest row stays owner-approved but
+    // unused, like any retired batch row).
+    wanted.push('cottage_interior');
     const d35FlowerKinds = assetManifest.entities
       .filter((e) => e.id.startsWith('prop_flower_glow'))
       .map((e) => e.id);
@@ -1315,17 +1327,17 @@ async function bootIsland() {
     // scatter (fixed seed), instanced per kind × material group, and the
     // real propAt occupancy for the builder (reserved since P4).
     props = createProps({ scene, island, modelLoader });
-    // D35 light sources (§1.15): campfires + glow flowers — island-level
-    // scenery on the props.js pattern (fixed seeds, instanced per material
-    // group), EMISSIVE-ONLY: zero lights added (G2 asserts the census). The
-    // scatter anchors on its own corridor instance (deterministic from the
-    // island; the run corridor is rebuilt by startRun). Campfire tiles join
-    // the builder's propAt occupancy (flowers stay walkable decoration).
+    // v2 redraft (D44/D46, §1.15): lanterns + flower fields + glow flowers —
+    // island-level scenery on the props.js pattern, EMISSIVE-ONLY: zero lights
+    // added (G2 asserts the census). The lantern anchors + flower positions
+    // are COMMITTED with the island data (meta.lanterns / meta.flowerField —
+    // deterministic, published at the D42 layout gate); the glow flowers keep
+    // the D35 runtime density scatter (1/1 200). Lantern tiles join the
+    // builder's propAt occupancy (flowers stay walkable decoration).
     scatter = createScatter({
       scene,
       island,
       modelLoader,
-      corridor: createCorridor(island),
       flowerKinds: d35FlowerKinds,
       propAt: props ? props.propAt : null,
     });
@@ -1398,8 +1410,8 @@ function startRun() {
     island,
     coins: startingCoins(metaState),
     costMul: towerCostMul(metaState),
-    // P8: trees block their tile (§1.5); D35: campfire tiles join the
-    // occupancy (flowers stay walkable decoration — scatter.js law).
+    // P8: trees block their tile (§1.5); v2 redraft (D46): lantern tiles join
+    // the occupancy (flowers stay walkable decoration — scatter.js law).
     propAt:
       props || scatter
         ? (x, z) => Boolean((props && props.propAt(x, z)) || (scatter && scatter.propAt(x, z)))
@@ -2247,10 +2259,13 @@ window.GERANIUM = {
   get scatter() {
     if (!scatter) return null;
     return {
-      campfires: scatter.campfires,
+      // v2 redraft (D44/D46): campfires retired — lanterns + the committed
+      // flower field + the D35 glow flowers (unchanged law).
+      lanterns: scatter.lanterns,
       flowers: scatter.flowers,
+      glowFlowers: scatter.glowFlowers,
       dryLandTiles: scatter.dryLandTiles,
-      targetFlowers: scatter.targetFlowers,
+      targetGlowFlowers: scatter.targetGlowFlowers,
       byKind: scatter.byKind(),
       meshCount: scatter.meshCount,
     };

@@ -1343,8 +1343,12 @@ function newManager(over = {}) {
     if (!landed) fail('[10b] Tab → FPS never landed');
 
     // [10c] F at the measured exterior door zone enters the cottage.
+    // v2 redraft (D43): the door zone is ORIENTED by the committed doorYaw
+    // (the cottage door faces the arriving path) — the AABB corner placement
+    // of the old axis-aligned zone no longer lands inside, so stand at the
+    // zone's true centre (cx/cz = 1.15 m out from the door face).
     const zone = await page.evaluate(() => window.GERANIUM.interior.exteriorDoorZone);
-    await placePlayer((zone.minX + zone.maxX) / 2, zone.minZ + 0.8);
+    await placePlayer(zone.cx, zone.cz);
     await sleep(350);
     await page.keyboard.press('KeyF');
     await sleep(300);
@@ -1466,7 +1470,11 @@ function newManager(over = {}) {
       const p = G.player.state.pos;
       return { inside: G.inside, renderTarget: G.renderTarget, mode: G.viewMode, x: p.x, z: p.z };
     });
-    const backAtDoor = Math.abs(ext.x - 300.5) < 2.5 && Math.abs(ext.z - 305.4) < 2.5;
+    // v2 redraft (D43): the exterior door zone is ORIENTED by the committed
+    // doorYaw — the resume point is the zone centre (where [10c] entered
+    // from), not the old axis-aligned +Z door spot.
+    const zoneG = await page.evaluate(() => window.GERANIUM.interior.exteriorDoorZone);
+    const backAtDoor = Math.abs(ext.x - zoneG.cx) < 2.5 && Math.abs(ext.z - zoneG.cz) < 2.5;
     if (ext.inside) fail('[10g] F at the interior door did not exit');
     else if (ext.renderTarget !== 'island') fail(`[10g] render target after exit: ${ext.renderTarget} — expected island`);
     else if (!backAtDoor) fail(`[10g] exit did not resume at the exterior door: (${ext.x.toFixed(2)}, ${ext.z.toFixed(2)})`);

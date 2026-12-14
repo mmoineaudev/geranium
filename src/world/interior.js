@@ -161,19 +161,59 @@ export function createInterior({ island, modelLoader }) {
   }
 
   // --- door geometry (measured, placed off the live island) ----------------
+  // v2 redraft (D43): the cottage door faces the arriving path — the
+  // committed meta.cottage.doorYaw turns the door panel AND the entry zone
+  // with the landmark mesh. The zone is an oriented rectangle in the door's
+  // local frame (half-width × depth, +local z = out from the door face);
+  // containment rotates the query point into that frame. The exposed
+  // minX/maxX/minZ/maxZ stay the rotated rectangle's AABB (census-compatible)
+  // and cx/cz are its centre — 1.15 m out from the door face, where the
+  // player stands to enter (G5 [10c] places there).
   const cot = island.meta.cottage;
   const cc = tileCenter(cot.x, cot.z);
   const sy = island.surfaceY(cot.x, cot.z);
-  const exteriorDoor = { x: cc.x, y: sy, z: cc.z + DOOR_PANEL_LOCAL_Z };
+  const doorYaw = Number.isFinite(cot.doorYaw) ? cot.doorYaw : 0;
+  const cosY = Math.cos(doorYaw);
+  const sinY = Math.sin(doorYaw);
+  // World = centre + R(yaw)·local, R mapping +Z to (sin yaw, cos yaw):
+  //   wx = cx + lx·cos + lz·sin · wz = cz − lx·sin + lz·cos
+  const toWorld = (lx, lz) => ({
+    x: cc.x + lx * cosY + lz * sinY,
+    z: cc.z - lx * sinY + lz * cosY,
+  });
+  const dw = toWorld(0, DOOR_PANEL_LOCAL_Z);
+  const exteriorDoor = { x: dw.x, y: sy, z: dw.z, yaw: doorYaw };
+  const zoneCorners = [
+    toWorld(-DOOR_ZONE_HALF_W_M, DOOR_PANEL_LOCAL_Z),
+    toWorld(DOOR_ZONE_HALF_W_M, DOOR_PANEL_LOCAL_Z),
+    toWorld(DOOR_ZONE_HALF_W_M, DOOR_PANEL_LOCAL_Z + DOOR_ZONE_DEPTH_M),
+    toWorld(-DOOR_ZONE_HALF_W_M, DOOR_PANEL_LOCAL_Z + DOOR_ZONE_DEPTH_M),
+  ];
+  const zx = zoneCorners.map((c) => c.x);
+  const zz = zoneCorners.map((c) => c.z);
   const exteriorZone = {
-    minX: exteriorDoor.x - DOOR_ZONE_HALF_W_M,
-    maxX: exteriorDoor.x + DOOR_ZONE_HALF_W_M,
-    minZ: exteriorDoor.z,
-    maxZ: exteriorDoor.z + DOOR_ZONE_DEPTH_M,
+    minX: Math.min(...zx),
+    maxX: Math.max(...zx),
+    minZ: Math.min(...zz),
+    maxZ: Math.max(...zz),
+    cx: (Math.min(...zx) + Math.max(...zx)) / 2,
+    cz: (Math.min(...zz) + Math.max(...zz)) / 2,
+    yaw: doorYaw,
   };
 
-  const inExteriorDoorZone = (p) =>
-    p.x >= exteriorZone.minX && p.x <= exteriorZone.maxX && p.z >= exteriorZone.minZ && p.z <= exteriorZone.maxZ;
+  const inExteriorDoorZone = (p) => {
+    // Inverse rotation into the door's local frame: local = R(−yaw)·(p−centre)
+    const dx = p.x - cc.x;
+    const dz = p.z - cc.z;
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+    return (
+      lx >= -DOOR_ZONE_HALF_W_M &&
+      lx <= DOOR_ZONE_HALF_W_M &&
+      lz >= DOOR_PANEL_LOCAL_Z &&
+      lz <= DOOR_PANEL_LOCAL_Z + DOOR_ZONE_DEPTH_M
+    );
+  };
   const inInnerDoorZone = (p) =>
     p.x >= INNER_DOOR_ZONE.minX && p.x <= INNER_DOOR_ZONE.maxX &&
     p.z >= INNER_DOOR_ZONE.minZ && p.z <= INNER_DOOR_ZONE.maxZ;
