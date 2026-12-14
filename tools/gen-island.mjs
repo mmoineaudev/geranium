@@ -40,8 +40,9 @@
 //   → west cliff ridge framing the gate
 //   → pond (90,250) r≈12 apron + bowl
 //   → cottage plateau (300,300) flattened 12×12 at 8 m
-//   → road corridor grading (3 tiles wide, ≈1063 m full-penetration route,
-//     gate→cottage; stepped profile over the terraces — D29)
+//   → road corridor grading (3 tiles wide, ≈756 m full-penetration route,
+//     gate→cottage; stepped profile over the terraces — D29 machinery, V2-A
+//     path-redraw geometry: gentler curves, sinuosity 2.43×)
 //   → gate cave-mouth carve following the road
 //   → surface materials, masks (path/water/buildable), prop zones, landmarks.
 //
@@ -221,99 +222,100 @@ const A = {
   // tile. Grass tufts + the old prop_flower zones are retired (D44 — the v2
   // flower batch is the B5 asset card; placeholders render until then).
   flowerField: { densityDiv: 80, salt: 0x4f17 },
-  // Road waypoints — D29 full-penetration route (owner: "most of the space in
-  // the map is unused, please make the path go more deeply in the map"):
-  // cave mouth (8,192) → cliff exit → west-middle descent → south coast →
-  // pond shore (90,268)/(78,262), ≥15.7 m from the bowl centre (never through
-  // the water) → skirt the hill FOOT at 20–22 m (west → north arc, the 22 m
-  // peak is untouched terrain) → north terraces with D26-style switchback rows
-  // → east sweep → cottage (300,300). Authored length 1062.7 m = 3.41× the
-  // straight gate→cottage line (D26 sinuosity law ≥ 2.0 stands); bbox 334 ×
-  // 236 m of the 384 × 384 map; all four quadrants carry route presence. The
-  // D8 first leg (8,192)→(40,198) is REPLACED by (8,192)→(36,202) — the G3
-  // wall test re-derives against the new leg (D29 invariant 6). The generator
-  // resamples at 1 m; profile keys below are staircase arclengths.
+  // Road waypoints — V2-A PATH REDRAW (owner verdict 2026-12-14, verbatim:
+  // "the path needs to be redrawn, it's not that good" → "Too winding — redraw
+  // with gentler curves (keep island coverage, lower sinuosity toward ~2.0–2.5)").
+  // The D29 full-penetration TOPOLOGY stands (gate→cottage, all four quadrants,
+  // ≥25 % coverage, D26 sinuosity floor ≥2.0, single walkable component), but the
+  // 3.413× switchback serpentine is replaced by a smooth horseshoe: cave mouth
+  // (8,192) → cliff exit (34,202) → pond shore (78,262), 16.4 m from the bowl
+  // centre (never through the water) → deep south row (172,300) → north up the
+  // west-middle (the mountain keep-out held at ≥47.1 m footprint clearance; the
+  // north leg is rerouted to x ≈ 126–140 so the whole climb stays 42.4–48.8 m
+  // from the 22 m hill peak — outside its 40 m valley-cut exemption, so the
+  // cut-side grades below can always lower ground and the 22 m peak stays
+  // untouched terrain) → north row across the top → east sweep down → cottage
+  // (300,300).
+  // Authored length 755.6 m = 2.427× the 311.33 m straight line — inside the
+  // owner's 2.0–2.5 band (the coverage floor forces length at this topology's
+  // ~91 % disc efficiency, so 2.43× IS the gentle end of the feasible band:
+  // ≥25 % coverage needs ≥~772 m staircase at 90.9 % efficiency); 25 m coverage
+  // 26.5 % (D29 ≥25 % stands); bbox 322 × 204 m; no switchback rows — the D29
+  // route's 2089 sub-45 m self-approach pairs drop to 97 at ≥31.2 m, disc
+  // efficiency 78.9 % → 90.9 %. The D8 first leg (8,192)→(34,202) keeps the
+  // G3 [4c/4d] / G4 [6d] wall-test region (z 190–205, x 2–32) and the cave
+  // carve unchanged. The generator resamples at 1 m; profile keys below are
+  // staircase arclengths.
   waypoints: [
     [8, 192], // cave mouth (cliff side, floor 10)
-    [36, 202], // cliff exit — blend zone x 22–30
-    [44, 240], // west-middle descent (6 m band)
-    [48, 286], // south-west corner
-    [72, 318], // onto the south-coast row
-    [120, 324], // south coast east
-    [162, 320], // row east end — turn north-west
-    [150, 292], // the 14 m terrace bulge (d′ ≈ 108)
-    [108, 278], // pond approach (10 m band)
-    [90, 268], // pond SHORE — 18.0 m from (90,250), on the apron
-    [78, 262], // pond shore west — 19.7 m, apron
-    [64, 238], // leave the apron (r > 24)
-    [68, 196], // north along the west-middle
-    [96, 164], // onto the 14 m terrace
-    [124, 152], // foot approach (14 → 18 grade at d′ = 75)
-    [138, 150], // hill foot, west side
-    [148, 150], // foot ring starts — 22.0 m from the peak
-    [151, 140], // 21.5 m
-    [156, 134], // 21.3 m — skirt the foot, never climb
-    [166, 129], // 21.4 m (north-west arc)
-    [170, 128], // 22.0 m — due north of the peak
-    [180, 131], // 21.5 m — north-east arc
-    [188, 138], // 21.6 m — foot ring exit
-    [206, 128], // leaving the foot (18 m band)
-    [222, 120], // 18 → 14 grade at d′ = 75
-    [240, 110], // north terrace row N1 (14 m band)
-    [262, 96], // 14 → 10 grade at d′ = 115
-    [276, 106], // U1: row N1 east → south (two 90° turns)
-    [272, 120], // U1 corner → row N2 west
-    [254, 126], // row N2 west (14 m band)
-    [234, 124], // row N2
-    [220, 114], // U2: west → north (two 90° turns)
-    [228, 100], // U2 corner → row N3 east
-    [248, 88], // 14 → 10 grade at d′ = 115
-    [272, 90], // row N3 (10 m band)
-    [296, 98], // row N3 east
-    [312, 114], // leaving the terraces — east sweep
-    [326, 140], // east side (10 m band, d′ ≤ 150)
-    [338, 166], // east sweep south
-    [342, 192], // due east — the penetration's far edge
-    [336, 220], // south-east
-    [330, 246], // south-east sweep
-    [320, 270], // turning in to the cottage
-    [306, 286], // cottage approach (10 m band)
+    [34, 202], // cliff exit — blend zone x 22–30
+    [60, 232], // west-middle descent (10 m band)
+    [78, 262], // pond SHORE — 16.4 m from (90,250), on the apron
+    [108, 282], // pond shore east (10 m band)
+    [145, 298], // south row west
+    [172, 300], // south row east end — the turn north (the only ~100° bend)
+    [160, 268], // leaving the south row (14 m band)
+    [145, 238], // north-west climb (mountain keep-out ≥46.8 m)
+    [135, 208], // 14 → 18 grade at the d′ = 75 crossing (s ≈ 277)
+    [130, 178], // hill foot west — 48.8 m from (170,150), cut applies
+    [126, 158], // plateau west edge — the d′ = 75 exit sits ~2 m north, 44.7 m from the hill (cut applies: the reroute keeps the whole north leg OUT of the hill's 40 m valley-cut exemption)
+    [128, 140], // leaving the 18 m plateau (43.2 m from the hill)
+    [140, 120], // north row approach (42.4 m — influence-zone add = 0, cut applies)
+    [165, 105], // north row west (14 m band)
+    [180, 102], // north row mid (14 m band)
+    [220, 96], // north row — the island's northern edge of route
+    [258, 102], // north row east (NE quadrant)
+    [288, 118], // leaving the north row (14 → 10 at the d′ = 115 exit, s ≈ 585)
+    [310, 145], // east sweep north (10 m band)
+    [324, 178], // east side
+    [330, 212], // due east — the sweep's far edge
+    [328, 246], // south-east
+    [318, 274], // turning in to the cottage
+    [306, 292], // cottage approach (10 m band)
     [300, 300], // cottage door
   ],
-  // Road surface profile over STAIRCASE arclength s (m) — D29 full-penetration
-  // re-grade (owner ruling: coverage first, D28 flush invariant stands). The
-  // corridor follows the terraces instead of trenching them: cave floor 10 m
-  // through the tunnel, hold at the exit lip, the D28 36 m ramp 10 → 4 (1:6),
-  // then a constant 4 m valley band for the whole south + pond shore (D28's
-  // 4 m character — flush with the valley floor), then grades up the terraces
-  // 4 → 10 → 14 → 18 (each 20–24 m, 1:4–1:5), the 18 m band across the hill
-  // foot (the hill's own add ≤ 1 m keeps every ring column within the slope
-  // law), back down 18 → 14 → 10 → 14 → 10 through the north switchbacks, and
-  // the final 22 m grade 10 → 8 (1:11) up to the cottage doorstep. Every band
-  // transition is a grade that reaches the new band exactly at the terrace-
-  // boundary crossing, so the road never stands above the lower band beyond
-  // the published transition windows (G3 [7]). The valley cut follows this
-  // profile (buildValley), embedding the corridor at every elevation.
+  // Road surface profile over STAIRCASE arclength s (m) — V2-A redraw re-grade
+  // on the D29 stepped-band machinery (owner ruling: gentler curves; the
+  // corridor follows the terraces instead of trenching them, D28 flush
+  // invariant stands). Grades are positioned CUT-SIDE-ONLY: the profile never
+  // stands above local terrain (the valley cut can only LOWER ground), so
+  // ascending grades start after the latest lateral+noise terrace rise and
+  // descending grades finish before the earliest rise — the D28 flush invariant
+  // then holds by construction instead of by noise luck (the first redraw
+  // pass's straddling grades produced 31 exposed +2..+4 m faces at the ragged
+  // d′ boundaries, G3 [7]). Cave floor 10 m through the tunnel, hold at the
+  // exit lip, the D28 36 m ramp 10 → 4 (1:6), the constant 4 m valley across
+  // the south row + pond shore (D28's killbox character, 88 m run), a 1:7.5
+  // grade 4 → 8 and a 1:5 grade 8 → 14 climbing the d′ = 115 riser (cut side,
+  // max depth 6 m = the old valley's depth), the 14 m band across the
+  // south-east climb, a 1:5 grade 14 → 18 at the d′ = 75 rise (cut side), the
+  // 18 m band across the central plateau / hill foot west, a 1:5 grade 18 → 14
+  // at the d′ = 75 exit — finished before the earliest lateral+noise drop, and
+  // the rerouted north leg keeps this crossing OUT of the hill's 40 m valley-
+  // cut exemption (42.4–48.8 m from the peak, influence add = 0), the 14 m band
+  // across the north row, a 1:5 grade 14 → 10 at the d′ = 115 exit (cut side,
+  // finished early), the 10 m band down the east sweep (the longest constant
+  // run, 237 m), and the final 27 m grade 10 → 8 (1:13.5) up to the doorstep.
+  // Published transition windows (G3 [7]): W1 cave/ramp [0,64] + W2 cottage
+  // approach [staircase−26, end] — unchanged from D29; the ramp still ends at
+  // staircase s = 62.2. The valley cut follows this profile (buildValley),
+  // embedding the corridor at every elevation; 0.55/m cut walls (slope law).
   profile: [
-    [0, 10], // cave floor (tunnel x ≤ 22, s ≈ 0–16.7)
+    [0, 10], // cave floor (tunnel x ≤ 22, s ≈ 0–15.5)
     [26.2, 10], // hold at the exit lip (cliff blend x 22–30)
     [62.2, 4], // ramp 10 → 4 over 36 m (1:6 — D28 steepness)
-    [402, 4], // constant 4 m valley band — south + pond shore (D28)
-    [432, 10], // grade 4 → 10 (30 m, 1:5) past the pond apron
-    [476, 10], // constant 10 m band (west-middle)
-    [500, 14], // grade 10 → 14 (24 m, 1:5) at the d′ = 115 crossing
-    [546, 14], // constant 14 m band (foot approach)
-    [566, 18], // grade 14 → 18 (20 m, 1:5) at the d′ = 75 crossing
-    [641, 18], // constant 18 m band — hill foot ring (s ≈ 566–641)
-    [661, 14], // grade 18 → 14 (20 m, 1:5) — descends inside the 18 zone
-    [696, 14], // constant 14 m band (row N1 west)
-    [716, 10], // grade 14 → 10 (20 m, 1:5) — descends inside the 14 zone
-    [739, 10], // constant 10 m (row N1 east + U1)
-    [763, 14], // grade 10 → 14 (24 m, 1:5) at the U1 inward crossing
-    [823, 14], // constant 14 m band (row N2 + U2)
-    [843, 10], // grade 14 → 10 (20 m, 1:5) — ends AT the d′=115 crossing
-    [1128, 10], // constant 10 m band (row N3 + east sweep)
-    [1150.1, 8], // final grade 10 → 8 (22 m, 1:11) up to the doorstep
+    [150, 4], // constant 4 m valley band — south row + pond shore (killbox, 88 m run)
+    [180, 8], // grade 4 → 8 (30 m, 1:7.5) — cut side (terrain 10)
+    [205, 8], // transient 8 m hold — the d′ = 115 rise (s ≈ 197) passes under it
+    [235, 14], // grade 8 → 14 (30 m, 1:5) at the d′ = 115 rise, cut side (terrain 14)
+    [285, 14], // constant 14 m band (south-east climb; d′ = 75 rise passes under)
+    [305, 18], // grade 14 → 18 (20 m, 1:5) at the d′ = 75 rise, cut side
+    [351, 18], // constant 18 m band — central plateau / hill foot west
+    [371, 14], // grade 18 → 14 (20 m, 1:5) at the d′ = 75 exit — cut side, finished early
+    [535, 14], // constant 14 m band — north row
+    [555, 10], // grade 14 → 10 (20 m, 1:5) at the d′ = 115 exit — cut side, finished early
+    [792, 10], // constant 10 m band (east sweep — the longest constant run, 237 m)
+    [819, 8], // final grade 10 → 8 (27 m, 1:13.5) up to the doorstep
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -1115,7 +1117,7 @@ function buildPathGraph() {
     centerline: CENTERLINE.map((c) => [c.x, c.z]),
     // D29: the authored stepped road profile, keyed on STAIRCASE arclength
     // (the grading domain — path.lengthM is the authored length; the
-    // centerline's cumulative arclength is the staircase length, ≈1150 m).
+    // centerline's cumulative arclength is the staircase length, ≈821 m).
     // G3 [6] verifies the graded centreline rides this profile ±1 m.
     profile: A.profile,
   };
@@ -1175,7 +1177,8 @@ function selfCheck(lanterns, flowerField, doorYaw) {
   if (mountainPathTiles > 0) {
     err(`${mountainPathTiles} path tile(s) inside the mountain footprint`);
   }
-  // corridor length ≈ 1063 m (D29 full-penetration adopted; band ±10 %)
+  // corridor length ≈ 756 m (V2-A path redraw; D29 full-penetration topology,
+  // band ±10 % — G2/G7 read the same constant)
   if (Math.abs(ROAD_LENGTH - CORRIDOR_LENGTH_M) > CORRIDOR_LENGTH_M * 0.1) {
     err(`corridor length ${ROAD_LENGTH} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`);
   }

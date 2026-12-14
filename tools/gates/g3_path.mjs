@@ -413,7 +413,10 @@ for (let z = 0; z < grid; z++) {
 //     centreline is ~1 m spaced, so this is the polyline's 25 m Minkowski
 //     coverage); denominator = 384×384 = 147 456 cells; quadrant share
 //     denominator = 192×192 = 36 864. Old→new: coverage 17.8 % → ≥25 %
-//     (measured 31.8 %), NE quadrant 0.0 % → used.
+//     (measured 31.8 %), NE quadrant 0.0 % → used. V2-A path redraw
+//     (2026-12-14, owner ruling "gentler curves"): the 3.413× serpentine
+//     becomes a 2.43× horseshoe — coverage 26.6 % (≥25 % stands), all four
+//     quadrants still carry route presence.
 // ---------------------------------------------------------------------------
 {
   const R = 25;
