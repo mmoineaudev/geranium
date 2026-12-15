@@ -208,14 +208,32 @@ try {
     `lantern=(${L.x.toFixed(2)},${L.y.toFixed(2)},${L.z.toFixed(2)}) player=(${pp.x.toFixed(2)},${(pp.y + C.LANTERN_HEIGHT).toFixed(2)},${pp.z.toFixed(2)})`);
 
   // ------------------------------------------------- [14c] toggle + census to the cap
+  // V3-F (load-proofing): the toggle read must not land inside a frame gap.
+  // The lantern's visibility is written by atmos.update, which runs inside
+  // the render loop — under desktop load swiftshader can stall the loop for
+  // 600 ms+ (the [14c] flake V2-J flagged at the HEAD baseline: a fixed
+  // sleep reads a stale census whenever the stall swallows the window).
+  // Waiting for the frame counter to advance bounds the read to "at least
+  // one atmos.update ran since the toggle" — the assertion is unchanged,
+  // only the timing stops being wall-clock luck.
+  const waitForFrame = async (budgetMs = 5000) => {
+    const f0 = await page.evaluate(() => window.GERANIUM.renderer.info.render.frame);
+    const t0 = Date.now();
+    while (Date.now() - t0 < budgetMs) {
+      await sleep(50);
+      const f1 = await page.evaluate(() => window.GERANIUM.renderer.info.render.frame);
+      if (f1 > f0) return true;
+    }
+    return false;
+  };
   await page.evaluate(() => window.GERANIUM.atmos.setLantern(false));
-  await sleep(600);
+  const offFrameAdvanced = await waitForFrame();
   const offLights = await page.evaluate(() => window.GERANIUM.atmos.nightLights);
   await page.evaluate(() => window.GERANIUM.atmos.setLantern(true));
-  await sleep(600);
+  const onFrameAdvanced = await waitForFrame();
   const onLights = await page.evaluate(() => window.GERANIUM.atmos.nightLights);
   check(offLights === 0 && onLights === 1, '[14c] harness lantern toggle: census 1 → 0 → 1',
-    `off=${offLights} on=${onLights}`);
+    `off=${offLights} on=${onLights} (frames advanced: off=${offFrameAdvanced} on=${onFrameAdvanced})`);
 
   const placed = await page.evaluate(() => {
     const G = window.GERANIUM;
