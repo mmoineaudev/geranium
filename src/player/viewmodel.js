@@ -53,6 +53,65 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
   let worldVisible = false; // main.js: only in FPS view
   let clock = 0;
 
+  // --- D58 (Golden Geranium): the golden state --------------------------------
+  // §4.12: "gold emissive on weapon + light source" — the D47 owner law
+  // ("real light over ambient-only") makes the light a REAL PointLight. Run-
+  // scoped: main.js sets it on discovery; a fresh run never inherits it
+  // (destroy resets). Materials are SHARED between template and clones
+  // (template.clone law) — the original emissive is stashed per material so
+  // un-golding restores byte-exact state; meshes without an emissive channel
+  // (MeshBasic) are skipped. G14's census counts the scene at boot — the gold
+  // light exists only mid-run after a discovery, so the boot census is untouched.
+  const GOLD_HUE = 0xffd27a; // §4.9 gold accent (the HUD family)
+  let golden = false;
+  const origEmissive = new Map(); // material → { hex, intensity }
+  let goldLight = null; // LAZY — created on first discovery only (the census
+  // counts every PointLight in the graph, visible or not; the boot census
+  // must stay 15, so the light leaves the graph entirely when un-golded).
+  function ensureGoldLight() {
+    if (goldLight) return goldLight;
+    goldLight = new THREE.PointLight(GOLD_HUE, 0.9, 3.2, 1.6);
+    goldLight.position.set(REST.x, REST.y + 0.05, REST.z - 0.1);
+    root.add(goldLight);
+    return goldLight;
+  }
+  function removeGoldLight() {
+    if (!goldLight) return;
+    root.remove(goldLight);
+    goldLight = null;
+  }
+
+  function paintGolden(on) {
+    if (!group) return;
+    group.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      const mat = o.material;
+      if (!mat.emissive) return; // MeshBasic family — no emissive channel
+      if (on) {
+        if (!origEmissive.has(mat)) {
+          origEmissive.set(mat, { hex: mat.emissive.getHex(), intensity: mat.emissiveIntensity });
+        }
+        mat.emissive.setHex(GOLD_HUE);
+        mat.emissiveIntensity = Math.max(1, mat.emissiveIntensity);
+      } else {
+        const orig = origEmissive.get(mat);
+        if (orig) {
+          mat.emissive.setHex(orig.hex);
+          mat.emissiveIntensity = orig.intensity;
+        }
+      }
+    });
+    if (on) ensureGoldLight().visible = true;
+    else removeGoldLight();
+  }
+
+  /** D58: golden weapons on/off — re-applied to every weapon the run equips. */
+  function setGolden(v) {
+    golden = Boolean(v);
+    if (!golden) origEmissive.clear();
+    paintGolden(golden);
+  }
+
   // --- FX pool (tracer / flash / blast) -------------------------------------
   const pool = []; // { mesh, life, maxLife, kind, growR? }
   const tracerMats = emissiveMat(HUE.tracer);
@@ -140,6 +199,7 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
     holder.add(group);
     group = holder;
     root.add(group);
+    paintGolden(golden); // D58: the golden state rides every equipped weapon
   }
 
   /** Recoil kick from a shot (0..1+, decays). */
@@ -211,8 +271,13 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
     if (group) root.remove(group);
     group = null;
     currentId = null;
+    // D58: the golden state dies with the run — the light leaves and the
+    // emissive stash clears (a fresh layer starts clean; G11-class).
+    golden = false;
+    origEmissive.clear();
+    removeGoldLight();
     camera.remove(root);
   }
 
-  return { setWeapon, kick, shotFx, setScoped, setVisible, sync, meshCount, destroy };
+  return { setWeapon, kick, shotFx, setScoped, setVisible, setGolden, sync, meshCount, destroy };
 }

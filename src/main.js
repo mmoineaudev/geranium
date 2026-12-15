@@ -85,6 +85,21 @@ import { createInterior } from './world/interior.js';
 // the mover's island gets the walls on top (door-only entry).
 import { withCottageWalls } from './world/cottage-walls.js';
 import { createScatter } from './world/scatter.js';
+// D45/D58–D60 (V2-J): the legendary collectibles — the three-free core (run
+// state, placement, effect laws, conversion helpers), the run-level marker
+// view, and the spawn-zone production FX (lightning + smoke, VISUAL ONLY,
+// zero audio nodes). G13 gates the core headless.
+import {
+  createLegendaryRun,
+  runSeedFor,
+  conversionCost,
+  MIDAS_CREDIT_MUL,
+  RED_SKY_HP_MUL,
+  GOLDEN_DMG_MUL,
+} from './world/legendaries.js';
+import { createLegendaryView } from './world/legendaryview.js';
+import { createSpawnFx, spawnFxAnchor } from './world/spawnfx.js';
+import { setEnemyHpMul } from './enemies/types.js';
 import { createAtmosphere } from './render/atmosphere.js';
 // D61 (V2-E): the bloom post stack — vendored r186 three examples. The chain
 // is RenderPass → UnrealBloomPass → OutputPass; OutputPass applies the
@@ -234,14 +249,22 @@ let shopOpen = false;
 // view systems (created in startRun, torn down in destroyRun with the rest).
 let playerBody = null;
 let healthBars = null;
+// D58–D60 (V2-J): the legendary collectibles + the D45 spawn-zone FX — run-
+// level systems (created in startRun from the run's rolled spots, torn down
+// in destroyRun; the FX pool + markers never outlive the run — G11-stable).
+let legendaryRun = null;
+let legendaryView = null;
+let spawnFx = null;
+let legendaryPopupOpen = false;
 
 // --- P8 meta + UI state (§2.3 P8, §1.11/§1.12, §4.11) -----------------------
 // The meta state is the ONLY persisted thing (§4.11: run state is ephemeral).
 // It loads once at boot — corrupt storage falls back to defaults + warn, the
 // game never crashes on it (G9 [9g]). uiMode is the overlay state machine:
-// 'game' | 'pause' | 'help' | 'homestead' | 'runover' — anything but 'game'
-// freezes the sim clock and swallows game input (the pause menu, §1.2 Esc
-// row; the D25 help overlay rides the same freeze path).
+// 'game' | 'pause' | 'help' | 'homestead' | 'runover' | 'legendary' (D58: the
+// discovery popup) — anything but 'game' freezes the sim clock and swallows
+// game input (the pause menu, §1.2 Esc row; the D25 help overlay and the
+// D58 legendary popup ride the same freeze path).
 let metaState = null;
 try {
   metaState = loadMeta(typeof localStorage !== 'undefined' ? localStorage : null);
@@ -805,10 +828,27 @@ function ringWaveOrStack() {
       ? dayCycle.day
       : director.nextWave;
   director.stackWave(n);
+  ringTwinMoonCompanion(n); // D58: Twin Moon — every call rings 2 waves
   dayCycle.noteWaveActivity(); // D53: stacking is wave activity
   updateWaveHud();
   updateDayHud();
   updateWavePreview();
+}
+
+/**
+ * D58 (Twin Moon, §1.16): "Waves come by 2 — every wave call rings 2 waves
+ * instead of 1." The companion rides the D32 stacking law — stackWave merges
+ * it into the one t-sorted spawn queue (spawn overlap is the point) — and it
+ * pays TWICE NATURALLY: both waves' kills pay their own bounties through the
+ * same per-kill law (D59: no extra modifier). Guarded: a companion already
+ * stacking (a rapid double-ring) is never rung twice. The flag lives on the
+ * run-scoped legendary state; a fresh run without Twin Moon rings one wave.
+ */
+function ringTwinMoonCompanion(n) {
+  if (!legendaryRun || !legendaryRun.effects.twinMoon || !director) return;
+  const n2 = n + 1;
+  if (director.activeWaves.includes(n2)) return; // already stacking — never twice
+  director.stackWave(n2);
 }
 
 /** D51 (§1.3): "Skip sunset" — ends the REMAINING dusk immediately,
@@ -1128,6 +1168,16 @@ function doInteract() {
     toggleShop();
     return;
   }
+  // D60 (Flower Power): F on a glow flower converts it into ONE RANDOM
+  // off-road tower at HALF the money needed — the flower in reach wins over
+  // the rock (the legendary-gated law first; the rock stays the fallback).
+  if (legendaryRun && legendaryRun.effects.flowerPower && scatter && builder) {
+    const conv = nearestGlowFlower(pos);
+    if (conv) {
+      convertFlower(conv);
+      return;
+    }
+  }
   // Nearest fresh rock in mine reach.
   let best = null;
   let bestD = ROCK_MINE_R;
@@ -1144,6 +1194,122 @@ function doInteract() {
     if (!r.ok && r.reason !== 'too_far') flashTip(`Rock — ${r.reason}`);
   }
 }
+
+// --- D60 (Flower Power): the conversion law ----------------------------------
+
+/** The nearest unconsumed glow flower within the F reach (ROCK_MINE_R law). */
+function nearestGlowFlower(pos) {
+  let best = null;
+  let bestD = ROCK_MINE_R;
+  for (const r of scatter.glowFlowerRecords()) {
+    if (r.consumed) continue;
+    const d = Math.hypot(pos.x - r.x, pos.z - r.z);
+    if (d <= bestD) {
+      bestD = d;
+      best = r;
+    }
+  }
+  return best;
+}
+
+/**
+ * D60: the conversion — draw ONE uniformly-random off-road tower type from the
+ * run's stream, price it at 50 % of its L1 cost (through the builder's priced
+ * path — Green Thumb reads first), place it on the flower tile (a normal
+ * tower: it levels and repairs normally), consume the flower tile (run-scoped
+ * — startRun regrows). Atomic on the ledger: a failed placement moves nothing.
+ */
+function convertFlower(rec) {
+  const drawn = legendaryRun.drawTower();
+  const cost = conversionCost(drawn, towerCostMul(metaState));
+  const res = builder.place(drawn, rec.tileX, rec.tileZ, {
+    costOverride: cost,
+    ledgerKind: 'debit:flower',
+  });
+  if (!res.ok) {
+    flashTip(
+      res.reason === 'insufficient_coins'
+        ? `Flower Power — ${TOWERS[drawn].name} costs ${cost} coins`
+        : `Flower Power — ${res.reason}`,
+    );
+    return;
+  }
+  scatter.consumeGlowFlowerAt(rec.tileX, rec.tileZ);
+  flashTip(`Flower Power — ${TOWERS[drawn].name} for ${cost} coins`);
+  updateBuildHud();
+}
+
+// --- D58 (§1.13/§1.16): the legendary chip + the discovery popup -------------
+
+const legendHudEl = document.getElementById('legendhud');
+const legendCountEl = document.getElementById('legendcount');
+const legendPopupEl = document.getElementById('legendpopup');
+const legendNameEl = document.getElementById('legendname');
+const legendEffectEl = document.getElementById('legendeffect');
+const legendConfirmEl = document.getElementById('legendconfirm');
+let lastLegendHud = '';
+let lastLegendFound = -1; // the count-guard cache twin of lastLegendHud (-1 = no run)
+
+/** The §1.13 chip: legendaries found this run, n/5 (D58). */
+function updateLegendaryHud() {
+  if (!legendHudEl) return;
+  // Guard on the COUNT first — chipText allocates a string, and this runs
+  // every frame; the string is only built when the chip actually changes.
+  const found = legendaryRun ? legendaryRun.foundCount : -1;
+  if (found === lastLegendFound) return;
+  lastLegendFound = found;
+  const txt = legendaryRun ? legendaryRun.chipText : '';
+  lastLegendHud = txt;
+  if (legendaryRun) {
+    legendHudEl.hidden = false;
+    if (legendCountEl) legendCountEl.textContent = txt;
+  } else {
+    legendHudEl.hidden = true;
+  }
+}
+
+/**
+ * D58: a discovery — apply the run-scoped effect on its one chokepoint, hide
+ * the marker, PAUSE the sim and show the popup (name, effect, confirm). The
+ * popup rides the menu-freeze path (uiMode 'legendary' — the loop gives the
+ * sim 0 dt; same open-side hygiene as the pause menu).
+ */
+function onLegendaryDiscovered(def) {
+  const spotIndex = legendaryRun.spots.indexOf(def.spot);
+  if (legendaryView && spotIndex >= 0) legendaryView.markFound(spotIndex);
+  if (legendaryRun.effects.midasStash && builder) builder.setCreditMul(MIDAS_CREDIT_MUL);
+  if (legendaryRun.effects.goldenGeranium) {
+    if (weaponCore) weaponCore.setDamageMul(GOLDEN_DMG_MUL);
+    if (viewModel) viewModel.setGolden(true);
+  }
+  if (legendaryRun.effects.redSky) setEnemyHpMul(RED_SKY_HP_MUL);
+  // Twin Moon + Flower Power are flags — the ring law and the F law read them.
+  openLegendaryPopup(def);
+  updateLegendaryHud();
+}
+
+function openLegendaryPopup(def) {
+  legendaryPopupOpen = true;
+  uiMode = 'legendary'; // the menu-freeze path — the sim stops, render stays live
+  fireHeld = false;
+  setScope(false);
+  toggleShop(false);
+  if (document.pointerLockElement && document.exitPointerLock) {
+    document.exitPointerLock();
+  }
+  if (legendNameEl) legendNameEl.textContent = def.name;
+  if (legendEffectEl) legendEffectEl.textContent = def.effect;
+  if (legendPopupEl) legendPopupEl.hidden = false;
+}
+
+/** The confirm button resumes the run (D58: "confirm to resume"). */
+function closeLegendaryPopup() {
+  legendaryPopupOpen = false;
+  if (legendPopupEl) legendPopupEl.hidden = true;
+  if (uiMode === 'legendary') uiMode = 'game';
+}
+
+if (legendConfirmEl) legendConfirmEl.addEventListener('click', closeLegendaryPopup);
 
 /**
  * D36 (§4.9): the bolt turret's elevating head. The committed rig
@@ -1679,6 +1845,19 @@ function startRun() {
   director = createWaveDirector({
     corridor,
     world: structWorld,
+    // D45 (§4.12): the spawn-zone production FX — EVERY mob the zone produces
+    // fires a lightning flash + smoke column at the gate (the cave mouth, the
+    // zone's production point). VISUAL ONLY, zero audio nodes (owner ruling).
+    // The zone check keys on the production point: queue spawns land at the
+    // corridor start (inside the zone); Blob fragments and boss summons spawn
+    // mid-corridor (outside) and never trigger it — the zone is the only
+    // source (G3), so the FX fire exactly on zone production.
+    onSpawn: (e) => {
+      if (!spawnFx) return;
+      if (island.isSpawnZone && !island.isSpawnZone(Math.floor(e.x), Math.floor(e.z))) return;
+      const a = spawnFxAnchor(island);
+      spawnFx.trigger(a.x, a.y, a.z);
+    },
     onCoin: (n) => {
       builder.credit(n, 'bounty'); // §1.11 economy feed (P4 hook)
       updateBuildHud();
@@ -1745,6 +1924,7 @@ function startRun() {
         // quiet and the auto pacing (one wave per night) is unchanged.
         if (!cottage.destroyed && director.phase !== 'running' && director.wave < ev.day) {
           director.startWave(ev.day);
+          ringTwinMoonCompanion(ev.day); // D58: the auto-ring rings 2 under Twin Moon
           dayCycle.noteWaveActivity(); // D53: the auto wave start is activity too
         }
       }
@@ -1783,6 +1963,26 @@ function startRun() {
         : 1;
     },
   });
+  // --- D58–D60 (V2-J): the legendary collectibles + the D45 spawn FX ---------
+  // Run-scoped by construction (owner ruling): the run seed derives from the
+  // island's seed + the banked run counter (runSeedFor — deterministic per run
+  // index, DIFFERENT per run: a fresh run re-rolls the five spots), the state
+  // starts with every effect OFF, and destroyRun tears the whole system down.
+  // The D59 Red Sky multiplier + the flower consumption reset here too — the
+  // run-scoped laws never leak across runs (G13 [13c]/[13j]).
+  setEnemyHpMul(1);
+  if (scatter) scatter.regrowGlowFlowers();
+  legendaryRun = createLegendaryRun({
+    island,
+    runSeed: runSeedFor(island.meta.seed ?? 0, metaState.runs),
+    propAt:
+      props || scatter
+        ? (x, z) => Boolean((props && props.propAt(x, z)) || (scatter && scatter.propAt(x, z)))
+        : null,
+  });
+  legendaryView = createLegendaryView({ scene, spots: legendaryRun.spots });
+  spawnFx = createSpawnFx({ scene, island });
+  updateLegendaryHud();
   // Fresh HUD signatures — every chip re-renders from the new run.
   lastBuildHud = '';
   lastWaveHud = '';
@@ -1816,6 +2016,20 @@ function destroyRun() {
   if (healthBars) healthBars.dispose();
   playerBody = null;
   healthBars = null;
+  // D45/D58–D60 (V2-J): the legendary markers + the spawn-zone FX die with
+  // the run (G11-stable), the run-scoped collectible state goes with them,
+  // and the D59 Red Sky multiplier resets — no effect, spot or FX ever leaks
+  // across the restart cycles (G13 [13j] gates the reset points).
+  if (legendaryView) legendaryView.destroy();
+  if (spawnFx) spawnFx.destroy();
+  legendaryView = null;
+  spawnFx = null;
+  legendaryRun = null;
+  setEnemyHpMul(1);
+  closeLegendaryPopup();
+  if (legendHudEl) legendHudEl.hidden = true;
+  lastLegendHud = '';
+  lastLegendFound = -1; // the guard cache resets with the run (a 0-found death must not blind the next run's chip)
   rangeRing.visible = false;
   enemySkin = null;
   pickupMeshes = null;
@@ -2568,6 +2782,10 @@ window.GERANIUM = {
       targetGlowFlowers: scatter.targetGlowFlowers,
       byKind: scatter.byKind(),
       meshCount: scatter.meshCount,
+      // D60 (V2-J): the glow-flower records — the Flower Power conversion
+      // targets + the consume/regrow law, read-only probe surface (the gates
+      // measure through these, the same law as every other getter above).
+      glowFlowerRecords: scatter.glowFlowerRecords,
     };
   },
   get instancedEnemyTypes() {
@@ -2954,6 +3172,7 @@ renderer.setAnimationLoop((nowMs) => {
       towerCombat.update(passDt, director.enemies);
       director.update(passDt);
       towerFx.sync(passDt);
+      if (spawnFx) spawnFx.update(passDt); // D45: the FX lives ride the sim clock (D38 law)
     }
     // §3.3 heap contract: the browser consumes shot events through the
     // onEvent callback (towerFx), so the core's pull queue is dead weight
@@ -2999,6 +3218,17 @@ renderer.setAnimationLoop((nowMs) => {
     viewModel.sync(dt);
   }
   if (pickupMeshes && dayCycle) pickupMeshes.sync(dayCycle, dt);
+  // D58 (V2-J): legendary discovery — the §1.2 touch law ("pickup collect is
+  // automatic on touch", the PICKUP_COLLECT_R radius): walking onto one of the
+  // run's five spots claims it, PAUSES the sim (the popup rides the menu-
+  // freeze path — uiMode 'legendary') and shows name + effect + confirm.
+  if (uiMode === 'game' && legendaryRun && player) {
+    const lpos = player.state.pos;
+    const hit = legendaryRun.discover(lpos.x, lpos.z);
+    if (hit) onLegendaryDiscovered(hit);
+  }
+  if (legendaryView) legendaryView.sync(dt); // real time — render dressing (D25 law)
+  updateLegendaryHud();
   updateWeaponHud();
   updateDayHud();
   updateSpeedHud(); // D38: sim-speed chip — fresh from ANY source (V, restart)

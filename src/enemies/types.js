@@ -80,6 +80,21 @@ let nextUid = 1;
 // Entity factories
 // ---------------------------------------------------------------------------
 
+// D59 (Red Sky legendary, §4.12): the run-scoped mob-HP multiplier. ONE
+// chokepoint at EVERY creation path — director spawns, Blob splits (the
+// published flat 28 scales too) and boss summons (combat.js creates through
+// createEnemy) — so the whole field doubles from one law. Default 1 = the
+// published stats, byte-identical; bounties and the wave table are untouched
+// (D59: "pure difficulty, a self-imposed challenge relic"). startRun resets
+// it — run-scoped, never leaks across runs (G13 [13g]).
+let enemyHpMul = 1;
+export function setEnemyHpMul(m) {
+  enemyHpMul = Number.isFinite(m) && m > 0 ? m : 1;
+}
+export function getEnemyHpMul() {
+  return enemyHpMul;
+}
+
 /**
  * Create one enemy entity at wave `wave` (stats × M(n), §4.5).
  * opts: { dist, lateral, hpOverride (Blob fragments: the published flat 28),
@@ -92,7 +107,7 @@ export function createEnemy(typeId, wave, opts = {}) {
     throw new Error(`createEnemy: bad wave ${wave}`);
   }
   const m = hpMultiplier(wave); // M(n) = 1 + 0.30(n−1), §4.1
-  const hp = opts.hpOverride ?? base.hp * m;
+  const hp = (opts.hpOverride ?? base.hp * m) * enemyHpMul; // D59: the run-scoped Red Sky multiplier
   return {
     uid: nextUid++,
     type: typeId,
@@ -146,7 +161,7 @@ export function createBoss(bossId, wave, opts = {}) {
   if (!Number.isInteger(wave) || wave < 1) {
     throw new Error(`createBoss: bad wave ${wave}`);
   }
-  const hp = bossWaveHp(wave); // published, exact integer
+  const hp = bossWaveHp(wave) * enemyHpMul; // published, exact integer × the D59 run-scoped multiplier
   return {
     uid: nextUid++,
     type: 'boss',

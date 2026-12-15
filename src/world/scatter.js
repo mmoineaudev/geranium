@@ -136,6 +136,11 @@ export function createScatter({ scene, island, modelLoader, flowerKinds, propAt 
   const rndF = mulberry32(((island.meta.seed ?? 0) ^ FLOWER_SEED_XOR) >>> 0);
   const taken = new Map(); // kind → Set("x,z")
   let glowFlowers = 0;
+  // D60 (Flower Power): the glow-flower records — tile coords + the instance
+  // wiring (filled in the render pass below) so the conversion can CONSUME a
+  // flower tile (zero-scale its instances) and a fresh run can REGROW them
+  // (run-scoped consumption — the scatter outlives runs, the flowers come back).
+  const glowRecords = []; // { kind, tileX, tileZ, x, z, y, rotY, scale, index, meshes[], consumed }
   const attempts = targetGlowFlowers * FLOWER_ATTEMPTS_PER;
   for (let a = 0; a < attempts && glowFlowers < targetGlowFlowers && kinds.length > 0; a++) {
     const tx = Math.floor(rndF() * island.grid);
@@ -151,14 +156,29 @@ export function createScatter({ scene, island, modelLoader, flowerKinds, propAt 
     if (tk.has(key)) continue;
     tk.add(key);
     const c = tileCenter(tx, tz);
-    placements.push({
+    const rec = {
       kind,
+      tileX: tx,
+      tileZ: tz,
       x: c.x,
       z: c.z,
       y: island.surfaceY(tx, tz),
       rotY: rndF() * Math.PI * 2,
       scale: 0.85 + rndF() * 0.3,
+      index: -1, // the instance index within the kind's lists (render pass)
+      meshes: [], // the InstancedMeshes of the kind (one per material group)
+      consumed: false, // D60: the Flower Power conversion eats the tile
+    };
+    placements.push({
+      kind,
+      x: rec.x,
+      z: rec.z,
+      y: rec.y,
+      rotY: rec.rotY,
+      scale: rec.scale,
+      rec,
     });
+    glowRecords.push(rec);
     byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
     glowFlowers++;
   }
@@ -212,6 +232,10 @@ export function createScatter({ scene, island, modelLoader, flowerKinds, propAt 
       minY = Math.min(minY, geometry.boundingBox.min.y);
     }
     const list = placements.filter((p) => p.kind === kind);
+    // D60: wire the glow-flower records to their instances — every material
+    // group of a kind iterates the SAME list, so record j sits at instance
+    // index j in every group's InstancedMesh.
+    const recs = list.map((p) => p.rec).filter(Boolean);
     groups.forEach(({ geometry, material }, gi) => {
       const im = new THREE.InstancedMesh(geometry, material, list.length);
       im.userData.isScatter = true;
@@ -224,19 +248,71 @@ export function createScatter({ scene, island, modelLoader, flowerKinds, propAt 
         _scl.setScalar(p.scale);
         _m4.compose(_pos, _quat, _scl);
         im.setMatrixAt(i, _m4);
+        // D60: stash the exact base pose (the group's minY fold included) so
+        // consume/regrow restore it byte-exactly.
+        if (p.rec && !p.rec.base) {
+          p.rec.base = { x: p.x, y: p.y - minY, z: p.z, rotY: p.rotY, scale: p.scale };
+        }
       });
       im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
+      im.computeBoundingSphere(); // instance-aware → frustum culling works
       im.castShadow = false;
       im.receiveShadow = false;
       scene.add(im);
       meshes.push(im);
+      // Every glow placement carries a rec (the glow loop is the only producer
+      // of model-kind placements), so recs[j] sits at list position j = the
+      // instance index just written above.
+      recs.forEach((r, j) => {
+        r.index = j;
+        r.meshes.push(im);
+      });
     });
   }
 
   /** §1.5 occupancy: lanterns block their tiles (flowers stay walkable). */
   function propAtScatter(x, z) {
     return lanternCells.has(`${x},${z}`);
+  }
+
+  // --- D60 (Flower Power): consume / regrow the glow flowers -----------------
+  // Consume zero-scales every instance of the flower on a tile (the converted
+  // tile pays for its turret — §4.12/D60 "the flower tile is consumed").
+  // Consumption is RUN-SCOPED: startRun calls regrowGlowFlowers(), so a fresh
+  // run regrows the field (the scatter outlives runs — the G11 geometry-count
+  // law holds: no mesh is added or removed, only instance matrices change).
+  function setInstance(rec, scale) {
+    if (!rec || rec.index < 0 || !rec.base) return;
+    _pos.set(rec.base.x, rec.base.y, rec.base.z);
+    _euler.set(0, rec.base.rotY, 0);
+    _quat.setFromEuler(_euler);
+    _scl.setScalar(scale);
+    _m4.compose(_pos, _quat, _scl);
+    for (const im of rec.meshes) {
+      im.setMatrixAt(rec.index, _m4);
+      im.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** Consume the glow flower on a tile → the record, or null (nothing there). */
+  function consumeGlowFlowerAt(x, z) {
+    const rec = glowRecords.find((r) => !r.consumed && r.tileX === x && r.tileZ === z);
+    if (!rec || rec.index < 0) return null;
+    setInstance(rec, 0); // zero scale → degenerate triangles → invisible
+    rec.consumed = true;
+    return rec;
+  }
+
+  /** Regrow every consumed glow flower (a fresh run — D58 scoping). */
+  function regrowGlowFlowers() {
+    let regrown = 0;
+    for (const rec of glowRecords) {
+      if (!rec.consumed) continue;
+      setInstance(rec, rec.base ? rec.base.scale : rec.scale);
+      rec.consumed = false;
+      regrown++;
+    }
+    return regrown;
   }
 
   return {
@@ -247,6 +323,10 @@ export function createScatter({ scene, island, modelLoader, flowerKinds, propAt 
     dryLandTiles: dryLand,
     targetGlowFlowers,
     byKind: () => Object.fromEntries(byKind),
+    /** D60: the glow-flower records — tile coords + consumed state (targeting). */
+    glowFlowerRecords: () => glowRecords,
+    consumeGlowFlowerAt,
+    regrowGlowFlowers,
     get meshCount() {
       return meshes.length;
     },

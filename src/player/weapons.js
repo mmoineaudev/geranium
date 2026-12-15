@@ -190,10 +190,15 @@ export function rayHitTerrain(origin, dir, terrainY, maxT) {
  *   onEvent(ev)   — one visual descriptor per trigger pull (FX pool)
  *   terrainY(x,z) — walker surface (island.surfaceY); null = flat y = 0
  *   corridor      — { positionAt(dist) } — knockback re-derives x/z (optional)
+ *   dmgMul        — run-scoped damage multiplier (default 1 — byte-identical;
+ *                   the Golden Geranium legendary lands it at 2, D58/§4.12:
+ *                   ×2 on owned weapons' damage, MULTIPLICATIVE with the D57
+ *                   upgrade law — G13 [13f])
  */
-export function createWeaponCore({ onEvent = null, terrainY = null, corridor = null } = {}) {
+export function createWeaponCore({ onEvent = null, terrainY = null, corridor = null, dmgMul = 1 } = {}) {
   const owned = new Set(['pip']); // §1.7: "always in the pocket"
   let current = 'pip';
+  let dmgMulV = Number.isFinite(dmgMul) && dmgMul > 0 ? dmgMul : 1; // D58: Golden Geranium
   const loadout = new Map(); // weaponId → { level, mag, reserve }
   for (const id of WEAPON_ORDER) {
     const w = WEAPONS[id];
@@ -209,11 +214,19 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
     return loadout.get(id) ?? null;
   }
 
-  /** Effective per-projectile damage at the weapon's level (§4.4 upgrade law). */
+  /** Effective per-projectile damage at the weapon's level (§4.4 upgrade law).
+   *  D58 (Golden Geranium): the run-scoped ×2 reads here — the one chokepoint
+   *  every direct hit passes — MULTIPLICATIVE with the D57 upgrade law
+   *  (base × (1 + 0.5·(L−1)) × mul; G13 [13f]). Default 1 is byte-identical. */
   function dmgOf(id) {
     const w = WEAPONS[id];
     const s = loadout.get(id);
-    return w.dmg * (1 + UPG_DMG_PER_LEVEL * (s.level - 1));
+    return w.dmg * (1 + UPG_DMG_PER_LEVEL * (s.level - 1)) * dmgMulV;
+  }
+
+  /** D58 (Golden Geranium): set the run-scoped damage multiplier on discovery. */
+  function setDamageMul(m) {
+    dmgMulV = Number.isFinite(m) && m > 0 ? m : 1;
   }
 
   function knockEnemy(e, m) {
@@ -330,7 +343,9 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
     let selfKnock = null;
     if (current === 'geranium' && firstImpact) {
       const sr = w.splashR;
-      const sdmg = w.splashDmg * (1 + UPG_DMG_PER_LEVEL * (s.level - 1));
+      // D58: the splash reads the same run-scoped multiplier as dmgOf (§4.12:
+      // ×2 on owned weapons' damage output — splash included).
+      const sdmg = w.splashDmg * (1 + UPG_DMG_PER_LEVEL * (s.level - 1)) * dmgMulV;
       for (const e of enemies) {
         if (!e || e.dead) continue;
         if (Math.hypot(e.x - firstImpact.x, e.z - firstImpact.z) > sr) continue;
@@ -470,6 +485,7 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
     addReserve,
     fillCurrentReserve,
     setReloadSpeedMul,
+    setDamageMul,
     stateOf,
     dmgOf,
     get current() {

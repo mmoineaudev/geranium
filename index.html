@@ -38,6 +38,18 @@
     border-radius: 999px; padding: 8px 16px; pointer-events: none;
   }
   #buildhud[hidden] { display: none; }
+  /* §1.16 (D58): legendary chip — legendaries found this run, n/5. Top-left,
+     under the economy chip. Gold accent (§4.9). Hidden outside a run. */
+  #legendhud {
+    position: fixed; top: 52px; left: 14px;
+    display: flex; gap: 8px; align-items: baseline;
+    color: #ffd27a; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(255, 210, 122, .5);
+    border-radius: 999px; padding: 8px 16px; pointer-events: none;
+  }
+  #legendhud[hidden] { display: none; }
+  #legendcount { color: #ffe08a; }
   /* §1.5 cost tooltip: armed ghost / hammer target, bottom centre. */
   #buildtip {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
@@ -304,6 +316,12 @@
   #homemsg { min-height: 16px; margin-top: 8px; color: #ffb347; font-size: 12px; }
   #runover { width: 320px; text-align: center; }
   #runoverscore { color: #ffe08a; margin: 8px 0 2px; }
+  /* §1.16 (D58): the legendary discovery popup — name, effect description,
+     confirm button. Same panel language as the pause menu; the sim freezes
+     behind it through the menu-freeze path (uiMode 'legendary'). */
+  #legendpopup { width: 340px; text-align: center; }
+  #legendeffect { color: #e8f2e8; font-size: 13px; margin: 6px 0 2px; }
+  #legendpopup .btnrow { justify-content: center; }
   /* §1.2 (D25) help overlay — F1. Same panel language as the pause menu;
      lists every control binding (authored from the §1.2 table). */
   #help { width: 480px; max-height: 76vh; overflow-y: auto; }
@@ -323,6 +341,7 @@
 <div id="boot">GERANIUM — booting…</div>
 <div id="timestop" hidden>TIME STOPPED — building live</div>
 <div id="buildhud" hidden><span id="buildcoins"></span><span id="buildcount"></span></div>
+<div id="legendhud" hidden><span>Legendaries</span><span id="legendcount">0/5</span></div>
 <div id="wavehud" hidden><span id="speedhud" hidden></span><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
 <div id="dayhud" hidden><span id="dayinfo"></span></div>
 <div id="wavebtns" hidden>
@@ -383,6 +402,16 @@
     <button id="runovernew">New run</button>
   </div>
 </div>
+<!-- D58 (§1.16): the legendary discovery popup — collectible name, effect
+     description, confirm button. Touch discovery pauses the sim through the
+     menu-freeze path; Confirm resumes the run. -->
+<div id="legendpopup" class="overlay" hidden>
+  <h1 id="legendname">Legendary</h1>
+  <div id="legendeffect"></div>
+  <div class="btnrow">
+    <button id="legendconfirm" type="button">Confirm</button>
+  </div>
+</div>
 <!-- D25 (§1.2): help overlay — F1. Every control binding, authored from the
      §1.2 table; the sim freezes behind it through the pause-menu path. -->
 <div id="help" class="overlay" hidden>
@@ -401,7 +430,7 @@
   <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>
   <div class="helprow"><span class="helpkey">R</span><span class="helpact">reload</span></div>
   <div class="helprow"><span class="helpkey">Q / wheel</span><span class="helpact">cycle owned weapons</span></div>
-  <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage shop, bell, mineable rock, pickup collect is automatic on touch</span></div>
+  <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage shop, bell, mineable rock; glow-flower → tower while Flower Power is found (§4.12); pickup collect is automatic on touch</span></div>
   <div class="helprow"><span class="helpkey">Left click</span><span class="helpact">place tower / confirm upgrade / fire weapon (FPS)</span></div>
   <div class="helprow"><span class="helpkey">Right click</span><span class="helpact">cancel ghost / cancel hammer</span></div>
   <div class="helprow"><span class="helpkey">Esc</span><span class="helpact">pause menu (resume, homestead/meta screen, quit run)</span></div>

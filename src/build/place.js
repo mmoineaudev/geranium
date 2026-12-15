@@ -92,6 +92,11 @@ export function silhouetteFor(towerId, level) {
  *            P4 (props scatter with the render phase), G6 drives a stub
  *   costMul: optional tower-cost multiplier (default 1 — the base catalog;
  *            the Green Thumb meta upgrade lands it at 0.95/0.90, §1.12)
+ *   creditMul: optional coin-credit multiplier (default 1 — byte-identical;
+ *            the Midas Stash legendary lands it at 1.2, D58/§4.12: ×1.2 on
+ *            EVERY credit — bounties, stashes, rocks, Beacon dawn — integer-
+ *            rounded at source per the D30 precedent. The ledger log records
+ *            the ACTUAL credited amount, so the G9 conservation replay holds.)
  * }
  */
 export function createBuilder(opts = {}) {
@@ -100,9 +105,11 @@ export function createBuilder(opts = {}) {
     coins: startCoins = START_COINS,
     propAt = null,
     costMul = 1,
+    creditMul = 1,
   } = opts;
   if (!island) throw new Error('createBuilder: island required');
   const mul = Number.isFinite(costMul) && costMul > 0 ? costMul : 1;
+  let creditMulV = Number.isFinite(creditMul) && creditMul > 0 ? creditMul : 1;
   // §1.12 Green Thumb: every tower price reads through the multiplier once,
   // here — place/upgrade/rebuild/tooltips all agree, the ledger stays
   // conserved on the ACTUAL cost (G6/G9 replay what was deducted).
@@ -127,10 +134,15 @@ export function createBuilder(opts = {}) {
   /**
    * Place a tower (§1.5 LMB). Atomic: any failure moves no coins and leaves
    * the registry untouched.
+   * opts (optional): { costOverride, ledgerKind } — the Flower Power
+   * conversion (D60) places a drawn off-road tower at 50 % of its L1 cost:
+   * costOverride replaces the computed price entirely (the ruin discount and
+   * the Green Thumb path stay untouched for normal placements), ledgerKind
+   * tags the debit for the G9 audit ('debit:flower').
    * @returns {{ ok: true, towerId, x, z, y, level, cost, coins, spent,
    *             silhouette } | { ok: false, reason, cost? }}
    */
-  function place(towerId, x, z) {
+  function place(towerId, x, z, opts = {}) {
     const tower = TOWERS[towerId];
     if (!tower) return { ok: false, reason: 'unknown_tower' };
     const chk = validityAt(towerId, x, z);
@@ -145,10 +157,14 @@ export function createBuilder(opts = {}) {
     let cost = priced(tower.costs[0]);
     const rebuilt = Boolean(ruin) && ruin.towerId === towerId;
     if (rebuilt) cost = Math.round(cost * TOWER_REBUILD_FRACTION);
+    // D60 (Flower Power): the conversion price overrides the catalog price.
+    const override = opts.costOverride;
+    if (Number.isFinite(override) && override > 0) cost = Math.round(override);
     if (coins < cost) return { ok: false, reason: 'insufficient_coins', cost };
     coins -= cost;
     spent += cost;
-    ledgerLog.push({ kind: rebuilt ? 'debit:rebuild' : 'debit:place', amount: cost });
+    const kind = opts.ledgerKind ?? (rebuilt ? 'debit:rebuild' : 'debit:place');
+    ledgerLog.push({ kind, amount: cost });
     if (ruin) ruins.delete(key); // consumed by the rebuild
     const y = island.surfaceY(x, z);
     const rec = {
@@ -257,13 +273,29 @@ export function createBuilder(opts = {}) {
   }
 
   /** Economy feed (§1.11 — P5+ wave bounties, dawn income, rocks, stashes).
-   *  `kind` tags the transaction for the G9 conservation replay. */
+   *  `kind` tags the transaction for the G9 conservation replay.
+   *  D58 (Midas Stash): the run-scoped credit multiplier lands HERE — the one
+   *  chokepoint every credit passes (bounties, stashes, rocks, Beacon dawn) —
+   *  integer-rounded at source (D30 precedent). Default 1 is byte-identical;
+   *  the log + `earned` carry the ACTUAL credited amount, so the G9 ledger
+   *  conservation (start + Σ credits − Σ debits == coins) holds under the
+   *  multiplier (G13 [13e]). */
   function credit(n, kind = 'credit') {
     if (!(n > 0)) return coins;
-    coins += n;
-    earned += n;
-    ledgerLog.push({ kind, amount: n });
+    const amt = creditMulV === 1 ? n : Math.round(n * creditMulV);
+    coins += amt;
+    earned += amt;
+    ledgerLog.push({ kind, amount: amt });
     return coins;
+  }
+
+  /**
+   * D58 (Midas Stash): set the run-scoped credit multiplier on discovery
+   * (1.2); a fresh run builds a fresh builder at the default 1 — run-scoped
+   * by construction, never leaks across runs (G13 [13c]).
+   */
+  function setCreditMul(m) {
+    creditMulV = Number.isFinite(m) && m > 0 ? m : 1;
   }
 
   /**
@@ -293,6 +325,7 @@ export function createBuilder(opts = {}) {
     towerAt,
     validityAt,
     credit,
+    setCreditMul,
     debit,
     get coins() {
       return coins;
