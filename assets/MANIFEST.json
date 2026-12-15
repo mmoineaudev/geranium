@@ -1690,7 +1690,7 @@
         "factory_forgegate_a.png",
         "factory_forgegate_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_forgegate_night.png"
     },
     {
@@ -1712,7 +1712,7 @@
         "factory_chimney_a.png",
         "factory_chimney_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_chimney_night.png"
     },
     {
@@ -1734,7 +1734,7 @@
         "factory_vat_a.png",
         "factory_vat_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_vat_night.png"
     },
     {
@@ -1756,7 +1756,7 @@
         "factory_pipes_a.png",
         "factory_pipes_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_pipes_night.png"
     },
     {
@@ -1778,7 +1778,7 @@
         "factory_conveyor_a.png",
         "factory_conveyor_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_conveyor_night.png"
     },
     {
@@ -1800,7 +1800,7 @@
         "factory_scaffold_a.png",
         "factory_scaffold_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_scaffold_night.png"
     },
     {
@@ -1822,7 +1822,7 @@
         "factory_vent_a.png",
         "factory_vent_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_vent_night.png"
     },
     {
@@ -1844,7 +1844,7 @@
         "factory_slagpile_a.png",
         "factory_slagpile_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_slagpile_night.png"
     },
     {
@@ -1866,7 +1866,7 @@
         "factory_tank_a.png",
         "factory_tank_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "factory_tank_night.png"
     }
   ]
