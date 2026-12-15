@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v2.0 · owner-approved<br>2026-12-10 · owner rulings D1–D71 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v2.0 · owner-approved<br>2026-12-10 · owner rulings D1–D72 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -115,7 +115,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v2.0 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D34 ratified 2026-12-12 · D35–D40 ratified 2026-12-13 · D42–D62 ratified 2026-12-14 (v2.0 owner-feedback batch) · D63 ratified 2026-12-15 (V2-A layout approval + turny-path verdict) · D64–D71 ratified 2026-12-15 (owner in-test findings batch + OOB non-buildable-path ruling)</span>
+  <span class="badge b-new">SPEC v2.0 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D34 ratified 2026-12-12 · D35–D40 ratified 2026-12-13 · D42–D62 ratified 2026-12-14 (v2.0 owner-feedback batch) · D63 ratified 2026-12-15 (V2-A layout approval + turny-path verdict) · D64–D71 ratified 2026-12-15 (owner in-test findings batch + OOB non-buildable-path ruling) · D72 ratified 2026-12-16 (V3-A map rework v3 — owner render approval; as-built relief / river / turn numbers)</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -206,7 +206,7 @@ road (D7). Vertex-colour palette, no textures; chunked greedy meshing, one draw 
 <ul>
 <li><strong>One gate</strong> (D9): a cave mouth with a broken stone arch on the west cliff edge, standing inside the <strong>spawn zone</strong> (D45) — a stone-and-lava themed field, the only source of enemies, player-unbuildable, emitting a lightning flash + smoke column whenever it produces a mob (visual only — D45). <strong>D69 (2026-12-15):</strong> the field gains evil-monster-factory dressing (blender batch B6 + gamedev integration); every D45 law stands.</li>
 <li><strong>One road</strong>: the single authored enemy corridor, gate → cottage — a
-full-penetration route of 3.41× the straight-line distance (1062.7 m, D29) that crosses the whole
+full-penetration route of 2.612× the straight-line distance (813.1 m — D67 v3 rework, D72 as built) that crosses the whole
 island: out of the cave mouth via a short ramp, past the pond shore, around the hill foot, across
 the north terraces and the east sweep, back to the cottage doorstep. It follows the terrain in
 stepped grades — the valley section sits flush at 4 m (D28) — and is drawn on the map as a dirt
@@ -536,8 +536,8 @@ page; constants pass the Node import gate.</div>
 <h3>P1 — Island: generation, data, meshing</h3>
 <ol>
 <li><code>tools/gen-island.mjs</code>: deterministic generator per §4.8 (terraces, central hill,
-sunken valley, cliffs, pond, west gate, SE cottage plateau, 3-tile-wide road corridor ≈1063 m
-full-penetration route (D29),
+sunken valley, cliffs, pond, west gate, SE cottage plateau, 3-tile-wide road corridor ≈813 m
+full-penetration route (D67 v3, D72 as built),
 buildable mask, prop spawn zones). Emits <code>data/island.json</code> (RLE voxels + path graph +
 masks); the file is committed, the generator is run once.<br>
 <span class="verify">Verify:</span> run the generator twice → identical
@@ -804,7 +804,7 @@ with zero three.js import (D-house rule). Gate G1 recomputes the §4.2 wave tabl
 constants and diffs it cell-by-cell — the document and the code cannot drift.</p>
 <table>
 <tr><th>Constant / law</th><th>Value</th><th>Note</th></tr>
-<tr><td>Island grid</td><td>384 × 384 voxels, 1 voxel = 1 m</td><td>D3; sea level y=0, terrain y ∈ [1, 24]</td></tr>
+<tr><td>Island grid</td><td>384 × 384 voxels, 1 voxel = 1 m</td><td>D3; sea level y=0, terrain y ∈ [1, 32] (D72 relief ceiling — was 24)</td></tr>
 <tr><td>Chunk size</td><td>32 × 32 → 144 chunks</td><td>≤ 1 draw call per visible chunk (G2)</td></tr>
 <tr><td>Wave count law</td><td><code>C(n) = min(8 + 2(n−1), 60)</code></td><td>caps at 60 on wave 27 (D18)</td></tr>
 <tr><td>HP multiplier</td><td><code>M(n) = 1 + 0.30(n−1)</code></td><td>linear, uncapped (D18)</td></tr>
@@ -820,7 +820,7 @@ constants and diffs it cell-by-cell — the document and the code cannot drift.<
 <tr><td>Coverage factor</td><td><code>COVERAGE = 0.35</code></td><td>share of placed DPS effectively engaged; held in the D26 re-derivation (§5.1)</td></tr>
 <tr><td>DPS per coin</td><td><code>44/120 ≈ 0.367</code></td><td>baseline: Bolt Turret L1 = 44 DPS for 120</td></tr>
 <tr><td>Economy ratio band</td><td>coverage-folded availDPS/reqDPS ∈ <strong>[1.2, 6.8]</strong></td><td>checked at §4.2 checkpoint waves; outside band = drift alarm (G7/G9); D30: cumCoins ×1.2 scales every ratio — 6.0 → 6.8 (owner order)</td></tr>
-<tr><td>Corridor</td><td>≈1063 m full-penetration route (3.41× straight, D29), 3 tiles wide, gate→cottage</td><td>D8; authored, committed; stepped terrain-following band riding the profile ±1 m, valley section flush at 4 m (D28/D29); coverage ≥ 25 % + four quadrants (D29) <span class="tag t-prop">adopted length (D29)</span></td></tr>
+<tr><td>Corridor</td><td>≈813 m full-penetration route (2.612× straight — D67 v3 rework, D72 as built; D29's 1063 m / 3.41× geometry superseded, its floors stand), 3 tiles wide, gate→cottage</td><td>D8; authored, committed; stepped terrain-following band riding the profile ±1 m, valley section flush at 4 m (D28/D29); coverage ≥ 25 % + four quadrants (D29) · turn law v3 ≥ 6 sharp + ≥ 8 moderate (D67), as built 8 + 11 (D72) · <code>CORRIDOR_LENGTH_M</code> 813 (§4.8 as built; the 752 → 813 constant move rides the gamedev lane per §2.4) <span class="tag t-prop">as-built length (D72)</span></td></tr>
 <tr><td>Cottage HP</td><td>100, no base-game repair</td><td><span class="tag t-prop">adopted (D21)</span></td></tr>
 <tr><td>Starting coins</td><td>200 (+≈108 one-time rock payout)</td><td><span class="tag t-prop">adopted (D21)</span>; D40: 50 → 200 (owner: “approve the start at 200 coin”, ×4); purse adds +100/level on top — L3 effective start 500 (§1.12); rock payout D30: 90 → 108 (×1.2); the grant is a starting grant, not income</td></tr>
 <tr><td>Day income target</td><td>599–1066 coins typical sweep</td><td>G9 band over 20 sim days <span class="tag t-prop">adopted (D21)</span>; D30: 90–160 ×1.2; D39: stash ×10 → typical-sweep expectation 133.5 → 741, band re-derived (owner order)</td></tr>
@@ -1034,7 +1034,7 @@ consecutive days differ).</p>
 
 <h2 id="islandlaw">4.8 Island generation law <span class="tag t-prop">authored details — adopted (D21)</span></h2>
 <ul>
-<li><strong>Grid:</strong> 384 × 384, 1 voxel = 1 m; sea level y = 0; terrain y ∈ [1, 24].</li>
+<li><strong>Grid:</strong> 384 × 384, 1 voxel = 1 m; sea level y = 0; terrain y ∈ [1, 32] (D72: the ceiling was raised 24 → 32 with the V3 relief rework — the mountain summit rides it).</li>
 <li><strong>Walker-surface law (D34 note):</strong> a column's walker surface is the highest solid
 row with 2 rows of air above it — and rows above the voxel-array top count as open sky. The old
 bound-break emergently capped the walker surface at 22 m (the hill peak), contradicting this
@@ -1050,32 +1050,49 @@ byte-identical).</li>
 (<code>tools/gen-island.mjs</code>) runs <strong>once</strong>; its output <code>data/island.json</code>
 (RLE voxels + path graph + buildable mask + prop spawn zones + landmark placements) is committed.
 Runs load the file; they never regenerate (D3, D7). G2 asserts hash stability.</li>
-<li><strong>Relief:</strong> 4 terrace bands (6 / 10 / 14 / 18 m) from radial distance + quantized
-noise; central hill peak 22 m at (170, 150) r ≈ 40 — the sniper nest; central mountain peak 24 m at
-(202, 204) r = 18 (D34 — the island's visual maximum; exact noise-independent crown: summit disc
-r ≤ 4 at 24 m, cliff band to r ≤ 7, additive 1 m apron to r = 18; off-path terrain — the whole
-footprint ≥ 30 m from the centreline, measured 49.6 m, G3 [9]); sunken valley floor 4 m — the
-mortar kill-box (road crosses flush at 4 m, D28); west cliffs frame the gate.</li>
-<li><strong>Water:</strong> one pond at (90, 250) r ≈ 12, water level 1 m; not buildable.</li>
+<li><strong>Relief (D72 as built):</strong> 4 terrace bands <strong>24 / 19 / 13 / 6 m</strong>
+at radial 74 / 112 / 150 / 184 m (risers widened 4 → 5 m and the inner plateau 18 → 24 m — the
+island reads as a high stepped massif falling to the coast, no longer a low pancake); central hill
+peak <strong>29 m</strong> at (170, 150) r ≈ 40 — the sniper nest; central mountain summit
+<strong>32 m</strong> at (202, 204) r = 18 (D34 crown law at the new height — the island's visual
+maximum; exact noise-independent profile: summit disc r ≤ 4 at 32 m, cliff band to r ≤ 7, additive
+1 m apron to r = 18; off-path terrain — the whole footprint ≥ 30 m from the centreline, G3 [9]);
+sunken valley floor 4 m — the mortar kill-box (road crosses flush at 4 m, D28); west cliffs frame
+the gate.</li>
+<li><strong>Water:</strong> one pond at (90, 250) r ≈ 12, water level 1 m; not buildable.
+<strong>River (D67 b / D72 as built):</strong> spring on the mountain's east flank (212, 205, y 23)
+→ sea mouth (332, 52, y 0) — a 209.5 m channel (838 water tiles) that is continuous and strictly
+monotone-descending (0 rises); its water surface is the Lipschitz envelope of the ground it flows
+on, so the channel is a cut everywhere. It crosses the corridor exactly once, at the authored
+<strong>ford</strong> (257.96, 95.05): 18 walkable path tiles, water 8.87 m under a 9.00 m road,
+max depth 0.87 m ≤ 1.0 — walkable for ground enemies and the player and the ONLY walkable wet
+crossing; elsewhere the water mask makes the river impassable, unbuildable and unmineable (S3).</li>
 <li><strong>Gate:</strong> west cliff edge (8, 192) — cave mouth + broken stone arch (Blender landmark). One gate only (D9); the gate stands inside the <strong>spawn zone</strong> (D45): a stone-and-lava themed field, the only enemy source, player-unbuildable; each mob production emits a lightning flash + smoke column (visual only, zero audio — D45).</li>
 <li><strong>Cottage:</strong> SE plateau (300, 300), flattened 12 × 12 at 8 m (Blender landmark);
 shop + bell inside/beside.</li>
 <li><strong>Corridor (D8/D26/D28/D29):</strong> full-penetration waypoints gate → cave ramp → pond
-shore → hill foot → north terraces → east sweep → cottage; sinuosity 3.41× the straight line
-(1062.7 m authored, D29 — 2.23× / 694.6 m under D26); 3 tiles wide; a stepped terrain-following band
+shore → hill foot → north terraces → east sweep → cottage; sinuosity 2.612× the straight line
+(813.1 m authored / 881.1 m staircase walk — D67 v3 rework, D72 as built; D29's 1062.7 m
+geometry is superseded, its floors stand); 3 tiles wide; a stepped terrain-following band
 that rides the committed profile (<code>path.profile</code>) within ±1 m — the valley section sits
 flush at 4 m and the profile-driven cut embeds the road at every terrace elevation instead of walling
 a causeway (D28's embed-don't-wall clamp generalised; a flat 4 m band would have trenched 6–14 m
 through the terrace risers); D28's flush invariant stands: no in-band path tile stands &gt;1 m above
 adjacent non-path ground (G3 [7]) — exception windows: cave/ramp s ∈ [0, 64], cottage approach
-s ∈ [1124.1, 1150.1] (staircase arclength); coverage law (D29): ≥ 25 % of map cells within 25 m of
-the centreline and all four quadrants used (G3 [8], measured 31.8 %); drawn as a dirt road; committed
+s ∈ [855.1, 881.1] (staircase arclength); coverage law (D29): ≥ 25 % of map cells within 25 m of
+the centreline and all four quadrants used (G3 [8], measured 27.2 % — D72; the route is now pinned to the river ford); drawn as a dirt road; committed
 as a path graph (node positions + the stepped profile); enemies follow node-to-node at their speeds.
-Creepling traverse ≈ 523 s (1150.1 m staircase walk ÷ 2.2 m/s, walk ratio 1.082); night ≈ spawn
+Creepling traverse ≈ 401 s (881.1 m staircase walk ÷ 2.2 m/s, walk ratio 1.084); night ≈ spawn
 window + traverse, event-driven — the director serialises waves (field-empty gate) and dawn waits
 for the clear, so the longer road lengthens the night without ever overlapping or truncating waves
 — unless the player stacks them by hand (D32: Enter at night rings the next wave immediately on
 top of the field; the auto path stays serialized).</li>
+<li><strong>Turn law v3 (D67 c / D72 as built):</strong> ≥ 6 <em>sharp</em> (deflection ≥ 70°) + ≥ 8
+<em>moderate</em> (30–69°) turns, counted from consecutive-leg headings (below 30° is a rhythm joint,
+not counted); as built <strong>8 sharp (74–89°) + 11 moderate (32–66°) = 19 counted turns from 30
+waypoints</strong>, 12 distinct 5° angles — irregular, no repeating pattern (G3 [10] prints every
+angle). D63's 13-turn verdict and D67's ~22-waypoint sketch are superseded as numbers; D26's
+sinuosity ≥ 2.0 and D29's coverage ≥ 25 % floors hold (measured 2.612 and 27.2 %).</li>
 <li><strong>Buildable mask:</strong> off-road, non-water, slope ≤ 30°, not on props/landmarks,
 inside the island; road tiles accept only the Barricade (D55 — G3, G6); the spawn zone is excluded from the mask (D45).</li>
 <li><strong>Props:</strong> 3 tree silhouettes (wind sway), rocks, the v2 flower batch (D44, ~1/80 dry land — grass tufts retired), glow flowers (1/1 200, D35), lanterns (D46, corridor lines + cottage yard — campfires retired); spawn zones committed; InstancedMesh per type; bird flocks are boids, scatter within 8 m.</li>
@@ -1231,6 +1248,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D69</strong></td><td>Spawn zone — evil monster factory: the D45 stone-and-lava field gains a factory dressing set via blender batch B6: evil-industrial structures (vats, pipes, chimneys, forge-gate dressing — the exact set is a worker proposal under the owner taste gate), flat-shaded material-colour-only per §2.2 (no texture maps, consistent with B4/B5), sized to the D45 footprint + ~20 % margin, dark palette with lava-glow accents. Owner taste gate (D19 flow: review sheet → approve → flip the B6 owner_review manifest rows → complete). Integration (gamedev, after map rework V3-A): place the structures in the spawn zone with every D45 law intact — unbuildable, sole spawn source, production FX (lightning + smoke) unchanged, spawn mask and walkability preserved (enemies still emerge from the gate/cave mouth).</td><td>Owner verbatim (2026-12-15): “The spawn area should be more detailed, it should look like an evil monster factory”.</td><td>§4.8 (amended), §4.10 (B6 rows), manifest, D45 (laws intact); cards V3-B, V3-C</td><td>B6 owner approval + integration probe (spawn zone renders the factory, G13 spawn-zone laws re-run, G10 perf holds) + owner eyes.</td></tr>
 <tr><td><strong>D70</strong></td><td>Brightness/readability + exit-binding fixes (owner in-test findings): (a) COTTAGE EXIT — §1.15/§1.2 already publish F enter/exit (“F at the interior glass-door zone steps out”); the missing binding is a V2-D REGRESSION against the published D35/G5 [10] law: restore the exit through the real key path and re-green G5 [10]. (b) INTERIOR DIMMING — §1.15’s “zero interior lights” (Lambert kit) means interior brightness comes from ambient/hemisphere bleed (the V2-E night floor 0.45) + window light: dim the interior read to comfortable WITHOUT breaking D48 outdoor night readability; the worker enumerates the sources, owner eyes gate. (c) TOO-BRIGHT ENEMIES — the worker enumerates enemy luminance/emissive values and dims the outliers (~30–50 %); WHICH ones is owner eyes, not a numeric law. (d) PROJECTILE EMISSION — tower projectiles, the Mortar (tier-3 splash shell) especially, gain more emitted light via emissive output the bloom picks up; FLAGGED S9: zero new real lights (a per-shot PointLight would blow the G14 census — emissive + decay trails instead). G14 census ≤ 13 invariant throughout.</td><td>Owner verbatim (2026-12-15, sic): “the inside of the house, and some enemies, are way too bright, making them hard too look at, they should emit a dimmer light. Projectiles, especially the mortar, should emit a little more light; There is no binding for exiting the house !”</td><td>§1.15, §1.2, §4.9 (budget invariant), D35/G5 [10] (regression restored), D48 (floor intact); card V3-F</td><td>Enter/exit probe (V2-D-style script: F at the interior trigger exits; G5 [10] green); G14 census ≤ 13; owner eyes on interior/enemies/projectiles.</td></tr>
 <tr><td><strong>D71</strong></td><td>Collectible tooltip on aim — when the player’s aim ray hits a legendary collectible (FPS centre-ray primary; TD hover is the worker’s cheapest faithful reading), a tooltip shows the collectible’s name + effect text (reuse the discovery-popup copy). G13 gains a tooltip assertion.</td><td>Owner verbatim (2026-12-15): “Collectible should have a tooltip when aimed at”.</td><td>§1.16, G13; card V3-F</td><td>Aim→tooltip probe (G13 green); owner eyes.</td></tr>
+<tr><td><strong>D72</strong></td><td>Map rework v3 — <strong>OWNER-APPROVED AS BUILT</strong> (D67 executed). Owner verdict (verbatim, 2026-12-16): “Approved, it looks better, please go on.” The island published as 9 owner renders (<code>docs/renders/v3a/</code>: day overview + oblique, night overview, river source / ford / mouth, three turn close-ups — east saw, south switchback, west S-curve) is the new committed map. As-built numbers ratified into §4.8 (all from the boss-independent gate re-run on <code>fca3168</code>): <strong>(a) relief</strong> — terrace bands raised 6/10/14/18 → <strong>24/19/13/6 m</strong> at radial 74/112/150/184 m (risers 4 → 5 m, inner plateau 18 → 24 m), terrain ceiling 24 → <strong>32 m</strong>, hill peak 22 → <strong>29 m</strong>, mountain summit 24 → <strong>32 m</strong> at (202,204) (still the visual max, off-path); <strong>(b) river</strong> (D67 b/S5) — spring on the mountain's east flank (212,205, y 23) → sea mouth (332,52, y 0), 209.5 m channel / 838 water tiles, strictly monotone descent (0 rises), Lipschitz water surface (a cut everywhere), exactly ONE corridor crossing = the authored <strong>ford</strong> (257.96, 95.05): 18 walkable path tiles, water 8.87 m under a 9.00 m road, max depth 0.87 m ≤ 1.0 — the only walkable wet crossing, everything else water-impassable/unbuildable/unmineable (S3); <strong>(c) turn law v3</strong> (D67 c/S6) — as built <strong>8 sharp (74–89°) + 11 moderate (32–66°) = 19 counted turns from 30 waypoints</strong> (floors 6 + 8 cleared; 12 distinct 5° angles), sinuosity <strong>2.612</strong> ≥ 2.0, 25 m coverage <strong>27.2 %</strong> ≥ 25 % with all four quadrants (NE 176 · NW 142 · SE 148 · SW 284 centreline pts; NE 27.1 / NW 22.9 / SE 23.4 / SW 35.5 %); <strong>(d) corridor</strong> — 813.1 m authored / 881.1 m staircase walk (ratio 1.084), 3333 path tiles, Creepling traverse ≈ 401 s, exception windows re-published (cave/ramp s ∈ [0, 64] + cottage approach s ∈ [855.1, 881.1]), flush invariant 0 violations of 1240 measured (windows' max face +3 m); <strong>CORRIDOR_LENGTH_M 752 → 813</strong> (G2 pins |meta − constant| ≤ 10 %; the old constant sat 8.1 % under the measured length) — the constant move + §4.1 row follows on the gamedev lane per §2.4 (rider on the V3-C card); <strong>(e) preserved</strong> per D67: D45 spawn-zone footprint (971 tiles) + gate/cottage/pond landmarks + tree prop zones + D43 door-facing-path and V2-D door-only entry (G5 D35/D43 green on the new map); <strong>(f) gates</strong> — G2 GREEN (hash-stable, 144 chunks, surfaces mask == voxel-derived walker surface on all 147 456 tiles, 3333 path tiles walkable), G3 GREEN (sinuosity / coverage+quadrants / stepped band / flush / mountain off-path / turn law v3 / river continuity), river probe GREEN; corridor-coupled test geometry was UPDATED, not weakened (G7 sapper tower placement, G14 night A/B pose re-derived — the old pose put the camera inside the shell once the door faced east, G5 [8e] aim-tile adoption), every change documented. Invalidated: D29's 1062.7 m / 3.41× route geometry (floors stand), D67's “worker proposes the ceiling” clause (as built = 32 m), the V2-A-approved layout as the final map (reopened by D67, re-approved here).</td><td>Owner verbatim approval 2026-12-16 (“Approved, it looks better, please go on”); card V3-A <code>t_30c1895a</code>; D67 executed; commits <code>fca3168</code> (map + gates + river renderer) and <code>56aca5e</code> (owner renders + harness); boss-independent G2/G3/river re-run.</td><td>§1.4, §3.1-P1, §4.1 (island-grid + Corridor rows), §4.8 (grid / relief / water+river / corridor / turn-law bullets), §5.1 O8, this row; <code>data/island.json</code>, <code>tools/gen-island.mjs</code>, <code>src/render/river.js</code>, gates G2/G3/G5/G7/G14 + river probe, <code>docs/renders/v3a/</code>.</td><td>Boss-run gates on the committed data: G2 / G3 / river GREEN (numbers above); G2 determinism (committed == two fresh runs); G14 [14c] night census 13 == NIGHT_LIGHT_BUDGET (river adds zero lights); owner approved the 9 renders; <code>CORRIDOR_LENGTH_M</code> constant rider verified by G2's ±10 % pin until it lands (§4.1 row already updated here).</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1284,7 +1302,7 @@ from the ruled constants.</p>
 <tr><td>O5</td><td>Cottage</td><td>HP 100, no base-game repair (Deep Roots meta adds dawn regen)</td><td>§1.11</td></tr>
 <tr><td>O6</td><td>Rebuild fraction</td><td>50 % of base cost (D14 ruling fixed "costs coins"; the fraction was proposed — adopted per D21)</td><td>§1.5, §4.3</td></tr>
 <tr><td>O7</td><td>Pickup counts</td><td>10 stashes/day (5–40) · 8 rocks/day (15–40) · 3–5 buffs/day — D30 supersedes the value ranges: stashes 6–48, rocks 18–48; D39 supersedes the stash range: 60–480 (owner order: chest money ×10); counts invariant</td><td>§4.7</td></tr>
-<tr><td>O8</td><td>Island authoring</td><td>corridor ≈1063 m full-penetration (D29 supersedes the D26 ≈695 m) · hill (170,150) 22 m · valley 4 m · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
+<tr><td>O8</td><td>Island authoring</td><td>corridor ≈813 m full-penetration (D67 v3 / D72 as built; D29's 1063 m superseded) · relief bands 24/19/13/6 · terrain ceiling 32 m · hill (170,150) 29 m · mountain (202,204) 32 m · valley 4 m · river mountain→sea, ford (258,95) · pond (90,250) · gate (8,192) · cottage (300,300)</td><td>§4.8</td></tr>
 <tr><td>O9</td><td>Speeds &amp; spawn</td><td>enemy speeds §4.5 · W(n) = min(20+2n, 80) s</td><td>§4.1, §4.5</td></tr>
 <tr><td>O10</td><td>Repo location</td><td>~/gamedev/geranium (one dir per game, per the standing convention)</td><td>§2.1</td></tr>
 <tr><td>O11</td><td>Dusk length</td><td>60 s (D12 fixed the trigger; the length was proposed — adopted per D21; Bell Ringer meta extends it)</td><td>§1.3, §4.1</td></tr>
@@ -1292,7 +1310,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v2.0 · owner-approved 2026-12-10 · owner rulings D1–D71
+<p class="small">GERANIUM — Voxel Siege · SPEC v2.0 · owner-approved 2026-12-10 · owner rulings D1–D72
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>
