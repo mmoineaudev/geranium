@@ -1550,11 +1550,18 @@
       "needed_by": "P7",
       "file": "assets/models/prop_flower_daisy.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        0.483,
+        0.4,
+        0.47
+      ],
+      "sha256": "786f935d7484e86b3386de2f716fcf2a603cca52189a5f53d6c406845af1a71c",
+      "renders": [
+        "prop_flower_daisy_a.png",
+        "prop_flower_daisy_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -1564,11 +1571,18 @@
       "needed_by": "P7",
       "file": "assets/models/prop_flower_tulip.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        0.528,
+        0.65,
+        0.329
+      ],
+      "sha256": "c137f5eb7b053038a5639963cd379294248dd566d14d5237bab45113eb4c5232",
+      "renders": [
+        "prop_flower_tulip_a.png",
+        "prop_flower_tulip_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -1578,11 +1592,18 @@
       "needed_by": "P7",
       "file": "assets/models/prop_flower_clover.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        0.433,
+        0.205,
+        0.41
+      ],
+      "sha256": "978e733627237879a710f77834091d47b7ccf6e7f22b2a2b5ab8cba619a04095",
+      "renders": [
+        "prop_flower_clover_a.png",
+        "prop_flower_clover_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -1592,11 +1613,18 @@
       "needed_by": "P7",
       "file": "assets/models/prop_flower_allium.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        0.457,
+        0.935,
+        0.33
+      ],
+      "sha256": "94dda1f4189fccbf52fb4866c187c4eb0b7c8e81aa5ce40e70042a242b1c89e6",
+      "renders": [
+        "prop_flower_allium_a.png",
+        "prop_flower_allium_b.png"
+      ],
       "owner_review": false
     },
     {
@@ -1606,12 +1634,20 @@
       "needed_by": "P7",
       "file": "assets/models/prop_lantern.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
-      "owner_review": false
+      "status": "ready",
+      "tris": 204,
+      "dims_m": [
+        0.96,
+        2.35,
+        0.96
+      ],
+      "sha256": "5bac5c9d76cad39afccce4335734a821321ee37fe5796d419fc81544ec5d96c2",
+      "renders": [
+        "prop_lantern_a.png",
+        "prop_lantern_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_lantern_night.png"
     },
     {
       "id": "prop_lantern_yard",
@@ -1620,12 +1656,20 @@
       "needed_by": "P7",
       "file": "assets/models/prop_lantern_yard.glb",
       "palette": "geranium-props-v1",
-      "status": "pending",
-      "tris": null,
-      "dims_m": null,
-      "sha256": null,
-      "renders": [],
-      "owner_review": false
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        0.69,
+        1.495,
+        0.643
+      ],
+      "sha256": "20ea8110dfd4cb1bc4819331b3826903968dc85586250b74f51efeca1cb35825",
+      "renders": [
+        "prop_lantern_yard_a.png",
+        "prop_lantern_yard_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "prop_lantern_yard_night.png"
     }
   ]
 }
