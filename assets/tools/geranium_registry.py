@@ -21,6 +21,17 @@ B5 (SPEC v2.0, D44/D46, 2026-12-15): the v2 scatter batch — new non-glow
 flower types replacing the retired grass tufts (~1 per 80 dry non-path land
 tiles) + lanterns replacing the retired campfires (corridor lines + cottage
 yard). Emissive-only law stands; props cap.
+B6 (SPEC v2.0, D69, 2026-12-15): evil monster factory dressing for the D45
+spawn zone ("The spawn area should be more detailed, it should look like an
+evil monster factory"). Two NEW size classes, PROPOSED here and flagged in
+assets/reviews/B6_evidence.md for the owner taste gate (D69):
+  factory      <= 4000 tris / <= 8.0 m — spawn-zone structures, mirroring
+                the gate_arch landmark cap (the only other spawn-zone
+                architecture, D45).
+  factory_prop <= 2500 tris / <= 3.0 m — factory dressing props (the B6
+                card's stated prop envelope).
+Dark palette + lava-glow accents; emissive via material colour only
+(zero Light objects — the G14 light census stays untouched).
 """
 
 CAPS = {
@@ -33,6 +44,9 @@ CAPS = {
     "viewmodel": {"tris": 1200, "dim_m": 0.6},
     "prop":      {"tris": 600,  "dim_m": 6.0},
     "pickup":    {"tris": 600,  "dim_m": 6.0},
+    # B6 (D69) — PROPOSED size classes, owner-gated (B6_evidence.md).
+    "factory":      {"tris": 4000, "dim_m": 8.0},   # gate_arch precedent
+    "factory_prop": {"tris": 2500, "dim_m": 3.0},   # B6 card envelope
 }
 
 PALETTES = {
@@ -45,6 +59,8 @@ PALETTES = {
     "viewmodel": "geranium-viewmodels-v1",
     "prop":      "geranium-props-v1",
     "pickup":    "geranium-props-v1",
+    "factory":      "geranium-factory-v1",
+    "factory_prop": "geranium-factory-v1",
 }
 
 # id, class, batch, needed_by — order = manifest order
@@ -87,6 +103,13 @@ _CAMPFIRES = ["", "_pit"]                    # log pile / wide stone pit + tripo
 # glass + halo geometry, zero Light objects). Props cap (600 tris / 6 m).
 _V2FLOWERS = ["daisy", "tulip", "clover", "allium"]   # D44 scatter types
 _LANTERNS = ["", "_yard"]                             # corridor std / yard short
+# B6 (SPEC v2.0, D69, 2026-12-15): evil monster factory dressing for the D45
+# spawn zone. Structures (factory class) + dressing (factory_prop class);
+# needed_by V3-C = the gamedev integration card that places the set in the
+# zone with every D45 law intact.
+_FACTORY_STRUCTURES = ["forgegate", "chimney", "vat"]   # spawn-zone structures
+_FACTORY_PROPS = ["pipes", "conveyor", "scaffold",       # dressing set
+                  "vent", "slagpile", "tank"]
 
 
 def _row(eid, cls, batch, needed_by):
@@ -138,6 +161,13 @@ def all_entities():
         rows.append(_row("prop_flower_%s" % name, "prop", "B5", "P7"))
     for name in _LANTERNS:
         rows.append(_row("prop_lantern%s" % name, "prop", "B5", "P7"))
+    # B6 (SPEC v2.0, D69): evil monster factory dressing for the D45 spawn
+    # zone. Structures first (factory class), then dressing (factory_prop).
+    # PROPOSED caps — owner-gated (B6_evidence.md flags them for D19).
+    for name in _FACTORY_STRUCTURES:
+        rows.append(_row("factory_%s" % name, "factory", "B6", "V3-C"))
+    for name in _FACTORY_PROPS:
+        rows.append(_row("factory_%s" % name, "factory_prop", "B6", "V3-C"))
     return rows
 
 

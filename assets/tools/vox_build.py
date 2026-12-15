@@ -57,6 +57,18 @@ PALETTE = {
     # B2 additions: bright prop/pickup palette (§4.9 material colours only).
     "gold":          "#ffd23f",
     "gold_dark":     "#c9932a",
+    # B6 additions (D69, 2026-12-15): evil monster factory — dark industrial
+    # palette + lava-glow accents for the D45 spawn-zone dressing. Dark
+    # chassis per the D69 owner finding; the lava/amber emissive accents stay
+    # in the §4.9 warning-hue orange family.
+    "iron_dark":     "#23262e",
+    "iron_mid":      "#3d4350",
+    "iron_rust":     "#6e4632",
+    "brick_dark":    "#4a2e26",
+    "stone_dark":    "#33363e",
+    "soot":          "#1c1e24",
+    "slag":          "#2a2624",
+    "lava":          "#ff6a1e",
 }
 
 

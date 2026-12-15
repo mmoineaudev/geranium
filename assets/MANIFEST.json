@@ -1670,6 +1670,204 @@
       ],
       "owner_review": true,
       "night_render": "prop_lantern_yard_night.png"
+    },
+    {
+      "id": "factory_forgegate",
+      "class": "factory",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_forgegate.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 492,
+      "dims_m": [
+        5.9,
+        5.5,
+        1.4
+      ],
+      "sha256": "4a5fc1885c9bb13802654a7ffcf1c702a49bf01ffa8d3f2260c4b47fb3f29f0c",
+      "renders": [
+        "factory_forgegate_a.png",
+        "factory_forgegate_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_forgegate_night.png"
+    },
+    {
+      "id": "factory_chimney",
+      "class": "factory",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_chimney.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 264,
+      "dims_m": [
+        2.075,
+        6.61,
+        1.875
+      ],
+      "sha256": "eaf2215bb0c2368cb1a248863229f7c996775248473273835369d1c3e0b86c3a",
+      "renders": [
+        "factory_chimney_a.png",
+        "factory_chimney_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_chimney_night.png"
+    },
+    {
+      "id": "factory_vat",
+      "class": "factory",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_vat.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 264,
+      "dims_m": [
+        2.8,
+        3.47,
+        2.8
+      ],
+      "sha256": "6f59d2519ce70ed4ea5de17adbc67295e73a5ff6d778a5d0c05cad26e63f88aa",
+      "renders": [
+        "factory_vat_a.png",
+        "factory_vat_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_vat_night.png"
+    },
+    {
+      "id": "factory_pipes",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_pipes.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 216,
+      "dims_m": [
+        2.95,
+        1.6,
+        0.8
+      ],
+      "sha256": "4082174215c89ffeed64c1e788f79c7da1847e354e2ea6a67646fe0f3e500ba1",
+      "renders": [
+        "factory_pipes_a.png",
+        "factory_pipes_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_pipes_night.png"
+    },
+    {
+      "id": "factory_conveyor",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_conveyor.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        2.786,
+        1.316,
+        0.84
+      ],
+      "sha256": "40d27a21134d641f0d35433ef3eb4be25ae2beb7eb55d4971d95da93cb20819c",
+      "renders": [
+        "factory_conveyor_a.png",
+        "factory_conveyor_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_conveyor_night.png"
+    },
+    {
+      "id": "factory_scaffold",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_scaffold.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 324,
+      "dims_m": [
+        1.62,
+        2.8,
+        1.14
+      ],
+      "sha256": "93de4829fdb1c10c0593ceee815e51373b57e5209860012f6555ec0547247450",
+      "renders": [
+        "factory_scaffold_a.png",
+        "factory_scaffold_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_scaffold_night.png"
+    },
+    {
+      "id": "factory_vent",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_vent.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 180,
+      "dims_m": [
+        1.525,
+        0.859,
+        1.52
+      ],
+      "sha256": "b5ade30f20008c06b9b938dc2448cdcfc9b6a9661f4d461866989c9fcef64be3",
+      "renders": [
+        "factory_vent_a.png",
+        "factory_vent_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_vent_night.png"
+    },
+    {
+      "id": "factory_slagpile",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_slagpile.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 132,
+      "dims_m": [
+        1.478,
+        0.725,
+        1.328
+      ],
+      "sha256": "65e83c224c1a6ea9eb7ca8ae78c2f2655244d38c2a91f58846ba6dec61548051",
+      "renders": [
+        "factory_slagpile_a.png",
+        "factory_slagpile_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_slagpile_night.png"
+    },
+    {
+      "id": "factory_tank",
+      "class": "factory_prop",
+      "batch": "B6",
+      "needed_by": "V3-C",
+      "file": "assets/models/factory_tank.glb",
+      "palette": "geranium-factory-v1",
+      "status": "ready",
+      "tris": 204,
+      "dims_m": [
+        1.8,
+        2.45,
+        1.7
+      ],
+      "sha256": "8a56012b155f8536a4d609e5245139e1acc992e67195ae9140d389d69e142ffb",
+      "renders": [
+        "factory_tank_a.png",
+        "factory_tank_b.png"
+      ],
+      "owner_review": false,
+      "night_render": "factory_tank_night.png"
     }
   ]
 }
