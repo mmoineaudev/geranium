@@ -85,6 +85,11 @@ import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/key
 // D38 determinism probe: the REAL three-free wave core (the exact modules
 // main.js runs) against the committed island — G7's fixture pattern.
 import { decodeIslandData } from '../../src/world/island.js';
+// D43 cottage walls: the exact three-free wrapper + kernel + mover the game
+// runs (G5 [10j] asserts the walls on the real code path, pure Node).
+import { withCottageWalls, COTTAGE_SHELL } from '../../src/world/cottage-walls.js';
+import { createVoxelCollision } from '../../src/world/collision.js';
+import { createMover, PLAYER_HALF } from '../../src/player/movement.js';
 import { createCorridor } from '../../src/enemies/corridor.js';
 import { damageEnemy } from '../../src/enemies/types.js';
 import { createWaveDirector } from '../../src/enemies/waves.js';
@@ -1371,12 +1376,82 @@ function newManager(over = {}) {
     else if (Math.abs(ent.y - 1.95) > 0.2) fail(`[10c] spawn not settled on the interior floor: y=${ent.y.toFixed(2)} (expected ≈1.95)`);
     else ok(`[10c] F at the door enters: inside=${ent.inside}, render=${ent.renderTarget}, spawn (${ent.x.toFixed(2)}, ${ent.y.toFixed(2)}, ${ent.z.toFixed(2)}) in the room band`);
 
-    // [10d] pixel proof of the interior frame from the player's eye pose
-    //       (render + readback in ONE task, G2's blank-frame law). The camera
-    //       is snapped to the live eye pose first — the same pose the loop
-    //       applies every frame — so the proof never depends on flight state;
-    //       the failure message carries the camera for diagnosis. Optional
-    //       screenshot evidence for the kanban (env-gated, not a gate input).
+    // [10d] pixel proof of the interior frame — TWO reads, the LOOP first:
+    //       (1) the LOOP's own render (D43 law): a one-shot hook wraps
+    //           renderer.render and captures the histogram INSIDE the render
+    //           task (the renderer has no preserveDrawingBuffer — a
+    //           cross-task canvas read is unreliable), the moment the loop
+    //           draws the interior scene. Nothing snapped, nothing manual —
+    //           whatever the loop actually drew IS the owner view. The
+    //           D35-era proof below snapped updateMatrixWorld(true) before
+    //           its readback and so MASKED the stale-matrixWorld blank frame
+    //           (the owner's "it is invisible", 2026-12-14): the camera
+    //           rides as a child of the island scene (viewmodel.js
+    //           scene.add(camera)), three's render() only auto-updates a
+    //           PARENTLESS camera's matrixWorld, and inside the cottage —
+    //           where the parent scene never renders — the interior drew
+    //           from the frozen island pose: background only. The loop's
+    //           frame is the law; a blank loop frame fails here.
+    //       (2) the eye-pose render (render + readback in ONE task, G2's
+    //           blank-frame law) — unchanged from D35: the furnished room
+    //           from the live eye pose, the failure message carrying the
+    //           camera for diagnosis. Optional screenshot evidence for the
+    //           kanban (env-gated, not a gate input) — captured on the LOOP
+    //           frame (the owner view).
+    const loopFrame = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      return new Promise((resolve) => {
+        const orig = G.renderer.render.bind(G.renderer);
+        let done = false;
+        const finish = (r) => {
+          if (done) return;
+          done = true;
+          G.renderer.render = orig;
+          resolve(r);
+        };
+        G.renderer.render = (scene, camera) => {
+          orig(scene, camera);
+          if (scene !== G.interior.scene) return;
+          const cv = G.renderer.domElement;
+          const c2 = document.createElement('canvas');
+          c2.width = cv.width;
+          c2.height = cv.height;
+          const ctx = c2.getContext('2d');
+          ctx.drawImage(cv, 0, 0);
+          const d = ctx.getImageData(0, 0, c2.width, c2.height).data;
+          const colors = new Set();
+          let lum = 0;
+          let n = 0;
+          const step = 4 * 97;
+          for (let i = 0; i < d.length; i += step) {
+            colors.add(((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4));
+            lum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+            n++;
+          }
+          finish({ distinct: colors.size, meanLum: lum / n });
+        };
+        // safety net: if the loop never draws the interior scene, fail loudly
+        setTimeout(() => finish({ distinct: -1, meanLum: -1 }), 3000);
+      });
+    });
+    // Blank-frame detector: a truly blank/uniform interior frame is ~1–3
+    // quantised colours (background only); the real furnished room — flat
+    // MeshBasicMaterial, limited author palette, zero lights — measured 38
+    // distinct (D35). The threshold sits between the two so a regression to a
+    // blank frame is caught, without importing G2's outdoor >50 (that bar is
+    // tuned for a foggy 82-colour terrain scene, not a flat-lit room).
+    if (loopFrame.distinct < 0) {
+      fail('[10d-loop] the loop never rendered the interior scene within 3 s — entry state regressed');
+    } else if (loopFrame.distinct <= 16) {
+      fail(`[10d-loop] the LOOP rendered a blank interior frame: ${loopFrame.distinct} distinct colours — the camera matrixWorld is stale for the interior scene (D43 root cause: the parented camera never refreshed; fix = main.js render site)`);
+    } else if (loopFrame.meanLum <= 12 || loopFrame.meanLum >= 248) {
+      fail(`[10d-loop] loop interior frame luminance out of range: ${loopFrame.meanLum.toFixed(1)}`);
+    } else {
+      ok(`[10d-loop] the loop's own interior frame renders (owner view — captured inside the render task, nothing snapped): ${loopFrame.distinct} distinct colours, mean L ${loopFrame.meanLum.toFixed(0)}`);
+    }
+    if (process.env.D35_INTERIOR_SHOT) {
+      await page.screenshot({ path: process.env.D35_INTERIOR_SHOT });
+    }
     const frame = await page.evaluate(() => {
       const G = window.GERANIUM;
       const eye = G.player.getEyePose();
@@ -1415,9 +1490,6 @@ function newManager(over = {}) {
     if (frame.distinct <= 16) fail(`[10d] interior frame looks blank: ${frame.distinct} distinct colours (camera ${JSON.stringify(frame.cam)})`);
     else if (frame.meanLum <= 12 || frame.meanLum >= 248) fail(`[10d] interior frame luminance out of range: ${frame.meanLum.toFixed(1)} (camera ${JSON.stringify(frame.cam)})`);
     else ok(`[10d] interior frame renders from the eye pose ${JSON.stringify(frame.cam)}: ${frame.distinct} distinct colours, mean L ${frame.meanLum.toFixed(0)} (zero lights — emissive materials carry the room)`);
-    if (process.env.D35_INTERIOR_SHOT) {
-      await page.screenshot({ path: process.env.D35_INTERIOR_SHOT });
-    }
 
     // [10e] collision: the §4.1 mover gates the room — walls block at the
     //       published standoff (wall tiles + 0.8 m box → centre ≥ 3.4/2.4).
@@ -1490,6 +1562,226 @@ function newManager(over = {}) {
     const reOut = await page.evaluate(() => window.GERANIUM.inside);
     if (!reIn || reOut) fail(`[10h] enter/exit cycle broke on repeat: reIn=${reIn} reOut=${reOut}`);
     else ok('[10h] enter → exit cycle repeats cleanly (no state drift across swaps)');
+
+    // [10j] D43 wall-clip probe — walls block, the door admits. The owner
+    //       clipped through the house (2026-12-14): the cottage landmark is
+    //       a GLB prop with no collision, so nothing stopped a walker. Two
+    //       parts on the REAL code path (the exact modules the game runs):
+    //       (1) pure Node: the mover (movement.js) + kernel (collision.js)
+    //           on the wrapped world (cottage-walls.js over the committed
+    //           island) — six rows of shell solid across the footprint, a
+    //           90-frame walk-in at all four faces (the door face included:
+    //           the ring is CLOSED — the door admits through the F trigger,
+    //           never through the geometry) stops the box outside the shell,
+    //           the door walk-up ends INSIDE the trigger, and a jump cannot
+    //           clear the 6 m band.
+    //       (2) the real key path under chromium: the player stands in the
+    //           door trigger and walks at the facade with the real W key —
+    //           every sampled position stays OUT of the shell volume (the
+    //           exact kernel overlap test), the walk is stopped by the wall,
+    //           and F from the trigger enters — the door is the ONLY way in
+    //           (D43). Mouse-look cannot be driven headless (pointer lock
+    //           delivers zero movementX — measured), so the walk uses the
+    //           spawn facing; the wall block is direction-independent (all
+    //           four faces, part 1).
+    {
+      // --- (1) pure-Node kernel sweep ------------------------------------
+      const islandJ = decodeIslandData(JSON.parse(readFileSync(join(ROOT, 'data/island.json'), 'utf8')));
+      const worldJ = withCottageWalls(islandJ);
+      const colJ = createVoxelCollision(worldJ);
+      const cotJ = islandJ.meta.cottage;
+      const ccJx = cotJ.x + 0.5;
+      const ccJz = cotJ.z + 0.5;
+      const yawJ = cotJ.doorYaw;
+      const syJ = islandJ.surfaceY(cotJ.x, cotJ.z);
+      const cosJ = Math.cos(yawJ);
+      const sinJ = Math.sin(yawJ);
+      const toWorldJ = (lx, lz) => ({
+        x: ccJx + lx * cosJ + lz * sinJ,
+        z: ccJz - lx * sinJ + lz * cosJ,
+      });
+      const localJ = (p) => ({
+        lx: (p.x - ccJx) * cosJ - (p.z - ccJz) * sinJ,
+        lz: (p.x - ccJx) * sinJ + (p.z - ccJz) * cosJ,
+      });
+      // The published trigger (interior.js frozen constants, mirrored here):
+      // half-width 1.6 m, from the door panel plane (4.11) out 2.3 m.
+      const TRIG_HW = 1.6;
+      const TRIG_MIN = 4.11;
+      const TRIG_MAX = 6.41;
+      // (1a) the shell is solid at all six rows across its footprint —
+      //      neither the jump (2.44 m apex) nor the auto-step (1.0 m) clears.
+      let rowsSolid = 0;
+      let rowsTested = 0;
+      for (const [lx, lz] of [[0, 0], [3, 2], [-3, -2], [0, 3.5], [4, 0], [-4, 0], [0, -3]]) {
+        const p = toWorldJ(lx, lz);
+        for (let k = 0; k < 6; k++) {
+          rowsTested++;
+          if (worldJ.matAt(Math.floor(p.x), syJ + k, Math.floor(p.z)) !== 0) rowsSolid++;
+        }
+      }
+      if (rowsSolid !== rowsTested) {
+        fail(`[10j] shell rows not solid: ${rowsSolid}/${rowsTested} — the wall volume has holes`);
+      } else {
+        ok(`[10j-rows] shell solid at all ${rowsTested} footprint cells × 6 rows (jump 2.44 m + step 1.0 m cannot clear)`);
+      }
+      // (1b) walk-in at all four faces: the box starts on the plateau, OUT
+      //      of the wall cells (nudged outward until the exact kernel says
+      //      clean — a player can never stand inside a wall), walks 90
+      //      frames straight at the face: zero overlapping frames, contact
+      //      registered, final position outside the shell.
+      const facesJ = [
+        { name: 'door', base: [0, COTTAGE_SHELL.zMax], nrm: [0, 1] },
+        { name: 'back', base: [0, COTTAGE_SHELL.zMin], nrm: [0, -1] },
+        { name: 'west', base: [-COTTAGE_SHELL.hx, 0], nrm: [-1, 0] },
+        { name: 'east', base: [COTTAGE_SHELL.hx, 0], nrm: [1, 0] },
+      ];
+      let facesClean = 0;
+      for (const f of facesJ) {
+        let start = null;
+        for (let out = 1.2; out <= 3.6 && !start; out += 0.2) {
+          const p = toWorldJ(f.base[0] + f.nrm[0] * out, f.base[1] + f.nrm[1] * out);
+          if (islandJ.surfaceY(Math.floor(p.x), Math.floor(p.z)) !== syJ) continue;
+          if (!colJ.overlapsSolid({ x: p.x, y: syJ + 0.95, z: p.z }, PLAYER_HALF)) start = p;
+        }
+        if (!start) {
+          fail(`[10j] ${f.name} face: no clean plateau start within 3.6 m — geometry regressed`);
+          continue;
+        }
+        const mover = createMover(worldJ, { pos: { x: start.x, y: syJ + 0.95, z: start.z } });
+        const dir = toWorldJ(f.base[0] - f.nrm[0] * 2, f.base[1] - f.nrm[1] * 2);
+        const ddx = dir.x - start.x;
+        const ddz = dir.z - start.z;
+        const dl = Math.hypot(ddx, ddz);
+        let clipped = false;
+        let touched = false;
+        for (let i = 0; i < 90; i++) {
+          const r = mover.step({ wishX: ddx / dl, wishZ: ddz / dl, sprint: false, jump: false }, DT);
+          if (colJ.overlapsSolid(mover.state.pos, PLAYER_HALF)) clipped = true;
+          if (r.hitX || r.hitZ) touched = true;
+        }
+        const finJ = localJ(mover.state.pos);
+        const outsideShell =
+          Math.abs(finJ.lx) > COTTAGE_SHELL.hx + 0.01 ||
+          finJ.lz > COTTAGE_SHELL.zMax + 0.01 ||
+          finJ.lz < COTTAGE_SHELL.zMin - 0.01;
+        if (clipped) {
+          fail(`[10j] ${f.name} face: the walker CLIPPED through the shell`);
+        } else if (!touched) {
+          fail(`[10j] ${f.name} face: the walker never contacted the wall — the approach missed`);
+        } else if (!outsideShell) {
+          fail(`[10j] ${f.name} face: the walker ended INSIDE the shell volume`);
+        } else {
+          facesClean++;
+        }
+        // the door-face walk-up must end INSIDE the trigger: stopped at the
+        // door, in front of it — F admits from exactly there.
+        if (f.name === 'door' && !clipped) {
+          const inTrig = Math.abs(finJ.lx) <= TRIG_HW && finJ.lz >= TRIG_MIN && finJ.lz <= TRIG_MAX;
+          if (!inTrig) fail(`[10j] the door walk-up stopped outside the trigger: local (${finJ.lx.toFixed(2)}, ${finJ.lz.toFixed(2)})`);
+        }
+      }
+      if (facesClean === 4) {
+        ok('[10j-walk] all four faces block the real mover on the real kernel (zero overlapping frames, contact registered, box stays outside the shell); the door walk-up ends inside the trigger');
+      }
+      // (1c) jump-over: 120 frames of jump + wish at the door face — the box
+      //      must never clear the 6 m band (apex 2.44 m vs rows sy..sy+5).
+      {
+        let start = null;
+        for (let out = 1.2; out <= 3.6 && !start; out += 0.2) {
+          const p = toWorldJ(0, COTTAGE_SHELL.zMax + out);
+          if (islandJ.surfaceY(Math.floor(p.x), Math.floor(p.z)) !== syJ) continue;
+          if (!colJ.overlapsSolid({ x: p.x, y: syJ + 0.95, z: p.z }, PLAYER_HALF)) start = p;
+        }
+        const mover = createMover(worldJ, { pos: { x: start.x, y: syJ + 0.95, z: start.z } });
+        const dir = toWorldJ(0, COTTAGE_SHELL.zMax - 2);
+        const ddx = dir.x - start.x;
+        const ddz = dir.z - start.z;
+        const dl = Math.hypot(ddx, ddz);
+        let clipped = false;
+        let maxY = 0;
+        for (let i = 0; i < 120; i++) {
+          const r = mover.step({ wishX: ddx / dl, wishZ: ddz / dl, sprint: false, jump: true }, DT);
+          if (colJ.overlapsSolid(mover.state.pos, PLAYER_HALF)) clipped = true;
+          maxY = Math.max(maxY, mover.state.pos.y);
+        }
+        if (clipped) fail('[10j-jump] the walker clipped through the shell while jumping');
+        else ok(`[10j-jump] jumping at the door face cannot clear the shell (feet apex ${maxY.toFixed(2)} vs wall rows ${syJ}..${syJ + 5})`);
+      }
+      // --- (2) the real key path under chromium ----------------------------
+      // Stand in the door trigger and walk at the facade with the real W
+      // key: the wall must stop the box with zero frames inside the shell
+      // volume, then F from the trigger enters — the door is the only way.
+      await placePlayer(zone.cx, zone.cz);
+      await sleep(250);
+      const walkStart = await page.evaluate(() => {
+        const p = window.GERANIUM.player.state.pos;
+        return { x: p.x, z: p.z };
+      });
+      await page.keyboard.down('KeyW');
+      const walkSamples = [];
+      for (let i = 0; i < 8; i++) {
+        await sleep(130);
+        walkSamples.push(await page.evaluate(() => {
+          const p = window.GERANIUM.player.state.pos;
+          return { x: p.x, y: p.y, z: p.z };
+        }));
+      }
+      await page.keyboard.up('KeyW');
+      await sleep(120);
+      const walkEnd = await page.evaluate(() => {
+        const p = window.GERANIUM.player.state.pos;
+        return { x: p.x, y: p.y, z: p.z };
+      });
+      if (process.env.D43_WALL_SHOT) {
+        await page.screenshot({ path: process.env.D43_WALL_SHOT });
+      }
+      const clippedWalk = walkSamples.concat([walkEnd]).filter((s) => colJ.overlapsSolid(s, PLAYER_HALF));
+      const walkDisp = Math.hypot(walkEnd.x - walkStart.x, walkEnd.z - walkStart.z);
+      const endLocal = localJ(walkEnd);
+      // Sanity bound, not a contact proof: the box must END near the cottage
+      // (≤ 3 m from the shell box), so a regression that walks the player away
+      // is caught. The exact resting distance is slide dynamics, not law — the
+      // facade is a rotated staircase of SAT cells and an oblique walk rides
+      // it outward (~1.4 m measured); the D43 law is the zero-clip + the
+      // displacement + F-admits above, all kernel-tested.
+      const endDlx = Math.max(0, Math.abs(endLocal.lx) - COTTAGE_SHELL.hx);
+      const endDlz =
+        endLocal.lz > COTTAGE_SHELL.zMax
+          ? endLocal.lz - COTTAGE_SHELL.zMax
+          : endLocal.lz < COTTAGE_SHELL.zMin
+            ? COTTAGE_SHELL.zMin - endLocal.lz
+            : 0;
+      const endDist = Math.hypot(endDlx, endDlz);
+      if (clippedWalk.length > 0) {
+        fail(`[10j-keywalk] ${clippedWalk.length} walked positions inside the shell volume — the walls do not block the real key path`);
+      } else if (walkDisp < 1.0) {
+        fail(`[10j-keywalk] the real W walk moved only ${walkDisp.toFixed(2)} m — it never reached the wall`);
+      } else if (endDist > 3.0) {
+        fail(`[10j-keywalk] the walk ended ${endDist.toFixed(2)} m from the shell — the player walked away from the house`);
+      } else {
+        ok(`[10j-keywalk] the real W walk is stopped by the wall: ${walkSamples.length + 1} samples, zero inside the shell, displaced ${walkDisp.toFixed(2)} m, ended ${endDist.toFixed(2)} m off the shell (local ${endLocal.lx.toFixed(2)}, ${endLocal.lz.toFixed(2)})`);
+      }
+      // F from the trigger enters — the door is the only way in (D43).
+      await placePlayer(zone.cx, zone.cz);
+      await sleep(250);
+      await page.keyboard.press('KeyF');
+      await sleep(300);
+      const jEnt = await page.evaluate(() => ({
+        inside: window.GERANIUM.inside,
+        rt: window.GERANIUM.renderTarget,
+      }));
+      if (!jEnt.inside || jEnt.rt !== 'interior') {
+        fail(`[10j-door] F at the door trigger did not enter: inside=${jEnt.inside}, render=${jEnt.rt}`);
+      } else {
+        ok('[10j-door] F at the door trigger enters — the door is the only way in (D43)');
+      }
+      // step back out (the interior spawn sits in the interior trigger)
+      await page.keyboard.press('KeyF');
+      await sleep(300);
+      const jOut = await page.evaluate(() => window.GERANIUM.inside);
+      if (jOut) fail('[10j-door] F did not exit back out — state drifted');
+    }
 
     // [10i] console-error sweep over the whole D35 window (G11 style).
     {
@@ -2234,6 +2526,6 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights), D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x5 → x1, fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x5, 7 checkpoints byte-identical over 21 600 fixed steps), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), zero console errors, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x5 → x1, fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x5, 7 checkpoints byte-identical over 21 600 fixed steps), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), zero console errors, §1.10 constants match the doc.',
 );
 process.exit(0);

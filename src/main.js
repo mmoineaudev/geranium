@@ -77,6 +77,9 @@ import { createProps } from './world/props.js';
 // world + zero-light scene) and the light/ground-cover scatter (lanterns +
 // flower fields + glow flowers, emissive-only).
 import { createInterior } from './world/interior.js';
+// D43 (§1.15): the cottage shell as collision — three-free world wrapper,
+// the mover's island gets the walls on top (door-only entry).
+import { withCottageWalls } from './world/cottage-walls.js';
 import { createScatter } from './world/scatter.js';
 import { createAtmosphere } from './render/atmosphere.js';
 // P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
@@ -1315,13 +1318,48 @@ async function bootIsland() {
       scene.add(mesh);
       terrainMeshes.push(mesh); // build-aim raycast targets (§1.5)
     }
+    // D35 cottage interior (§1.15): the interior world + zero-light scene,
+    // and the second player controller bound to it (door spawn, facing into
+    // the room). Built BEFORE the home controller — the D43 doorstep spawn
+    // derives from the interior's door zone. Built once; `player` swaps to
+    // the interior controller on entry (enterCottage).
+    interior = createInterior({ island, modelLoader });
+    interiorPlayer = createPlayerController({
+      camera,
+      dom: renderer.domElement,
+      island: interior.world,
+      spawn: interior.enterSpawn,
+      yaw: interior.enterYaw,
+    });
+    interiorPlayer.setEnabled(false);
     // The FPS controller — inert until the view manager puts us in FPS view
     // (P3: Tab; the P2 click-to-activate seam is gone).
+    // D43 (§1.15) door-only entry: the mover walks the island world WRAPPED
+    // with the cottage shell as solid cells (interior.js withCottageWalls) —
+    // the walls block, the door zone (F) is the only way in/out. The spawn
+    // moves off the cottage centre — the shell now occupies it — to the
+    // doorstep: the door-zone centre pushed 0.6 m out along the door normal
+    // (clear of the wall cells, still inside the trigger zone), facing the
+    // gate as before (the corridor stays straight ahead).
+    const zone = interior.exteriorDoorZone;
+    const doorNrmX = Math.sin(interior.exteriorDoor.yaw);
+    const doorNrmZ = Math.cos(interior.exteriorDoor.yaw);
+    const spawnX = zone.cx + doorNrmX * 0.6;
+    const spawnZ = zone.cz + doorNrmZ * 0.6;
+    const gateMeta = island.meta.gate;
     player = createPlayerController({
       camera,
       dom: renderer.domElement,
-      island,
+      island: withCottageWalls(island),
+      spawn: {
+        x: spawnX,
+        // PLAYER_HALF.y + 0.05 — the spawn settle drops the rest.
+        y: island.surfaceY(Math.floor(spawnX), Math.floor(spawnZ)) + 0.95,
+        z: spawnZ,
+      },
+      yaw: Math.atan2(-(gateMeta.x - spawnX), -(gateMeta.z - spawnZ)),
     });
+    homePlayer = player; // the island controller — exit swaps `player` back
     addLandmarkMeshes();
     // The prop kit (§2.3): island-level scenery, built once — deterministic
     // scatter (fixed seed), instanced per kind × material group, and the
@@ -1341,19 +1379,8 @@ async function bootIsland() {
       flowerKinds: d35FlowerKinds,
       propAt: props ? props.propAt : null,
     });
-    // D35 cottage interior (§1.15): the interior world + zero-light scene,
-    // and the second player controller bound to it (door spawn, facing into
-    // the room). Built once; `player` swaps to it on entry (enterCottage).
-    interior = createInterior({ island, modelLoader });
-    interiorPlayer = createPlayerController({
-      camera,
-      dom: renderer.domElement,
-      island: interior.world,
-      spawn: interior.enterSpawn,
-      yaw: interior.enterYaw,
-    });
-    interiorPlayer.setEnabled(false);
-    homePlayer = player; // the island controller — exit swaps `player` back
+    // (the D35 interior world + its controller are built above, before the
+    // home controller — the doorstep spawn derives from the door zone)
     // P8 atmosphere (§2.3): island-level day/night look + procedural audio.
     // Created after the island meshes exist so its shadow-tagging + wind-sway
     // traverse finds the terrain chunks, landmarks and prop instanced meshes.
@@ -2590,6 +2617,21 @@ renderer.setAnimationLoop((nowMs) => {
   // renders — the wave sim keeps living behind the cottage door.
   const renderScene = insideCottage && mode === 'fps' && interior ? interior.scene : scene;
   lastRenderTarget = renderScene === scene ? 'island' : 'interior';
+  // D43 root cause (the owner's "it is invisible", 2026-12-14): the camera
+  // rides as a CHILD of the island scene (viewmodel.js scene.add(camera) —
+  // the weapon viewmodel renders as a camera child), and three's render()
+  // only auto-updates a PARENTLESS camera's matrixWorld (`camera.parent ===
+  // null && camera.matrixWorldAutoUpdate`, three.module.js:17704). The
+  // island scene — the camera's parent — is not rendered inside the cottage,
+  // so the camera's matrixWorld stayed frozen at the last island pose: the
+  // interior scene rendered from island coordinates, the kit sat ~300 m
+  // outside the frustum, and every interior frame was background-only (the
+  // flat navy the owner saw). G5 [10d] masked it by snapping
+  // updateMatrixWorld(true) before its readback; the loop's own frame is the
+  // law now — [10d] reads it first. Refresh the camera for any scene the
+  // camera does not belong to (the pose itself is already live — the active
+  // controller wrote it this frame).
+  if (renderScene !== scene) camera.updateMatrixWorld(true);
   renderer.render(renderScene, camera);
   lastDrawCalls = renderer.info.render.calls; // G10 probe — read before the next reset
   if (frames === 1) {
