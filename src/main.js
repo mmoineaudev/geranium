@@ -37,6 +37,7 @@ import {
   PICKUP_COLLECT_R,
   ROCK_MINE_R,
   SHOP_INTERACT_R,
+  LEGENDARY_AIM_REACH_M,
   ENEMIES,
   ENEMY_ORDER,
   BOSSES,
@@ -93,6 +94,7 @@ import {
   createLegendaryRun,
   runSeedFor,
   conversionCost,
+  LEGENDARIES,
   MIDAS_CREDIT_MUL,
   RED_SKY_HP_MUL,
   GOLDEN_DMG_MUL,
@@ -1247,6 +1249,8 @@ const legendPopupEl = document.getElementById('legendpopup');
 const legendNameEl = document.getElementById('legendname');
 const legendEffectEl = document.getElementById('legendeffect');
 const legendConfirmEl = document.getElementById('legendconfirm');
+const legendTipEl = document.getElementById('legendtip'); // D71: the aim tooltip
+let lastLegendTipId = null; // the tooltip's change guard (spot id or null)
 let lastLegendHud = '';
 let lastLegendFound = -1; // the count-guard cache twin of lastLegendHud (-1 = no run)
 
@@ -1527,6 +1531,72 @@ function updateBuildAim() {
   ghostMat.color.setHex(v.valid ? 0x35d46a : 0xe84a4a);
   const name = TOWERS[builder.ghost.armed].name;
   setTip(v.valid ? `${name} — ${TOWERS[builder.ghost.armed].costs[0]} coins` : `${name} — blocked: ${REASON_TEXT[v.reason] ?? v.reason}`);
+}
+
+/**
+ * D70a (§1.15/§1.2): publish the door binding where the ambiguity lives.
+ * The enter/exit law was always the ONE interact key (D35, G5 [10]) — the
+ * owner's in-test finding ("There is no binding for exiting the house !")
+ * was the silent zone + the controls list that omitted it: the help row now
+ * carries the law (index.html §1.2) and the zone itself answers — standing
+ * in a door trigger, F's meaning shows on the tip line. setTip's discipline
+ * stands: a flash tip owns the line while locked; away from a zone the line
+ * belongs to updateBuildAim (which clears it inside the cottage).
+ */
+function updateDoorTip() {
+  if (!interior || !player || uiMode !== 'game') return;
+  if (insideCottage) {
+    if (interior.inInnerDoorZone(player.state.pos)) {
+      setTip('F — step out through the glass door');
+    }
+    return; // away from the trigger: updateBuildAim already cleared the line
+  }
+  if (interior.inExteriorDoorZone(player.state.pos)) {
+    setTip('F — step into the cottage');
+  }
+}
+
+/**
+ * D71 (§1.16): the collectible tooltip — when the aim ray rests on an
+ * undiscovered legendary gem, the tip shows the collectible's name + effect
+ * (the discovery-popup copy, reused from legendaries.js — never a second
+ * string source). FPS centre-ray primary (LEGENDARY_AIM_REACH_M); TD hover
+ * is the same ray under the cursor, unbounded (the cheapest faithful
+ * reading of "aimed at"). Discovered gems are zero-scaled — the instanced
+ * raycast cannot hit them, and the found set guards anyway.
+ */
+function updateLegendaryTip() {
+  if (!legendTipEl) return;
+  const hide = () => {
+    if (lastLegendTipId !== null) {
+      lastLegendTipId = null;
+      legendTipEl.hidden = true;
+    }
+  };
+  if (uiMode !== 'game' || !legendaryRun || !legendaryView || insideCottage) {
+    hide();
+    return;
+  }
+  const fps = viewManager.mode === 'fps';
+  raycaster.setFromCamera(fps ? CENTER_NDC : mouseNdc, camera);
+  raycaster.far = fps ? LEGENDARY_AIM_REACH_M : Infinity;
+  const hits = raycaster.intersectObject(legendaryView.gemMesh, false);
+  const hit = hits.length > 0 ? hits[0] : null;
+  const spot = hit ? legendaryRun.spots[hit.instanceId] : null;
+  if (!spot || legendaryRun.found.has(spot.id)) {
+    hide();
+    return;
+  }
+  if (lastLegendTipId === spot.id) return; // change guard — the DOM writes only on a new gem
+  lastLegendTipId = spot.id;
+  const def = LEGENDARIES[spot.id]; // the discovery-popup copy — one source
+  legendTipEl.textContent = '';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'lname';
+  nameEl.textContent = def.name;
+  legendTipEl.appendChild(nameEl);
+  legendTipEl.appendChild(document.createTextNode(` — ${def.effect}`));
+  legendTipEl.hidden = false;
 }
 
 /** LMB while build mode is engaged: place (ghost) or upgrade (hammer). */
@@ -2030,6 +2100,8 @@ function destroyRun() {
   if (legendHudEl) legendHudEl.hidden = true;
   lastLegendHud = '';
   lastLegendFound = -1; // the guard cache resets with the run (a 0-found death must not blind the next run's chip)
+  if (legendTipEl) legendTipEl.hidden = true; // D71: the aim tooltip dies with the run (no zombie gem copy)
+  lastLegendTipId = null;
   rangeRing.visible = false;
   enemySkin = null;
   pickupMeshes = null;
@@ -3151,6 +3223,8 @@ renderer.setAnimationLoop((nowMs) => {
   // green/red validity and the cost tooltip follow the active camera —
   // TD cursor or FPS crosshair — through time stop included (D11).
   updateBuildAim();
+  updateDoorTip(); // D70a: the door trigger answers with F's meaning (§1.15)
+  updateLegendaryTip(); // D71: the collectible tooltip under the aim ray (§1.16)
   updateBuildHud(); // coins/tower-count fresh from any source (signature-guarded)
   updatePalette(); // §1.13 (D27): palette visibility + armed highlight
   updateTowerPanel(); // §1.13 (D27): selected-tower panel (TD click / hammer aim)

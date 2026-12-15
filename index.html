@@ -60,6 +60,20 @@
     white-space: nowrap;
   }
   #buildtip[hidden] { display: none; }
+  /* §1.16 (D71): the collectible aim tooltip — name + effect of the
+     legendary under the aim ray (FPS centre-ray primary, TD hover). Gold
+     accent like the chip; bottom centre above the palette; multi-line (the
+     effect texts are sentences). Hidden unless an undiscovered gem is aimed. */
+  #legendtip {
+    position: fixed; bottom: 96px; left: 50%; transform: translateX(-50%);
+    max-width: 560px; text-align: center;
+    color: #ffe08a; font: 600 13px/1.35 system-ui, sans-serif;
+    letter-spacing: .03em;
+    background: rgba(14, 17, 22, .88); border: 1px solid rgba(255, 210, 122, .55);
+    border-radius: 8px; padding: 9px 14px; pointer-events: none;
+  }
+  #legendtip[hidden] { display: none; }
+  #legendtip .lname { color: #ffd27a; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
   /* §1.13 (D27): build palette — 7 slots with costs, armed slot highlighted
      (slots + costs are generated from the §4.3 catalog in main.js, never
      hardcoded here). Bottom centre, above the build tip. */
@@ -359,6 +373,10 @@
   <div id="shopmsg"></div>
 </div>
 <div id="buildtip" hidden></div>
+<!-- §1.16 (D71): the legendary aim tooltip — name + effect copy from
+     src/world/legendaries.js (the discovery-popup texts), shown while the
+     aim ray (FPS centre-ray / TD hover) rests on an undiscovered gem. -->
+<div id="legendtip" hidden></div>
 <!-- D27 (§1.13): build palette (slots generated from the §4.3 catalog in
      main.js) + its hover tooltip + the always-visible next-wave preview +
      the selected-tower panel. -->
@@ -430,7 +448,7 @@
   <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>
   <div class="helprow"><span class="helpkey">R</span><span class="helpact">reload</span></div>
   <div class="helprow"><span class="helpkey">Q / wheel</span><span class="helpact">cycle owned weapons</span></div>
-  <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage shop, bell, mineable rock; glow-flower → tower while Flower Power is found (§4.12); pickup collect is automatic on touch</span></div>
+  <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage door: step in at the exterior door zone, step out at the interior glass-door zone (§1.15, D70a) · cottage shop, bell, mineable rock; glow-flower → tower while Flower Power is found (§4.12); pickup collect is automatic on touch</span></div>
   <div class="helprow"><span class="helpkey">Left click</span><span class="helpact">place tower / confirm upgrade / fire weapon (FPS)</span></div>
   <div class="helprow"><span class="helpkey">Right click</span><span class="helpact">cancel ghost / cancel hammer</span></div>
   <div class="helprow"><span class="helpkey">Esc</span><span class="helpact">pause menu (resume, homestead/meta screen, quit run)</span></div>

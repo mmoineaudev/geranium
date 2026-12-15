@@ -51,6 +51,11 @@
 //        (name, effect, confirm) exist in index.html; discovery pauses
 //        through the menu-freeze path (uiMode 'legendary'); Confirm resumes;
 //        all four numeric effect chokepoints are wired in the skin.
+//   [12] collectible tooltip (D71/§1.16): the aim ray (FPS centre-ray
+//        primary, TD hover secondary) hitting an undiscovered gem shows the
+//        tooltip — name + effect REUSED from legendaries.js (no second
+//        string source); the reach is the published constant; discovered
+//        gems never tooltip; the element + the reset points exist.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -771,10 +776,67 @@ console.log('G13 COLLECTIBLES + SPAWN-ZONE LAWS (D45/D58–D60)');
 }
 
 // ---------------------------------------------------------------------------
+// [12] collectible tooltip (D71/§1.16) — aim → name + effect
+// ---------------------------------------------------------------------------
+{
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  check(html.includes('id="legendtip"'), '[12] index.html carries #legendtip (the tooltip element)');
+
+  const mainSrc = readSrc('src/main.js');
+  // The aim law: FPS centre-ray primary, TD hover secondary, one raycaster.
+  const tipFn = mainSrc.match(/function updateLegendaryTip\(\) \{[\s\S]*?\n\}/);
+  check(Boolean(tipFn), '[12] main.js owns updateLegendaryTip — the per-frame aim check');
+  if (tipFn) {
+    const body = tipFn[0];
+    check(
+      /setFromCamera\(fps \? CENTER_NDC : mouseNdc, camera\)/.test(body),
+      '[12] the ray is the FPS centre-ray (primary) / the TD hover cursor (secondary)',
+    );
+    check(
+      /raycaster\.far = fps \? LEGENDARY_AIM_REACH_M : Infinity/.test(body),
+      '[12] the FPS reach is the published LEGENDARY_AIM_REACH_M constant; TD hover unbounded',
+    );
+    check(
+      /intersectObject\(legendaryView\.gemMesh, false\)/.test(body),
+      '[12] the ray targets the legendary gem instanced mesh (instanceId → spot)',
+    );
+    check(
+      /LEGENDARIES\[spot\.id\]/.test(body) && /def\.name/.test(body) && /def\.effect/.test(body),
+      '[12] the tooltip copy IS the discovery-popup copy — LEGENDARIES name + effect, one source',
+    );
+    check(
+      /legendaryRun\.found\.has\(spot\.id\)/.test(body),
+      '[12] a discovered gem never tooltips (the found set guards the zero-scaled instance)',
+    );
+  }
+  // No second string source: the five names live in legendaries.js only.
+  // (flower_power excepted: main.js's conversion-failure tip legitimately
+  // NAMES the effect — "Flower Power — X costs N coins" — a different
+  // string, not the tooltip/popup copy.)
+  const dupes = LEGENDARY_ORDER
+    .filter((id) => id !== 'flower_power')
+    .filter((id) => mainSrc.includes(LEGENDARIES[id].name));
+  check(dupes.length === 0, `[12] main.js duplicates no legendary name string (copy stays single-sourced)${dupes.length ? `: ${dupes.join(', ')}` : ''}`);
+  check(/updateLegendaryTip\(\);/.test(mainSrc), '[12] the loop runs the tooltip check every frame');
+  check(
+    /legendTipEl\.hidden = true;[\s\S]{0,120}lastLegendTipId = null;/.test(mainSrc),
+    '[12] the tooltip + its guard die with the run (destroyRun — no zombie copy)',
+  );
+
+  const viewSrc = readSrc('src/world/legendaryview.js');
+  check(/gemMesh: gems/.test(viewSrc), '[12] legendaryview exposes the gem mesh as the aim target');
+
+  // The copy contract itself — every legendary carries a non-empty name +
+  // effect (the tooltip and the popup read the same fields).
+  const empty = LEGENDARY_ORDER.filter((id) => !LEGENDARIES[id].name || !LEGENDARIES[id].effect);
+  check(empty.length === 0, `[12] every legendary carries name + effect text for the tooltip${empty.length ? `: ${empty.join(', ')}` : ''}`);
+}
+
+// ---------------------------------------------------------------------------
 console.log('');
 if (failures > 0) {
   console.log(`G13 COLLECTIBLES: RED — ${failures} failure(s)`);
   process.exit(1);
 }
-console.log(`G13 COLLECTIBLES: GREEN — placement, scoping, all five effects, conversion + spawn-zone FX laws hold`);
+console.log(`G13 COLLECTIBLES: GREEN — placement, scoping, all five effects, conversion, spawn-zone FX + the D71 aim tooltip hold`);
 process.exit(0);

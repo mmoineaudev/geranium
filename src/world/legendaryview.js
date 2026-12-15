@@ -107,5 +107,5 @@ export function createLegendaryView({ scene, spots }) {
 
   // Initial pose (sync would paint it on the first frame anyway).
   sync(0);
-  return { sync, markFound, destroy, meshCount: () => 2 };
+  return { sync, markFound, destroy, meshCount: () => 2, gemMesh: gems }; // gemMesh: D71's aim-ray target
 }
