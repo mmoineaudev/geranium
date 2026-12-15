@@ -692,6 +692,54 @@ export const BLOOM_THRESHOLD = 0.78; // luminance above which emissives glow (ni
 export const BLOOM_MSAA_SAMPLES = 4; // the composer's multisampled target — MSAA survives the post chain (D61 AA verify)
 
 // --------------------------------------------------------------------------
+// D70 (owner in-test findings batch, 2026-12-15) — brightness/readability +
+// exit-binding laws. Parameterized here so the gates and future rulings read
+// the published numbers, not magic values in the render layer.
+// --------------------------------------------------------------------------
+
+// D70b — the cottage interior read. The interior scene carries ZERO lights
+// (§1.15) — its brightness is the kit's author colors folded to full
+// (Lambert → Basic at base + emissive, interior.js toBasic) + the bloom pass
+// on the over-threshold ones. INTERIOR_DIM scales EVERY converted interior
+// color: the room dims to comfortable without touching a single outdoor
+// value (D48 night readability intact — the dim never leaves the interior
+// scene). 0.6 = −40 %: the cream walls (0.83 lum) and the lamp/glass
+// accents (0.93–0.95) drop under the bloom threshold; the kit keeps its
+// identity (Basic materials stay fully visible at any brightness).
+export const INTERIOR_DIM = 0.6;
+
+// D70c — too-bright enemies. The enumerated outliers are the EMISSIVE trims
+// over the bloom threshold (BLOOM_THRESHOLD): they bloom into a blow-out
+// ("way too bright, making them hard to look at" — owner). ENEMY_EMISSIVE_DIM
+// scales the emissive of EVERY enemy/boss material whose emissive luminance
+// sits over the threshold — the blow-out carriers — by −40 % (the ruling's
+// ~30–50 % band). Under-threshold trims stay authored; the §4.9 warning hues
+// and the dark-chassis law are untouched (hues preserved, only intensity).
+export const ENEMY_EMISSIVE_DIM = 0.6;
+
+// D70d — projectile emission. "Projectiles, especially the mortar, should
+// emit a little more light" — the shot meshes are MeshBasic (color = raw
+// emission) on a HalfFloat composer target, so a material color ABOVE 1 is
+// real HDR emission the bloom pass picks up (luminance > BLOOM_THRESHOLD);
+// ZERO new real lights (S9: a per-shot PointLight would blow the G14 census
+// — emissive + the shell's decay trail instead). The shell also drops a
+// fading emissive trail along its arc (the "decay trails" of the ruling).
+export const PROJECTILE_EMISSION = Object.freeze({
+  tracer: 1.2, // 0xffe08a sits at ~0.76 lum — a hair over the threshold glows
+  shell: 2.2, // the Mortar shell: 0xff8a2a ~0.40 lum × 2.2 = ~0.88 → bloom ✓
+  trail: 1.3, // the decay-trail puffs glow softly under the shell
+});
+export const MORTAR_TRAIL = Object.freeze({
+  intervalS: 0.05, // one puff per 50 ms of flight (~24 puffs over 1.2 s)
+  lifeS: 0.35, // each puff decays over 0.35 s (the "decay trail")
+  cap: 24, // pooled puff cap — the §4.9 draw budget stays bounded
+});
+
+// D71 — the collectible tooltip aim reach (FPS centre-ray). The gem is the
+// aim target; TD hover is unbounded (the cursor reaches anywhere on screen).
+export const LEGENDARY_AIM_REACH_M = 40;
+
+// --------------------------------------------------------------------------
 // Movement — FPS controller (§4.1, added at P0; G4 asserts these laws)
 // Amber-proposed values; revisable by future ruling.
 // --------------------------------------------------------------------------

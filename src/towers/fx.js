@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { SHOT_VISUALS } from './combat.js';
+import { PROJECTILE_EMISSION, MORTAR_TRAIL } from '../constants.js';
 
 // D36 (§4.9): shot meshes are oriented along their 3D direction with a
 // quaternion (the +x box axis → the shot direction) — no Euler-order
@@ -47,7 +48,7 @@ const ringGeo = new THREE.RingGeometry(0.82, 1, 28);
 const planeGeo = new THREE.PlaneGeometry(1, 1);
 const domeGeo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
 
-function emissiveMat(hue, opacity = 1) {
+function emissiveMat(hue, opacity = 1, emission = 1) {
   // V2-E fix (D47 night visibility): the color IS the emission for a
   // MeshBasicMaterial (§4.9 readability law — it renders at raw hex
   // regardless of lights). The original 0x000000 base + an inert `emissive`
@@ -57,11 +58,19 @@ function emissiveMat(hue, opacity = 1) {
   // Ember cells — created here and never setMat'd) rendered as translucent
   // BLACK domes/planes over every beacon — the owner's "shadowed items
   // appear to black at night", on the visibility carriers themselves.
-  return new THREE.MeshBasicMaterial({
+  //
+  // D70d (owner: "Projectiles, especially the mortar, should emit a little
+  // more light"): `emission` scales the color ABOVE 1 — the composer's
+  // HalfFloat target carries the HDR value and the bloom pass's luminosity
+  // high-pass (threshold BLOOM_THRESHOLD) picks it up. Zero new real lights
+  // (S9): emissive output only.
+  const mat = new THREE.MeshBasicMaterial({
     color: hue,
     transparent: opacity < 1,
     opacity,
   });
+  if (emission !== 1) mat.color.multiplyScalar(emission);
+  return mat;
 }
 
 export function createTowerFx({ scene, island, structures }) {
@@ -69,6 +78,7 @@ export function createTowerFx({ scene, island, structures }) {
   const active = []; // { mesh, kind, life, maxLife, data }
   const fields = new Map(); // structure key → { cell|dome meshes }
   let fieldTime = 0;
+  let trailLive = 0; // D70d: live decay-trail puffs (the MORTAR_TRAIL.cap gate)
 
   function acquire(kind) {
     const bucket = pool.get(kind) ?? [];
@@ -76,7 +86,7 @@ export function createTowerFx({ scene, island, structures }) {
     if (!m) {
       const geo =
         kind === 'tracer' || kind === 'chain' ? boxGeo
-        : kind === 'blast' || kind === 'shell' || kind === 'roots' ? sphereGeo
+        : kind === 'blast' || kind === 'shell' || kind === 'roots' || kind === 'trail' ? sphereGeo
         : kind === 'pulse' || kind === 'shock' ? ringGeo
         : planeGeo;
       m = new THREE.Mesh(geo, null);
@@ -89,15 +99,17 @@ export function createTowerFx({ scene, island, structures }) {
   function release(a) {
     a.mesh.visible = false;
     scene.remove(a.mesh);
+    if (a.kind === 'trail') trailLive--; // D70d: the cap tracks live puffs
     if (!pool.has(a.kind)) pool.set(a.kind, []);
     pool.get(a.kind).push(a.mesh);
   }
 
-  function setMat(mesh, kind, hue, opacity) {
-    if (!mesh.material) mesh.material = emissiveMat(hue, opacity);
+  function setMat(mesh, kind, hue, opacity, emission = 1) {
+    if (!mesh.material) mesh.material = emissiveMat(hue, opacity, emission);
     mesh.material.opacity = opacity;
     mesh.material.transparent = opacity < 1;
     mesh.material.color.setHex(hue); // basic material: color = raw emission
+    if (emission !== 1) mesh.material.color.multiplyScalar(emission); // D70d: HDR emission > 1 (bloom carrier)
     mesh.material.needsUpdate = true;
   }
 
@@ -128,7 +140,7 @@ export function createTowerFx({ scene, island, structures }) {
           _shotDir.set(dx / len, dy / len, dz / len);
           m.quaternion.setFromUnitVectors(_X_AXIS, _shotDir);
         }
-        setMat(m, 'tracer', HUE.tracer, 1);
+        setMat(m, 'tracer', HUE.tracer, 1, PROJECTILE_EMISSION.tracer); // D70d: the tracer glows (bloom carrier)
         m.visible = true;
         scene.add(m);
         active.push({ mesh: m, kind: 'tracer', life: vis.lifeS, maxLife: vis.lifeS, fade: true });
@@ -153,7 +165,10 @@ export function createTowerFx({ scene, island, structures }) {
       case 'mortar_shell': {
         const m = acquire('shell');
         m.scale.setScalar(0.3);
-        setMat(m, 'shell', HUE.shell, 1);
+        // D70d (owner: "Projectiles, especially the mortar, should emit a
+        // little more light"): the shell carries HDR emission — the bloom
+        // pass picks it up — and drops a decay trail along its arc (sync()).
+        setMat(m, 'shell', HUE.shell, 1, PROJECTILE_EMISSION.shell);
         m.visible = true;
         scene.add(m);
         active.push({
@@ -163,6 +178,7 @@ export function createTowerFx({ scene, island, structures }) {
           y0: ev.from.y,
           y1: ev.to.y,
           trail: null,
+          trailT: 0, // D70d: the trail-puff clock (sim time — frozen with P)
         });
         break;
       }
@@ -293,6 +309,21 @@ export function createTowerFx({ scene, island, structures }) {
     }
   }
 
+  /** One decay-trail puff (D70d): pooled, emissive, decays over its life. */
+  function spawnTrail(x, y, z) {
+    const m = acquire('trail');
+    m.position.set(x, y, z);
+    m.scale.setScalar(0.16);
+    setMat(m, 'trail', HUE.shell, 0.55, PROJECTILE_EMISSION.trail);
+    m.visible = true;
+    scene.add(m);
+    trailLive++;
+    active.push({
+      mesh: m, kind: 'trail', life: MORTAR_TRAIL.lifeS, maxLife: MORTAR_TRAIL.lifeS,
+      fade: true, baseOpacity: 0.55,
+    });
+  }
+
   /** Advance every live effect by simDt (0 while time is stopped — frozen). */
   function sync(simDt) {
     fieldTime += Math.max(simDt, 0);
@@ -311,12 +342,20 @@ export function createTowerFx({ scene, island, structures }) {
         const z = a.from.z + (a.to.z - a.from.z) * t;
         const y = a.y0 + (a.y1 - a.y0) * t + 4.5 * 4 * t * (1 - t);
         a.mesh.position.set(x, y, z);
+        // D70d: the decay trail — one emissive puff per interval along the
+        // arc (sim time: it freezes with P like every FX life). The cap keeps
+        // the §4.9 draw budget bounded; a volley shares the pooled puffs.
+        a.trailT += Math.max(simDt, 0);
+        if (a.trailT >= MORTAR_TRAIL.intervalS) {
+          a.trailT = 0;
+          if (trailLive < MORTAR_TRAIL.cap) spawnTrail(x, y, z);
+        }
       } else if (a.kind === 'pulse' || a.kind === 'shock' || a.kind === 'blast' || a.kind === 'roots') {
         const r = (a.r ?? 2) * (0.25 + 0.75 * t);
         a.mesh.scale.setScalar(Math.max(r, 0.05));
         a.mesh.material.opacity = Math.max(0, 1 - t);
       } else if (a.fade) {
-        a.mesh.material.opacity = Math.max(0, 1 - t * t);
+        a.mesh.material.opacity = Math.max(0, (a.baseOpacity ?? 1) * (1 - t * t));
       }
     }
     syncFields();
@@ -338,6 +377,7 @@ export function createTowerFx({ scene, island, structures }) {
   function destroy() {
     for (const a of active) scene.remove(a.mesh);
     active.length = 0;
+    trailLive = 0; // D70d: the pooled puffs left with the run
     for (const f of fields.values()) {
       if (f.cell) scene.remove(f.cell);
       if (f.dome) scene.remove(f.dome);

@@ -42,6 +42,7 @@
 
 import * as THREE from 'three';
 import { tileCenter } from '../build/ghost.js';
+import { INTERIOR_DIM } from '../constants.js';
 
 export const INTERIOR_GRID = 12;
 export const INTERIOR_MAX_Y = 6;
@@ -105,9 +106,19 @@ export function createInteriorWorld() {
 }
 
 /**
- * Lambert → Basic at full author brightness: the zero-light interior
- * (emissive-only ruling). The emissive contribution folds into the base
- * colour (clamped), so _e materials render as the room's glowing accents.
+ * Lambert → Basic at full author brightness, then the D70b dim: the
+ * zero-light interior (emissive-only ruling). The emissive contribution
+ * folds into the base colour (clamped), so _e materials render as the
+ * room's glowing accents.
+ *
+ * D70b (owner: "the inside of the house … way too bright … they should
+ * emit a dimmer light"): the folded colors sit at 0.83–0.95 luminance —
+ * over the bloom threshold — and the post chain blew them out. Every
+ * converted color is scaled by INTERIOR_DIM (constants.js): the room dims
+ * to comfortable, the accents still read as the room's light sources
+ * (Basic materials stay fully visible at any brightness), and NOT ONE
+ * outdoor value changes (D48 night readability intact — the dim never
+ * leaves this scene).
  *
  * DoubleSide is load-bearing: the B3 kit is authored as an outward-facing
  * dollhouse (every material FrontSide, measured side=0) — from inside the
@@ -125,6 +136,7 @@ function toBasic(mat) {
     c.g = Math.min(1, c.g + e.g * k);
     c.b = Math.min(1, c.b + e.b * k);
   }
+  c.multiplyScalar(INTERIOR_DIM); // D70b: the interior read dims, uniformly
   return new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide });
 }
 

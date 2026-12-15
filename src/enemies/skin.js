@@ -35,7 +35,7 @@
 import * as THREE from 'three';
 import { phantomVisible, phantomShimmers } from './types.js';
 import { mergeGroupByMaterial } from '../assets/merge.js';
-import { ENEMIES, BOSSES } from '../constants.js';
+import { ENEMIES, BOSSES, BLOOM_THRESHOLD, ENEMY_EMISSIVE_DIM } from '../constants.js';
 
 // Fallback placeholder visuals (§4.9 warning hues) — used only when a B1
 // model is missing. fly = hover height, burrow = the Mole sinks underground.
@@ -96,10 +96,36 @@ export function bossModelId(bossId) {
   return `boss_${bossId.replace(/_/g, '')}`; // brood_mother → boss_broodmother
 }
 
+// D70c (owner: "some enemies … way too bright, making them hard to look at,
+// they should emit a dimmer light"): the enumerated blow-out carriers are the
+// EMISSIVE trims whose luminance sits over the bloom threshold — they bloom
+// into a glare (measured at boot: the orange trim family #ff8a1e at 1.19,
+// the boss cores up to 3.93, threshold 0.78). Every merged material over the
+// threshold gets its emissive scaled by ENEMY_EMISSIVE_DIM (−40 %, the
+// ruling's ~30–50 % band); under-threshold trims stay authored. The §4.9
+// warning hues and the dark-chassis law are untouched — hue and readability
+// survive, only the blow-out goes. Integration-side conversion on a CLONE:
+// the template materials (modelLoader's) are never mutated (§4.10), and the
+// merge cache is built once per modelId per page load — the conversion is
+// idempotent by construction (a dimmed material is under the threshold).
+function dimOverbrightEmissive(material) {
+  if (!material || !material.emissive) return material;
+  const e = material.emissive;
+  const k = material.emissiveIntensity != null ? material.emissiveIntensity : 1;
+  const lum = 0.2126 * e.r + 0.7152 * e.g + 0.0722 * e.b; // the bloom pass's coefficients
+  if (lum * k <= BLOOM_THRESHOLD) return material; // under the threshold: authored
+  const m = material.clone();
+  m.emissive.multiplyScalar(ENEMY_EMISSIVE_DIM);
+  return m;
+}
+
 function mergedFor(modelId, template) {
   let entry = mergedCache.get(modelId);
   if (!entry) {
-    const groups = mergeGroupByMaterial(template);
+    const groups = mergeGroupByMaterial(template).map(({ geometry, material }) => ({
+      geometry,
+      material: dimOverbrightEmissive(material), // D70c: clone + dim, templates untouched
+    }));
     // Foot offset + height from the merged bounds: models are metre-scaled
     // exports whose origin may not sit at the feet — the instance y places
     // bbox.min.y exactly on the surface whatever the origin convention.
