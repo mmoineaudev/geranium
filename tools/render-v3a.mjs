@@ -122,27 +122,56 @@ try {
     return shot;
   }
 
-  const meta = await page.evaluate(() => {
-    const G = window.GERANIUM;
-    const m = G.island.meta;
-    return {
-      river: m.river,
-      mountain: m.mountain,
-      cottage: m.cottage,
-      gate: m.gate,
-      surfaceY: (x, z) => G.island.surfaceY(Math.floor(x), Math.floor(z)),
-    };
-  });
+  // Poses are computed IN-PAGE (surfaceY lives on the live island object; a
+  // function cannot cross the evaluate boundary).
+  const poseFor = (kind, args) =>
+    page.evaluate(
+      ({ kind, args }) => {
+        const G = window.GERANIUM;
+        const rv = G.island.meta.river;
+        const sy = (x, z) => G.island.surfaceY(Math.floor(x), Math.floor(z));
+        let eye;
+        let target;
+        if (kind === 'source') {
+          const s0 = rv.source;
+          eye = [s0.x - 12, sy(s0.x, s0.z) + 13, s0.z - 9];
+          const p = rv.points[Math.min(rv.points.length - 1, 14)];
+          target = [p[0], p[2], p[1]];
+        } else if (kind === 'mouth') {
+          const mo = rv.mouth;
+          eye = [mo.x + 16, 15, mo.z + 18];
+          const p = rv.points[Math.max(0, rv.points.length - 34)];
+          target = [p[0], Math.max(2, p[2] + 2), p[1]];
+        } else if (kind === 'ford') {
+          const f = rv.ford;
+          eye = [f.x - 24, f.y + 20, f.z - 22];
+          target = [f.x, f.y, f.z];
+        } else if (kind === 'turn') {
+          const [x, z] = args;
+          const y = sy(x, z);
+          eye = [x - 28, y + 32, z - 28];
+          target = [x, y, z];
+        }
+        const V3 = G.camera.position.constructor;
+        const M4 = G.camera.matrixWorld.constructor;
+        const Q = G.camera.quaternion.constructor;
+        const m = new M4();
+        m.lookAt(new V3(eye[0], eye[1], eye[2]), new V3(target[0], target[1], target[2]), new V3(0, 1, 0));
+        const q = new Q();
+        q.setFromRotationMatrix(m);
+        return { pos: { x: eye[0], y: eye[1], z: eye[2] }, quat: [q.x, q.y, q.z, q.w] };
+      },
+      { kind, args },
+    );
 
   // --- 1. day overview (nadir) ------------------------------------------------
   await shoot('v3a-day-overview', { pos: { x: 192, y: 330, z: 192 }, quat: nadirQuat }, { minDistinct: 40, minLum: 45 });
 
   // --- 2. day oblique over the south-west (relief read) -----------------------
-  await shoot(
-    'v3a-day-oblique',
-    await lookAtPose([40, 150, 40], [200, 10, 200]),
-    { minDistinct: 40, minLum: 35 },
-  );
+  await shoot('v3a-day-oblique', await lookAtPose([40, 150, 40], [200, 10, 200]), {
+    minDistinct: 40,
+    minLum: 35,
+  });
 
   // --- 3. night overview (real bell → real dusk at x5, no cheat hooks) --------
   await page.evaluate(() => window.GERANIUM.dayCycle.ringBell());
@@ -153,35 +182,18 @@ try {
   await sleep(2500);
   await shoot('v3a-night-overview', { pos: { x: 192, y: 330, z: 192 }, quat: nadirQuat }, { minDistinct: 25, minLum: 8 });
 
-  // --- 4. river source --------------------------------------------------------
-  {
-    const s = meta.river.source;
-    const eye = [s.x - 10, meta.surfaceY(s.x, s.z) + 14, s.z - 8];
-    const tgt = [meta.river.points[12][0], meta.river.points[12][2], meta.river.points[12][1]];
-    await shoot('v3a-river-source', await lookAtPose(eye, tgt), { minDistinct: 25, minLum: 12 });
-  }
-  // --- 5. river mouth ---------------------------------------------------------
-  {
-    const mo = meta.river.mouth;
-    const eye = [mo.x + 14, 16, mo.z + 16];
-    const tgt = [meta.river.points[Math.max(0, meta.river.points.length - 30)][0], 6, meta.river.points[Math.max(0, meta.river.points.length - 30)][1]];
-    await shoot('v3a-river-mouth', await lookAtPose(eye, tgt), { minDistinct: 25, minLum: 12 });
-  }
-  // --- 6. the ford ------------------------------------------------------------
-  {
-    const f = meta.river.ford;
-    const eye = [f.x - 22, f.y + 18, f.z - 20];
-    await shoot('v3a-river-ford', await lookAtPose(eye, [f.x, f.y, f.z]), { minDistinct: 25, minLum: 12 });
-  }
+  // --- 4-6. river source / mouth / ford --------------------------------------
+  await shoot('v3a-river-source', await poseFor('source'), { minDistinct: 25, minLum: 12 });
+  await shoot('v3a-river-mouth', await poseFor('mouth'), { minDistinct: 25, minLum: 12 });
+  await shoot('v3a-river-ford', await poseFor('ford'), { minDistinct: 25, minLum: 12 });
+
   // --- 7-9. turn close-ups ----------------------------------------------------
-  const turnPoses = [
+  for (const [name, xy] of [
     ['v3a-turn-south-switchback', [156, 280]],
     ['v3a-turn-west-scurve', [122, 196]],
     ['v3a-turn-east-saw', [306, 238]],
-  ];
-  for (const [name, [x, z]] of turnPoses) {
-    const y = meta.surfaceY(x, z);
-    await shoot(name, await lookAtPose([x - 26, y + 30, z - 26], [x, y, z]), { minDistinct: 25, minLum: 15 });
+  ]) {
+    await shoot(name, await poseFor('turn', xy), { minDistinct: 25, minLum: 15 });
   }
 
   if (errors.length) throw new Error(`page errors during renders: ${errors.slice(0, 3).join(' | ')}`);
