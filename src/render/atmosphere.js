@@ -3,9 +3,11 @@
 // three-only (browser). Owns the whole day/night look: the lighting rig
 // (warm day sun + moonlit-blue night), a gradient sky dome + fog, long soft
 // day shadows, the ≤12 amber night lights (Beacon/tower glow are the only
-// visibility carriers, §4.9), bird boids that scatter on approach, wind sway
-// on the vegetation, pollen drift by day, and the non-fatal procedural audio
-// (birds/wind by day, drone/thuds by night, one bell at the wave ring).
+// visibility carriers, §4.9) + the player lantern PointLight (D47 — a REAL
+// light carried by the player at night, counted in the census), bird boids
+// that scatter on approach, wind sway on the vegetation, pollen drift by day,
+// and the non-fatal procedural audio (birds/wind by day, drone/thuds by
+// night, one bell at the wave ring).
 //
 // ISLAND-LEVEL: created once in bootIsland and it persists across run
 // restarts (the island persists), so G11's restart cycles see no growth. The
@@ -18,6 +20,9 @@
 // + disconnected so restarts never leave zombie audio nodes (G11).
 
 import * as THREE from 'three';
+import {
+  LANTERN_COLOR, LANTERN_INTENSITY, LANTERN_DISTANCE, LANTERN_DECAY, LANTERN_HEIGHT,
+} from '../constants.js';
 
 // §4.9 palette — bright + saturated, vertex colours, no texture maps.
 // D20 amber light #ffb347; geranium pink is the accent elsewhere.
@@ -36,8 +41,12 @@ const PAL_DUSK = {
   sunElev: 0.16, // very low — long dramatic shadows through the dusk window
 };
 const PAL_NIGHT = {
-  sun: new THREE.Color(0x9fb8ff), sunI: 0.22, // moonlit blue
-  hemiSky: new THREE.Color(0x24345f), hemiGnd: new THREE.Color(0x0c1424), hemiI: 0.34,
+  // D47 (V2-E, published): the moon reads brighter than v1 — sunI 0.22 → 0.34.
+  sun: new THREE.Color(0x9fb8ff), sunI: 0.34, // moonlit blue
+  // D48 (V2-E, published): the ambient/hemisphere floor raise so unlit items
+  // keep minimum readability — hemiI 0.34 → 0.45 (owner eyes on the night
+  // screenshots are the final tune; G14 pins these values).
+  hemiSky: new THREE.Color(0x24345f), hemiGnd: new THREE.Color(0x0c1424), hemiI: 0.45,
   skyTop: new THREE.Color(0x050a1e), skyBot: new THREE.Color(0x182a4a),
   fog: new THREE.Color(0x0a1228), fogNear: 80, fogFar: 400,
   sunElev: 0.5,
@@ -124,6 +133,17 @@ export function createAtmosphere({ scene, island, renderer, getDayCycle, getPlay
     scene.add(pl);
     nightLights.push(pl);
   }
+
+  // ------------------------------------------------- player lantern (D47)
+  // A REAL PointLight carried by the player at night (owner: shadowed items
+  // "appear to black"; most gameplay is at night). Counts against the
+  // night-light budget (§4.9) — the measured census is the 12-light pool +
+  // this light = NIGHT_LIGHT_BUDGET 13 (D47). Island scene only: the cottage
+  // interior stays zero-light (D35 law — it renders its own emissive kit).
+  const lantern = new THREE.PointLight(LANTERN_COLOR, 0, LANTERN_DISTANCE, LANTERN_DECAY);
+  lantern.visible = false;
+  scene.add(lantern);
+  let lanternForcedOff = false; // harness toggle (G14 A/B pixel proof) — never a player path
 
   // ------------------------------------------------------------- bird boids
   const birdGeo = new THREE.BufferGeometry();
@@ -349,6 +369,15 @@ export function createAtmosphere({ scene, island, renderer, getDayCycle, getPlay
       }
     }
 
+    // --- player lantern: follows the player, night-only (D47) ---
+    // px/py/pz are the player pose computed above (the sun-follow block).
+    // Intensity scales with the night factor like the pool — the lantern
+    // eases in over the dusk window instead of snapping on.
+    const wantLantern = night > 0.05 && !lanternForcedOff;
+    lantern.visible = wantLantern;
+    lantern.intensity = wantLantern ? LANTERN_INTENSITY * night : 0;
+    if (wantLantern) lantern.position.set(px, py + LANTERN_HEIGHT, pz);
+
     // --- pollen: drift by day, fade out at night ---
     polMat.opacity = 0.7 * L;
     pollen.visible = polMat.opacity > 0.02;
@@ -439,7 +468,7 @@ export function createAtmosphere({ scene, island, renderer, getDayCycle, getPlay
       try { audio.ctx.close(); } catch (e) { /* silent */ }
       audio = null;
     }
-    scene.remove(hemi, sun, sun.target, sky, birds, pollen, ...nightLights);
+    scene.remove(hemi, sun, sun.target, sky, birds, pollen, lantern, ...nightLights);
     birdGeo.dispose(); birdMat.dispose(); polGeo.dispose(); polMat.dispose(); skyMat.dispose(); sky.geometry.dispose();
     birds.dispose();
   }
@@ -452,7 +481,23 @@ export function createAtmosphere({ scene, island, renderer, getDayCycle, getPlay
     get audioState() { return audioState; },
     get daylight() { return daylight; },
     get phase() { const dc = typeof getDayCycle === 'function' ? getDayCycle() : null; return dc ? dc.phase : 'day'; },
-    lightCount: () => nightLights.filter((l) => l.visible).length,
+    lightCount: () => nightLights.filter((l) => l.visible).length + (lantern.visible ? 1 : 0),
+    // D47 lantern probe (G14): the census counts the lantern — read-only
+    // state + the harness-only A/B toggle (setLantern), never a player path.
+    lantern: () => ({
+      isPointLight: lantern.isPointLight === true,
+      visible: lantern.visible,
+      intensity: lantern.intensity,
+      x: lantern.position.x, y: lantern.position.y, z: lantern.position.z,
+      color: `#${lantern.color.getHexString()}`,
+      distance: lantern.distance,
+      height: LANTERN_HEIGHT,
+    }),
+    setLantern: (on) => { lanternForcedOff = !on; },
+    // D47/D48 published values at the CURRENT palette state (G14 pins them
+    // at full night): the moon directional intensity + the hemisphere floor.
+    moonIntensity: () => cur.sunI,
+    hemiIntensity: () => cur.hemiI,
     birdCount: () => BIRDS,
     pollenCount: () => (pollen.visible ? POLLEN : 0),
     swayCount: () => swayCount,

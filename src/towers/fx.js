@@ -48,12 +48,17 @@ const planeGeo = new THREE.PlaneGeometry(1, 1);
 const domeGeo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
 
 function emissiveMat(hue, opacity = 1) {
+  // V2-E fix (D47 night visibility): the color IS the emission for a
+  // MeshBasicMaterial (§4.9 readability law — it renders at raw hex
+  // regardless of lights). The original 0x000000 base + an inert `emissive`
+  // key was a no-op trick (Basic has no emissive channel — three even warns
+  // on the unknown key): the shot path masked it because setMat() overwrites
+  // the color at use time, but the persistent FIELD meshes (Beacon domes,
+  // Ember cells — created here and never setMat'd) rendered as translucent
+  // BLACK domes/planes over every beacon — the owner's "shadowed items
+  // appear to black at night", on the visibility carriers themselves.
   return new THREE.MeshBasicMaterial({
-    color: 0x000000,
-    emissive: hue,
-    // MeshBasicMaterial has no emissive channel — color IS the emission;
-    // black-base emissive trick applies to Lambert/Phong only. Basic material
-    // renders at raw hex regardless of lights (the §4.9 readability law).
+    color: hue,
     transparent: opacity < 1,
     opacity,
   });

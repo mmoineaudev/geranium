@@ -650,9 +650,40 @@ export const META_UPGRADES = Object.freeze({
 
 export const P99_FRAME_BUDGET_MS = 16.7; // p99 ≤ 16.7 ms @1080p on the target iGPU
 export const DRAW_CALL_BUDGET = 260;
-export const NIGHT_LIGHT_BUDGET = 12;
+// D47 (V2-E, measured): the night-light census is the 12-light pool PLUS the
+// player lantern PointLight — 13 dynamic lights at the structural max. The
+// spec proposed 16 pending the census; the measured number wins (§4.1:
+// "budget = measured census"). G14 proves 13 through the real APIs (12
+// beacons placed + the lantern); G10 asserts ≤ this budget every run.
+export const NIGHT_LIGHT_BUDGET = 13;
 export const DPR_CAP = 1.5;
 export const FRAME_DELTA_CAP_S = 0.1; // a stalled tab must not integrate a huge step
+
+// --------------------------------------------------------------------------
+// Night lighting + bloom (D47/D48/D61 — V2-E; G14 pins these values)
+// The palette floors (moon/hemi) live in src/render/atmosphere.js with the
+// rest of the day-cycle palette; these are the new frozen numbers.
+// --------------------------------------------------------------------------
+
+// Player lantern (D47): a REAL PointLight carried by the player at night
+// (owner: shadowed items "appear to black"; most gameplay is at night).
+// Amber per D20 (§4.9). Counts against NIGHT_LIGHT_BUDGET (§4.9).
+export const LANTERN_COLOR = 0xffb347;
+export const LANTERN_INTENSITY = 2.6; // full-night intensity (scales with the night factor)
+export const LANTERN_DISTANCE = 17; // m — the readable ground radius around the player
+export const LANTERN_DECAY = 1.65; // physical-ish falloff, between the pool's 1.6 and 2
+export const LANTERN_HEIGHT = 1.6; // m above the player's feet (hand height)
+
+// Bloom post stack (D61): EffectComposer + UnrealBloomPass on the emissive
+// materials + light sources, measured against the G10 budgets with the
+// AUTO-DISABLE law on budget break — BLOOM_ENABLED is the shipped default;
+// G10 measures the stack every run, publishes the delta, and a budget break
+// flips this flag (the published delta rides the gate output + the card).
+export const BLOOM_ENABLED = true;
+export const BLOOM_STRENGTH = 0.85; // glow intensity — tuned on the night screenshots (V2-E)
+export const BLOOM_RADIUS = 0.5; // glow spread
+export const BLOOM_THRESHOLD = 0.78; // luminance above which emissives glow (night-safe: the sky stays under it)
+export const BLOOM_MSAA_SAMPLES = 4; // the composer's multisampled target — MSAA survives the post chain (D61 AA verify)
 
 // --------------------------------------------------------------------------
 // Movement — FPS controller (§4.1, added at P0; G4 asserts these laws)

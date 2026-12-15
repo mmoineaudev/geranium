@@ -13,10 +13,20 @@
 //     wave-15 stress scene (boss + 30 regulars + full tower kit, via the
 //     real ?setup=wave15 hook).
 //   - draw calls from renderer.info.render.calls every frame (GERANIUM.drawCalls
-//     samples it right after render(); three's autoReset fires at render
-//     START, so the read covers exactly the frame that finished).
-//   - lights: ≤ 12 dynamic night lights (Beacon glows carry visibility);
-//     day uses one directional + hemisphere → zero night lights by day.
+//     samples it right after render(); D61: the bloom stack issues several
+//     renderer.render() calls per frame, so info.autoReset is OFF and the
+//     counters reset once per frame — the probe sees ALL passes of the frame,
+//     scene + bloom mips + output).
+//   - lights: ≤ NIGHT_LIGHT_BUDGET dynamic night lights — the D47 MEASURED
+//     census (13 = the 12-light pool + the player lantern; Beacon glows carry
+//     visibility); day uses one directional + hemisphere → zero night lights
+//     by day. The lantern is counted (G14 proves the census through the real
+//     APIs).
+//   - bloom (D61): the stack rides the shipping default (BLOOM_ENABLED); the
+//     gate measures the stress scene in the shipping state and once in the
+//     opposite state, and publishes the delta. The AUTO-DISABLE law on budget
+//     break: if the shipping state breaks the budgets below, BLOOM_ENABLED
+//     flips to false and the published delta rides the gate output + the card.
 //   - heap: zero steady-state growth over a 10-minute soak. Method (KUBE3D
 //     D17 fix): force GC before EVERY sample (HeapProfiler.collectGarbage)
 //     so Δ measures LIVE-object growth — the leak signal — not uncollected
@@ -209,6 +219,39 @@ try {
   if (stress.maxCalls <= C.DRAW_CALL_BUDGET) ok(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.maxCalls}`);
   else bad(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.maxCalls}`);
 
+  // ------------------------------------------- bloom stack delta (D61)
+  // The stress stats above rode the shipping bloom state. Measure the
+  // opposite state once and publish the delta (on − off). The wave keeps
+  // running between the two samples — the stress state is the same, the
+  // field density drifts slightly (published, not corrected). The AUTO-
+  // DISABLE law on budget break: if the shipping state broke the budgets
+  // above, BLOOM_ENABLED flips to false and this delta is what the stack
+  // would have cost (the flip rides constants.js + the card's evidence).
+  const bloomInfo = await page.evaluate(() => window.GERANIUM.bloom);
+  if (bloomInfo.stack) {
+    const onState = bloomInfo.enabled;
+    await page.evaluate((s) => window.GERANIUM.setBloomEnabled(!s), onState);
+    await sleep(1200); // settle the render path
+    const other = stats(...Object.values(await sampleDeltas(page)));
+    await page.evaluate((s) => window.GERANIUM.setBloomEnabled(s), onState);
+    await sleep(1200);
+    const shipped = onState ? stress : other;
+    const notShipped = onState ? other : stress;
+    info(
+      `bloom delta (D61): p99 on−off = ${(shipped.p99 - notShipped.p99 >= 0 ? '+' : '')}${(shipped.p99 - notShipped.p99).toFixed(2)} ms · draws on−off = ${shipped.maxCalls - notShipped.maxCalls} · shipping=${onState ? 'ON' : 'OFF (auto-disable state)'}`,
+      `p99 on=${(onState ? stress : other).p99.toFixed(2)} off=${(onState ? other : stress).p99.toFixed(2)} · floor+slack=${floorLimit.toFixed(2)}`,
+    );
+    csv.push({
+      scene: 'bloom_delta', shipping: onState ? 'on' : 'off',
+      p99_on_ms: +(onState ? stress.p99 : other.p99).toFixed(2),
+      p99_off_ms: +(onState ? other.p99 : stress.p99).toFixed(2),
+      draws_on: onState ? stress.maxCalls : other.maxCalls,
+      draws_off: onState ? other.maxCalls : stress.maxCalls,
+    });
+  } else {
+    info('bloom: no stack built (BLOOM_ENABLED=false) — delta n/a');
+  }
+
   // ------------------------------------------- night lights (real dusk→night)
   await page.evaluate(() => window.GERANIUM.dayCycle.ringBell());
   await sleep(500);
@@ -220,7 +263,7 @@ try {
     if (night.daylight < 0.02) break;
   }
   if (night && night.daylight < 0.02 && night.nightLights >= 1 && night.nightLights <= C.NIGHT_LIGHT_BUDGET) {
-    ok(`night lights ≥ 1 and ≤ ${C.NIGHT_LIGHT_BUDGET} [radv]`, `${night.nightLights} beacon lights at night`);
+    ok(`night lights ≥ 1 and ≤ ${C.NIGHT_LIGHT_BUDGET} [radv]`, `${night.nightLights} dynamic night lights (pool + player lantern, D47) at night`);
   } else bad(`night lights 1..${C.NIGHT_LIGHT_BUDGET}`, JSON.stringify(night && { daylight: night.daylight, lights: night.nightLights }));
   csv.push({ scene: 'night_lights', count: night ? night.nightLights : -1, budget: C.NIGHT_LIGHT_BUDGET });
 

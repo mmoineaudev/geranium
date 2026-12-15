@@ -32,7 +32,8 @@
 //        [5] pixel-variety check is the blank-scene guard)
 //     7. v2 redraft scatter (D44/D46, D35 unchanged): the committed lantern
 //        anchors + flower field render (campfires retired), glow flowers =
-//        floor(dry/1200), the light census is the unchanged 14 (emissive-only)
+//        floor(dry/1200), the light census is 15 — 1 hemi + 1 sun + the
+//        unchanged 12-light pool + the player lantern PointLight (D47)
 //
 // Playwright resolves from this repo's node_modules or the sibling
 // void-cartel repo (this box's established pattern — the gate must fail
@@ -525,7 +526,13 @@ try {
   );
 
   // scene structure + draw calls
-  stats = await page.evaluate(() => {
+  // D61: the bloom stack rides the frame now (renderer.info.autoReset off —
+  // per-frame accumulation), so the raw counter is the FRAME total (scene +
+  // post). [6] is a MESHING law (≤ 1 draw per visible chunk): assert the
+  // scene-only count — toggle the stack off, wait the loop's completed-frame
+  // probe, read, toggle back — and publish the post-stack overhead. G10
+  // publishes the ms delta; this publishes the draw delta.
+  stats = await page.evaluate(async () => {
     const G = window.GERANIUM;
     let chunkMeshes = 0;
     let waterMeshes = 0;
@@ -533,10 +540,24 @@ try {
       if (o.userData?.isChunkMesh) chunkMeshes++;
       if (o.userData?.isWater) waterMeshes++;
     });
+    const waitFrames = (n) =>
+      new Promise((res) => {
+        let i = 0;
+        const step = () => (++i >= n ? res() : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      });
+    const on = G.drawCalls; // shipping frame total (scene + post stack)
+    G.setBloomEnabled(false);
+    await waitFrames(3);
+    const off = G.drawCalls; // scene-only frame total
+    G.setBloomEnabled(G.bloom.shippingDefault);
+    await waitFrames(3);
     return {
       chunkMeshes,
       waterMeshes,
-      calls: G.renderer.info.render.calls,
+      calls: off,
+      frameCalls: on,
+      postOverhead: on - off,
       phase: G.phase,
     };
   });
@@ -544,7 +565,7 @@ try {
   check(stats.waterMeshes === 1, `water meshes: ${stats.waterMeshes} ≠ 1`);
   check(
     stats.calls >= 40 && stats.calls <= CHUNK_COUNT + 2,
-    `draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 40 (P3 TD-boot footprint ≈ 60 chunks; the island is actually drawn)`,
+    `scene draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 40 (P3 TD-boot footprint ≈ 60 chunks; the island is actually drawn)`,
   );
 
   // real-frame check: render + readback in ONE task (no preserveDrawingBuffer)
@@ -583,9 +604,12 @@ try {
   //     ruling: the COMMITTED lantern anchors (D46 — the 6 D35 campfires are
   //     retired), the COMMITTED flower field (D44), glow flowers = floor(dry
   //     non-path land / 1200) (D35, unchanged law), and the light census is
-  //     UNCHANGED — the island scene still carries exactly 1 hemi + 1 sun +
-  //     the 12-light night pool, and the interior scene carries 0: the glow is
-  //     EMISSIVE-ONLY (no PointLight added; §4.9, G10 perf protection).
+  //     15 — the island scene carries exactly 1 hemi + 1 sun + the unchanged
+  //     12-light night pool + the PLAYER LANTERN PointLight (D47, V2-E: a real
+  //     light carried by the player at night, present in the scene always,
+  //     visible at night only), and the interior scene carries 0: the scatter
+  //     glow stays EMISSIVE-ONLY (no scatter lights added; §4.9, G10 perf
+  //     protection — the census law extends with D47, it does not move).
   const d35 = await page.evaluate(() => {
     const G = window.GERANIUM;
     const lights = { total: 0, point: 0, hemi: 0, dir: 0, other: 0 };
@@ -617,8 +641,8 @@ try {
     };
   });
   check(
-    d35.lights.total === 14 && d35.lights.hemi === 1 && d35.lights.dir === 1 && d35.lights.point === 12 && d35.lights.other === 0,
-    `D46 light census: ${JSON.stringify(d35.lights)} — expected the unchanged 14 (1 hemi + 1 sun + 12 point pool; emissive-only, §1.15)`,
+    d35.lights.total === 15 && d35.lights.hemi === 1 && d35.lights.dir === 1 && d35.lights.point === 13 && d35.lights.other === 0,
+    `D46/D47 light census: ${JSON.stringify(d35.lights)} — expected 15 (1 hemi + 1 sun + 12 point pool + 1 player lantern; scatter emissive-only, §1.15/D47)`,
   );
   check(
     d35.interiorLights === 0,
@@ -658,15 +682,15 @@ try {
       `(${frame.distinct} colours, mean L ${frame.meanLum.toFixed(0)})`,
   );
   console.log(
-    `  [6] draws: ${stats.calls} calls for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} water ` +
-      `(≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
+    `  [6] draws: ${stats.calls} scene calls (+${stats.postOverhead} bloom stack = ${stats.frameCalls} frame total, D61) ` +
+      `for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} water (≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
   );
   console.log(
     `  [7] D44/D46: ${d35.scatter.lanterns} lanterns (committed anchors, campfires retired) + ` +
       `${d35.scatter.flowers} flower-field flowers (committed, 1/${island.meta.flowerField.densityDiv}) + ` +
       `${d35.scatter.glowFlowers} glow flowers (1/${1200} dry land = ${d35.dry} tiles), ` +
       `${d35.scatterMeshes} instanced meshes · ` +
-      `light census unchanged: ${d35.lights.total} lights (1 hemi + 1 sun + ${d35.lights.point} pool), interior ${d35.interiorLights} — emissive-only`,
+      `light census (D47): ${d35.lights.total} lights (1 hemi + 1 sun + ${d35.lights.point - 1} pool + 1 player lantern), interior ${d35.interiorLights} — scatter emissive-only`,
   );
 } catch (err) {
   fail(`browser side crashed: ${err.message}`);
@@ -684,7 +708,7 @@ if (failures.length > 0) {
 console.log(
   `\nG2 ISLAND: GREEN — generator hash-stable (committed == 2 fresh runs), ` +
     `${CHUNK_COUNT} chunks greedy-meshed (${mergePct.toFixed(1)} % of naive faces), ` +
-    `${stats.calls} draw calls ≤ 1 per visible chunk, island renders clean, ` +
+    `${stats.calls} scene draw calls ≤ 1 per visible chunk (+${stats.postOverhead} bloom-stack draws, D61), island renders clean, ` +
     `D35 scatter legal + light census unchanged (emissive-only).`,
 );
 process.exit(0);

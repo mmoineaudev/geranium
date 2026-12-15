@@ -82,6 +82,19 @@ import { createInterior } from './world/interior.js';
 import { withCottageWalls } from './world/cottage-walls.js';
 import { createScatter } from './world/scatter.js';
 import { createAtmosphere } from './render/atmosphere.js';
+// D61 (V2-E): the bloom post stack — vendored r186 three examples. The chain
+// is RenderPass → UnrealBloomPass → OutputPass; OutputPass applies the
+// renderer's tone mapping + sRGB output at the end of the chain (the composer
+// renders the scene to a linear HalfFloat target, so without it the frame
+// would ship un-converted). Measured against the G10 budgets with the
+// auto-disable law on budget break (§4.9, G10/G14).
+import { EffectComposer } from '../vendor/three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from '../vendor/three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/three/examples/jsm/postprocessing/OutputPass.js';
+import {
+  BLOOM_ENABLED, BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD, BLOOM_MSAA_SAMPLES,
+} from './constants.js';
 // P8: the meta layer (§2.3 P8, §1.11/§1.12, §4.11, D6/D21) — Seeds, the
 // homestead catalog, localStorage with corruption fallback, and the run
 // lifecycle (pause / homestead / run end / restart). G9 gates the cores.
@@ -106,6 +119,12 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
+// The composer issues several renderer.render() calls per frame (scene + bloom
+// mips + output). With info.autoReset on, each call would reset the counters
+// and the G10 draw-call probe would only see the LAST pass — so the counters
+// are accumulated and reset once per frame at the top of the loop instead
+// (the stack itself is built after the scene/camera exist, below).
+renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fd0e8); // day sky (§4.9 warm-day placeholder)
@@ -117,6 +136,35 @@ const camera = new THREE.PerspectiveCamera(
   1200,
 );
 camera.rotation.order = 'YXZ'; // FPS convention; TD poses arrive as quaternions
+
+// D61 (§4.9): the bloom post stack. The renderer-level antialias:true only
+// covers the DEFAULT framebuffer — once the composer renders the scene to an
+// offscreen target, MSAA has to come from the target itself, so the composer
+// runs on a 4×-multisampled HalfFloat target (the AA verify: G14 asserts the
+// samples survive the chain). BLOOM_ENABLED is the shipped default; the
+// auto-disable law on budget break flips it (G10 measures the stack every
+// run and publishes the delta — §4.9, D61).
+let composer = null;
+let renderPass = null;
+let bloomPass = null;
+let bloomEnabled = BLOOM_ENABLED;
+if (BLOOM_ENABLED) {
+  const cSize = renderer.getSize(new THREE.Vector2());
+  const cPr = renderer.getPixelRatio();
+  const cW = Math.max(1, Math.floor(cSize.width * cPr));
+  const cH = Math.max(1, Math.floor(cSize.height * cPr));
+  const bloomRT = new THREE.WebGLRenderTarget(cW, cH, {
+    type: THREE.HalfFloatType, samples: BLOOM_MSAA_SAMPLES,
+  });
+  composer = new EffectComposer(renderer, bloomRT);
+  renderPass = new RenderPass(scene, camera);
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(cW, cH), BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD,
+  );
+  composer.addPass(renderPass);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
 
 // World state (declared before the view manager: its surfaceY closure reads
 // `island` the moment the rig pose is computed).
@@ -160,9 +208,11 @@ let lastRenderTarget = 'island'; // 'island' | 'interior' — the loop's last re
 // P8: island-level atmosphere (day/night palette, sky, shadows, boids, sway,
 // pollen, procedural audio). Created once in bootIsland; persists across runs.
 let atmos = null;
-// P8 G10: draw calls of the last completed render, sampled right after
-// renderer.render() (three's info.autoReset resets at render START, so this
-// read covers exactly the frame that just finished — one pass, no composer).
+// P8 G10: draw calls of the last completed frame — renderer.info.render.calls
+// accumulated over ALL passes of the frame (D61: the composer issues several
+// renderer.render() calls per frame, so info.autoReset is off and the counters
+// are reset once at the top of the loop; this read covers the frame that just
+// finished — scene + bloom mips + output).
 let lastDrawCalls = 0;
 // P7 systems (§2.3 P7): the weapons core + viewmodel layer, the cottage shop,
 // the day cycle and the pickup mesh skin. Created in bootIsland; the gates
@@ -1888,6 +1938,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (composer) composer.setSize(window.innerWidth, window.innerHeight); // D61: the post chain follows the viewport
 });
 
 // --- input (§1.2) -----------------------------------------------------------
@@ -2303,6 +2354,9 @@ window.GERANIUM = {
   // P8 atmosphere probes (§2.3): read-only state for the browser smoke and
   // the G10/G11 gates. ringBell/initAudio are the only mutators and both are
   // idempotent/no-op-safe (the bell is also fired automatically at dusk).
+  // V2-E (D47/D48): the lantern probe + the harness-only setLantern A/B
+  // toggle (G14 pixel proof — never a player path), and the published
+  // moon/hemi intensities at the current palette state.
   get atmos() {
     if (!atmos) return null;
     return {
@@ -2316,10 +2370,50 @@ window.GERANIUM = {
       sway: atmos.swayCount(),
       shadowEnabled: atmos.shadowEnabled(),
       shadowCasters: atmos.shadowCasters(),
+      lantern: atmos.lantern(),
+      setLantern: (on) => atmos.setLantern(on),
+      moonIntensity: atmos.moonIntensity(),
+      hemiIntensity: atmos.hemiIntensity(),
       ringBell: () => atmos.ringBell(),
       initAudio: () => atmos.initAudio(),
       oneShots: atmos.oneShotNodes(),
     };
+  },
+  // D61 (V2-E) bloom post-stack probe (G14/G10): the shipped default, the
+  // live state, the pass chain, and the MSAA state of the composer target.
+  // setBloomEnabled is the harness toggle G10 uses to measure the stack delta
+  // (the auto-disable law on budget break) — not a player path.
+  get bloom() {
+    return {
+      shippingDefault: BLOOM_ENABLED,
+      enabled: bloomEnabled,
+      stack: Boolean(composer && renderPass && bloomPass),
+      passes: composer ? composer.passes.map((p) => p.constructor.name) : [],
+      msaaSamples: composer ? composer.renderTarget1.samples : 0,
+      rendererAA: true, // antialias:true at the renderer level (§4.9 AA verify)
+      strength: bloomPass ? bloomPass.strength : null,
+      radius: bloomPass ? bloomPass.radius : null,
+      threshold: bloomPass ? bloomPass.threshold : null,
+    };
+  },
+  setBloomEnabled(on) {
+    bloomEnabled = Boolean(on);
+  },
+  // D61 harness render helper: runs the loop's EXACT render path (composer
+  // when enabled, direct otherwise) so probes and the render tools read back
+  // what the player sees. A bare renderer.render() would bypass the post
+  // stack — anything that re-renders manually MUST use this.
+  renderSceneNow(scn) {
+    const s = scn || (insideCottage && viewManager.mode === 'fps' && interior ? interior.scene : scene);
+    if (s !== scene) camera.updateMatrixWorld(true);
+    renderer.info.reset();
+    if (composer && bloomEnabled) {
+      renderPass.scene = s;
+      composer.render(0);
+    } else {
+      renderer.render(s, camera);
+    }
+    lastDrawCalls = renderer.info.render.calls;
   },
   // §3.3 G10: draw calls of the last completed frame (renderer.info.render.calls).
   get drawCalls() {
@@ -2466,6 +2560,10 @@ renderer.setAnimationLoop((nowMs) => {
   lastMs = nowMs;
   frames++;
   frameDtSum += dt;
+  // D61: one info reset per frame — the composer's passes accumulate into the
+  // same counters (autoReset off), so the G10 draw-call probe sees the whole
+  // frame, not just the last pass.
+  renderer.info.reset();
 
   // The simulation clock: 0 while time is stopped (§1.10) OR while an
   // overlay owns the screen (P8 pause/homestead/run-over + D25 help — the
@@ -2632,8 +2730,16 @@ renderer.setAnimationLoop((nowMs) => {
   // camera does not belong to (the pose itself is already live — the active
   // controller wrote it this frame).
   if (renderScene !== scene) camera.updateMatrixWorld(true);
-  renderer.render(renderScene, camera);
-  lastDrawCalls = renderer.info.render.calls; // G10 probe — read before the next reset
+  // D61: the bloom stack renders through the composer when enabled — the
+  // island↔interior swap rides the same chain (RenderPass.scene swap), so the
+  // post effects follow whichever world is on screen.
+  if (composer && bloomEnabled) {
+    renderPass.scene = renderScene;
+    composer.render(dt);
+  } else {
+    renderer.render(renderScene, camera);
+  }
+  lastDrawCalls = renderer.info.render.calls; // G10 probe — all passes of this frame (autoReset off)
   if (frames === 1) {
     const overlay = document.getElementById('boot');
     if (overlay && readyFlag) overlay.remove();
