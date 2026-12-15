@@ -1562,7 +1562,7 @@
         "prop_flower_daisy_a.png",
         "prop_flower_daisy_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower_tulip",
@@ -1583,7 +1583,7 @@
         "prop_flower_tulip_a.png",
         "prop_flower_tulip_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower_clover",
@@ -1604,7 +1604,7 @@
         "prop_flower_clover_a.png",
         "prop_flower_clover_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower_allium",
@@ -1625,7 +1625,7 @@
         "prop_flower_allium_a.png",
         "prop_flower_allium_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_lantern",
@@ -1646,7 +1646,7 @@
         "prop_lantern_a.png",
         "prop_lantern_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_lantern_night.png"
     },
     {
@@ -1668,7 +1668,7 @@
         "prop_lantern_yard_a.png",
         "prop_lantern_yard_b.png"
       ],
-      "owner_review": false,
+      "owner_review": true,
       "night_render": "prop_lantern_yard_night.png"
     }
   ]
