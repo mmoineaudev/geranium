@@ -2,7 +2,7 @@
   "schema": 1,
   "generated": "2026-12-11",
   "generated_by": "blender profile / assets/tools/build_b0.py",
-  "spec": "SPEC.html v1.0 \u00a74.10 (D16, D19, D21)",
+  "spec": "SPEC.html v2.0 \u00a74.3/\u00a74.10 (D41, D54)",
   "dims_space": "glTF Y-up: [x, y=height, z], metres",
   "entities": [
     {
@@ -1290,6 +1290,342 @@
       ],
       "owner_review": true,
       "night_render": "prop_campfire_pit_night.png"
+    },
+    {
+      "id": "tower_railgun_l1",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_railgun_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        1.7,
+        1.18,
+        2.67
+      ],
+      "sha256": "567bade3ca7a9f2b6bacf13d6417a299da0855e54243abec888bf45db3000039",
+      "renders": [
+        "tower_railgun_l1_a.png",
+        "tower_railgun_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_railgun_l2",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_railgun_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        1.8,
+        1.54,
+        2.89
+      ],
+      "sha256": "7b02483345f93d2ed6cec14b6ced8e4ba1a936155d7b7fafac24cc58a28af7ec",
+      "renders": [
+        "tower_railgun_l2_a.png",
+        "tower_railgun_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_railgun_l3",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_railgun_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 168,
+      "dims_m": [
+        1.9,
+        1.75,
+        2.95
+      ],
+      "sha256": "92adef32635aeb35ed1c5d85082334677476f09b3fe3036f75d264bb768cb54e",
+      "renders": [
+        "tower_railgun_l3_a.png",
+        "tower_railgun_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_firecannon_l1",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_firecannon_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        1.7,
+        1.45,
+        2.34
+      ],
+      "sha256": "3543d742ef734aee5a16f629304c0a2e5dcb720c4723491e41800271b5aaad11",
+      "renders": [
+        "tower_firecannon_l1_a.png",
+        "tower_firecannon_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_firecannon_l2",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_firecannon_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 144,
+      "dims_m": [
+        1.86,
+        1.66,
+        2.58
+      ],
+      "sha256": "cfcac8269deb4a664bcd55eb4f841038cf5342892c952ba6d196fd7d20cc7663",
+      "renders": [
+        "tower_firecannon_l2_a.png",
+        "tower_firecannon_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_firecannon_l3",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_firecannon_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 204,
+      "dims_m": [
+        2.04,
+        1.82,
+        2.85
+      ],
+      "sha256": "96b3742d72de79a2c9dff2f9b079517bbb13800d134b5999a0cf1881b66d4848",
+      "renders": [
+        "tower_firecannon_l3_a.png",
+        "tower_firecannon_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_doomcannon_l1",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_doomcannon_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 96,
+      "dims_m": [
+        1.86,
+        1.65,
+        2.54
+      ],
+      "sha256": "c113f32fa8effad491bbd8126ee0619ade67d86fedba545b37c0d7a773ef24ad",
+      "renders": [
+        "tower_doomcannon_l1_a.png",
+        "tower_doomcannon_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_doomcannon_l2",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_doomcannon_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 156,
+      "dims_m": [
+        2.1,
+        2.06,
+        2.75
+      ],
+      "sha256": "3d49753e295a7b2db68ac7aaa1c724a7f48065c6e54dd07ea00abc8db2fc3945",
+      "renders": [
+        "tower_doomcannon_l2_a.png",
+        "tower_doomcannon_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_doomcannon_l3",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_doomcannon_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 216,
+      "dims_m": [
+        2.2,
+        2.27,
+        2.91
+      ],
+      "sha256": "46ffe286a678fa2542126f704497ebd9b15ffb9df3ba748637c890b9898f8d8d",
+      "renders": [
+        "tower_doomcannon_l3_a.png",
+        "tower_doomcannon_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_dartthrower_l1",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_dartthrower_l1.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        1.7,
+        1.26,
+        1.95
+      ],
+      "sha256": "3cea168e72cef969f2a2cfe4380fee772bdb963aebaf67b51fea1aa64ed9e7ec",
+      "renders": [
+        "tower_dartthrower_l1_a.png",
+        "tower_dartthrower_l1_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_dartthrower_l2",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_dartthrower_l2.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 180,
+      "dims_m": [
+        1.8,
+        1.41,
+        2.12
+      ],
+      "sha256": "f163ba41d7f407a6f81a3ee9fa70e1fd90aa8ac6b1149eac310adf78cd719bd0",
+      "renders": [
+        "tower_dartthrower_l2_a.png",
+        "tower_dartthrower_l2_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "tower_dartthrower_l3",
+      "class": "tower",
+      "batch": "B4",
+      "needed_by": "V2-H",
+      "file": "assets/models/tower_dartthrower_l3.glb",
+      "palette": "geranium-towers-v1",
+      "status": "ready",
+      "tris": 216,
+      "dims_m": [
+        1.9,
+        1.63,
+        2.27
+      ],
+      "sha256": "d0786795c62e2fac9254c903bf4823c9da43cf44dc33301f05b8e736f99aa84b",
+      "renders": [
+        "tower_dartthrower_l3_a.png",
+        "tower_dartthrower_l3_b.png"
+      ],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower_daisy",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_daisy.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower_tulip",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_tulip.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower_clover",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_clover.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_flower_allium",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_flower_allium.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_lantern",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_lantern.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
+    },
+    {
+      "id": "prop_lantern_yard",
+      "class": "prop",
+      "batch": "B5",
+      "needed_by": "P7",
+      "file": "assets/models/prop_lantern_yard.glb",
+      "palette": "geranium-props-v1",
+      "status": "pending",
+      "tris": null,
+      "dims_m": null,
+      "sha256": null,
+      "renders": [],
+      "owner_review": false
     }
   ]
 }

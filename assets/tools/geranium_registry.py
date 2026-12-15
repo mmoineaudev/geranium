@@ -12,6 +12,15 @@ props. The interior kit is room-scale (furnished one-room interior kept as
 a SEPARATE asset so the owner-approved cottage shell stays untouched), so
 it carries the cottage cap; glow flowers/campfires follow the props cap.
   interior <= 8000 tris / <= 12.0 m
+B4 (SPEC v2.0, D54, 2026-12-14): four new tower families (Rail Gun,
+Fire Cannon, Doom Cannon, Dart Thrower) at the owner-approved §4.3
+proposal numbers. Same tower cap as the B0 families (2500 tris / 3.0 m),
+same per-level row convention tower_<family>_l<level> that the game code
+resolves through src/constants.js TOWER_MODEL_FAMILY.
+B5 (SPEC v2.0, D44/D46, 2026-12-15): the v2 scatter batch — new non-glow
+flower types replacing the retired grass tufts (~1 per 80 dry non-path land
+tiles) + lanterns replacing the retired campfires (corridor lines + cottage
+yard). Emissive-only law stands; props cap.
 """
 
 CAPS = {
@@ -45,6 +54,18 @@ _TOWERS = [
     ("arc", "Arc Coil"), ("barricade", "Barricade"), ("beacon", "Amber Beacon"),
     ("ember", "Ember Vent"),
 ]
+# B4 (SPEC v2.0 D54, 2026-12-14): the four new tower families, §1.6 play
+# order slots 7-10 (Ember Vent removed from the roster by D55; its B0 asset
+# rows stay until a separate ruling retires them). Family keys are the
+# manifest family segment: tower_<family>_l<level> — V2-H wires these into
+# TOWER_MODEL_FAMILY (railgun/rail_gun, firecannon/fire_cannon,
+# doomcannon/doom_cannon, dartthrower/dart_thrower).
+_B4_TOWERS = [
+    ("railgun", "Rail Gun"),         # slot 7  — charge-tell hitscan sniper
+    ("firecannon", "Fire Cannon"),   # slot 8  — short-range persistent burn
+    ("doomcannon", "Doom Cannon"),   # slot 9  — anti-boss slow cannon
+    ("dartthrower", "Dart Thrower"),  # slot 10 — piercing mid-range darts
+]
 _ENTITIES = [
     ("creepling", 1), ("skitter", 3), ("boulder", 5), ("moth", 7), ("mole", 9),
     ("carapace", 11), ("spore", 13), ("blob", 15), ("sapper", 17), ("phantom", 19),
@@ -58,6 +79,14 @@ _PICKUPS = ["coin_stash", "buff_swift_roots", "buff_fast_hands",
 # decorated" + "a few light sources (luminescent flowers, campfires)").
 _GLOWFLOWERS = ["pink", "amber", "violet"]   # emissive variants of prop_flower
 _CAMPFIRES = ["", "_pit"]                    # log pile / wide stone pit + tripod
+# B5 (SPEC v2.0, D44/D46, 2026-12-15): the v2 scatter batch. D44 — new
+# non-glow flower types replacing the retired grass tufts at the ~1-per-80
+# dry-non-path land law; the 3 B3 glow flowers keep the 1/1 200 night-light
+# role. D46 — lanterns replacing the retired campfires: corridor lines at
+# regular intervals + the cottage yard; emissive-only law stands (emissive
+# glass + halo geometry, zero Light objects). Props cap (600 tris / 6 m).
+_V2FLOWERS = ["daisy", "tulip", "clover", "allium"]   # D44 scatter types
+_LANTERNS = ["", "_yard"]                             # corridor std / yard short
 
 
 def _row(eid, cls, batch, needed_by):
@@ -96,6 +125,19 @@ def all_entities():
         rows.append(_row("prop_flower_glow_%s" % name, "prop", "B3", "P7"))
     for name in _CAMPFIRES:
         rows.append(_row("prop_campfire%s" % name, "prop", "B3", "P7"))
+    # B4 (SPEC v2.0, D54): four new tower families, family-major L1..L3 —
+    # same convention and cap as the B0 tower rows (needed_by V2-H: the
+    # roster code consumes these through the manifest once owner-approved).
+    for fam, _label in _B4_TOWERS:
+        for lvl in (1, 2, 3):
+            rows.append(_row("tower_%s_l%d" % (fam, lvl), "tower", "B4", "V2-H"))
+    # B5 (SPEC v2.0, D44/D46): v2 flower scatter types (D44 — replace the
+    # retired grass tufts) + lanterns (D46 — replace the retired campfires).
+    # Props cap; needed_by P7 like the other scatter props.
+    for name in _V2FLOWERS:
+        rows.append(_row("prop_flower_%s" % name, "prop", "B5", "P7"))
+    for name in _LANTERNS:
+        rows.append(_row("prop_lantern%s" % name, "prop", "B5", "P7"))
     return rows
 
 
