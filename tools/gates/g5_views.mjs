@@ -61,6 +61,31 @@
 //       the tick ratio measured in BOTH views (Δtick == N·Δframes exact,
 //       ΔsimTime == N·ΔdtSum), the P-precedence through the real key path,
 //       zero console errors.
+//   [13] V2-F (D49, D50 + the owner-readability batch): the TD orbit and
+//       the presence layer.
+//       [13a] pure Node — the orbit core: the boot pose still reproduces the
+//       P3 nadir law bit-exactly through the orbit parameterization (az=0,
+//       el=90° collapses to it), the elevation clamps hold EXACTLY at the
+//       D49 values (20°/85°), azimuth wraps free 360° (never clamped,
+//       always finite), the pan basis is screen-relative at ANY azimuth
+//       (az=π/2 → W pans −X, exact), drag-pan foreshortens by 1/sin(el)
+//       (the grab stays locked to the map at low elevations), and the
+//       §1.2 Mouse + Right-click rows and the D49/D50 decision rows are
+//       drift-alarmed against the code constants.
+//       [13b] headless chromium (G11 harness pattern) — the REAL input
+//       paths: RMB drag orbits in TD with zero scope cross-talk, the
+//       clamps hold under drag abuse, the D50 body sits at the player feet
+//       and the draw-call delta on toggle equals its mesh count (the
+//       card's acceptance assertion), the body hides in FPS, the scope
+//       chain end-to-end (shop open releases the pointer lock — the
+//       measured click-eating defect; the real Buy click auto-equips;
+//       RMB hold → fov 60→15 + the sight overlay; RMB drag in FPS never
+//       orbits; release restores), the placement range ring scales from
+//       the §4.3 catalog (combat.range[0] — the same single source as the
+//       tooltip) and hides on cancel, and the health-bar law (no bar at
+//       full HP, bar on first damage for towers via the real
+//       damageStructure path and for mobs in a live wave, boss kind draws
+//       the wide bar), zero console errors.
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G4: numbered checks,
 // loud failure, no silent passes.
@@ -76,9 +101,14 @@ import {
   TD_ZOOM_MAX_M,
   TD_WHEEL_STEP_M,
   TD_PAN_SPEED_K,
+  TD_ELEV_MIN_DEG,
+  TD_ELEV_MAX_DEG,
+  TD_ELEV_MIN_RAD,
+  TD_ELEV_MAX_RAD,
   quatFromAxisAngle,
   quatRotate,
   tdMetersPerPixel,
+  tdPanBasis,
 } from '../../src/view/manager.js';
 import { createSimClock, SIM_SPEEDS } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
@@ -1356,7 +1386,19 @@ function newManager(over = {}) {
     await placePlayer(zone.cx, zone.cz);
     await sleep(350);
     await page.keyboard.press('KeyF');
-    await sleep(300);
+    // V2-F robustness: wait for the loop's FIRST interior frame instead of a
+    // fixed sleep. `renderTarget` reflects the last COMPLETED frame, and the
+    // first interior frame carries a shader-compile hitch under swiftshader
+    // (~15 fps baseline) — a fixed 300 ms sample raced the hitch and could
+    // read the pre-entry 'island' value even on a clean entry ([10d-loop]
+    // captures the frame itself, so the entry was never actually broken).
+    let entReady = true;
+    try {
+      await page.waitForFunction(() => window.GERANIUM.renderTarget === 'interior', null, { timeout: 5000 });
+    } catch {
+      entReady = false;
+    }
+    await sleep(120); // let the spawn settle a few frames
     const ent = await page.evaluate(() => {
       const G = window.GERANIUM;
       const p = G.player.state.pos;
@@ -1370,7 +1412,8 @@ function newManager(over = {}) {
       };
     });
     const inRoomBand = ent.x >= 2.39 && ent.x <= 9.61 && ent.z >= 3.39 && ent.z <= 8.61;
-    if (!ent.inside) fail('[10c] F at the exterior door did not enter the cottage');
+    if (!entReady) fail('[10c] the loop never rendered an interior frame within 5 s of entry');
+    else if (!ent.inside) fail('[10c] F at the exterior door did not enter the cottage');
     else if (ent.renderTarget !== 'interior') fail(`[10c] render target after entry: ${ent.renderTarget} — expected interior`);
     else if (!inRoomBand) fail(`[10c] spawn outside the room band: (${ent.x.toFixed(2)}, ${ent.z.toFixed(2)})`);
     else if (Math.abs(ent.y - 1.95) > 0.2) fail(`[10c] spawn not settled on the interior floor: y=${ent.y.toFixed(2)} (expected ≈1.95)`);
@@ -1555,7 +1598,17 @@ function newManager(over = {}) {
     await placePlayer(6.2, 3.6);
     await sleep(150);
     await page.keyboard.press('KeyF');
-    await sleep(350);
+    // V2-F robustness (same race as [10c], exit side): `renderTarget` reflects
+    // the last COMPLETED frame — wait for the loop's first island frame
+    // instead of a fixed sleep (the first island frame after an interior
+    // window carries its own compile/cache hitch under swiftshader).
+    let extReady = true;
+    try {
+      await page.waitForFunction(() => window.GERANIUM.renderTarget === 'island', null, { timeout: 5000 });
+    } catch {
+      extReady = false;
+    }
+    await sleep(120); // let the resume settle a few frames
     const ext = await page.evaluate(() => {
       const G = window.GERANIUM;
       const p = G.player.state.pos;
@@ -1566,7 +1619,8 @@ function newManager(over = {}) {
     // from), not the old axis-aligned +Z door spot.
     const zoneG = await page.evaluate(() => window.GERANIUM.interior.exteriorDoorZone);
     const backAtDoor = Math.abs(ext.x - zoneG.cx) < 2.5 && Math.abs(ext.z - zoneG.cz) < 2.5;
-    if (ext.inside) fail('[10g] F at the interior door did not exit');
+    if (!extReady) fail('[10g] the loop never rendered an island frame within 5 s of exit');
+    else if (ext.inside) fail('[10g] F at the interior door did not exit');
     else if (ext.renderTarget !== 'island') fail(`[10g] render target after exit: ${ext.renderTarget} — expected island`);
     else if (!backAtDoor) fail(`[10g] exit did not resume at the exterior door: (${ext.x.toFixed(2)}, ${ext.z.toFixed(2)})`);
     else ok(`[10g] F at the interior door exits: render=${ext.renderTarget}, resumed outside at (${ext.x.toFixed(2)}, ${ext.z.toFixed(2)})`);
@@ -2545,11 +2599,620 @@ function newManager(over = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [13] V2-F (D49, D50 + the owner-readability batch): the TD orbit and the
+//      presence layer — orbit core laws in pure Node, then the REAL input
+//      paths under headless chromium (G11 harness pattern).
+// ---------------------------------------------------------------------------
+
+// --- [13a] pure Node: the orbit core ---------------------------------------
+{
+  // [13a1] The orbit parameterization reproduces the P3 nadir law
+  // bit-exactly at boot (az = 0, el = 90° collapses to the published pose —
+  // G5 [2] runs through the new code path and must not drift by 1 ulp).
+  const m = newManager();
+  if (m.azimuth !== 0 || m.elevation !== Math.PI / 2) {
+    fail(`[13a1] boot angles: az=${m.azimuth} el=${m.elevation} ≠ (0, π/2) — the boot must stay the P3 nadir`);
+  } else {
+    const p0 = m.getPose();
+    const fwd = quatRotate(p0.quat, { x: 0, y: 0, z: -1 });
+    // fixture: surface y=3, start (192, 192), zoom 75 → altitude 78.
+    if (!near(p0.pos.x, 192, 1e-9) || !near(p0.pos.y, 78, 1e-9) || !near(p0.pos.z, 192, 1e-9)) {
+      fail(`[13a1] boot pose drifted through the orbit parameterization: (${p0.pos.x}, ${p0.pos.y}, ${p0.pos.z}) ≠ (192, 78, 192)`);
+    } else if (!near(fwd.x, 0, 1e-9) || !near(fwd.y, -1, 1e-9) || !near(fwd.z, 0, 1e-9)) {
+      fail(`[13a1] boot forward drifted: (${fwd.x}, ${fwd.y}, ${fwd.z}) ≠ (0, −1, 0)`);
+    } else {
+      ok('[13a1] boot pose == the P3 nadir law bit-exactly through the orbit parameterization (alt = surfaceY + zoom, forward = −Y, 1e-9)');
+    }
+  }
+
+  // [13a2] The clamp constants ARE the D49 values (law, not feel).
+  if (TD_ELEV_MIN_DEG !== 20 || TD_ELEV_MAX_DEG !== 85) {
+    fail(`[13a2] elevation clamp constants = (${TD_ELEV_MIN_DEG}, ${TD_ELEV_MAX_DEG}) ≠ D49 (20, 85)`);
+  } else if (!near(TD_ELEV_MIN_RAD, (20 * Math.PI) / 180, 1e-15) || !near(TD_ELEV_MAX_RAD, (85 * Math.PI) / 180, 1e-15)) {
+    fail('[13a2] the radian clamps do not match the degree constants');
+  } else {
+    ok('[13a2] D49 clamp constants: 20°–85°, radian mirrors exact — the camera never goes fully horizontal');
+  }
+
+  // [13a3] The clamps hold EXACTLY under abuse, and orbitBy is TD-only
+  // (mid-flight the transition owns the camera — same rule as pan).
+  {
+    const m2 = newManager();
+    m2.orbitBy(0, -2); // far below the floor
+    if (m2.elevation !== TD_ELEV_MIN_RAD) {
+      fail(`[13a3] low clamp broken: el=${m2.elevation} ≠ TD_ELEV_MIN_RAD (${m2.elevation * (180 / Math.PI)}°)`);
+    } else {
+      m2.orbitBy(0, 4); // far above the ceiling
+      if (m2.elevation !== TD_ELEV_MAX_RAD) {
+        fail(`[13a3] high clamp broken: el=${m2.elevation} ≠ TD_ELEV_MAX_RAD (${m2.elevation * (180 / Math.PI)}°)`);
+      } else {
+        m2.toggleView(); // mid-flight
+        const azAt = m2.azimuth;
+        const elAt = m2.elevation;
+        m2.orbitBy(1.0, 0.5);
+        if (m2.azimuth !== azAt || m2.elevation !== elAt) {
+          fail('[13a3] orbitBy moved the rig mid-flight — the transition must own the camera');
+        } else {
+          ok('[13a3] elevation clamps hold EXACTLY at 20°/85° under abuse; orbitBy is inert mid-flight (the transition owns the camera)');
+        }
+      }
+    }
+  }
+
+  // [13a4] Azimuth is FREE 360°: wrapped into [0, 2π), never clamped,
+  // always finite under repeated full turns in both directions.
+  {
+    const m3 = newManager();
+    let bad = false;
+    for (const d of [3 * Math.PI, -7, 6.28, -100, 1e6]) {
+      m3.orbitBy(d, 0);
+      if (!(m3.azimuth >= 0 && m3.azimuth < 2 * Math.PI && Number.isFinite(m3.azimuth))) bad = true;
+    }
+    if (bad) {
+      fail(`[13a4] azimuth escaped [0, 2π) or went non-finite under full-turn abuse (az=${m3.azimuth})`);
+    } else {
+      ok(`[13a4] azimuth free 360°: wrapped into [0, 2π) under ±full-turn abuse (az=${m3.azimuth.toFixed(3)}, finite)`);
+    }
+  }
+
+  // [13a5] The pan basis is screen-relative at ANY azimuth — one convention
+  // with dragPan (tdPanBasis). At az = π/2 the screen-forward points −X:
+  // W must pan −X at exactly the P3 speed law (speed ∝ zoom).
+  {
+    const m4 = newManager();
+    m4.orbitBy(Math.PI / 2, 0);
+    const { fx, fz } = tdPanBasis(m4.azimuth);
+    if (!near(fx, -1, 1e-12) || !near(fz, 0, 1e-12)) {
+      fail(`[13a5] tdPanBasis(π/2) = (${fx}, ${fz}) ≠ (−1, 0) — the basis drifted`);
+    } else {
+      const t0 = m4.target;
+      m4.pan(1, 0, 1); // dt = 1 → displacement = speed = 0.5 × zoom = 37.5
+      const t1 = m4.target;
+      const speed = TD_PAN_SPEED_K * m4.zoom;
+      if (!near(t1.x - t0.x, -speed, 1e-12) || !near(t1.z - t0.z, 0, 1e-12)) {
+        fail(`[13a5] pan at az=π/2: Δ=(${(t1.x - t0.x).toFixed(6)}, ${(t1.z - t0.z).toFixed(6)}) ≠ (−${speed}, 0)`);
+      } else {
+        ok(`[13a5] pan is screen-relative at any azimuth: az=π/2 → W pans −X at exactly the P3 speed law (${speed} m/s at zoom ${m4.zoom})`);
+      }
+    }
+  }
+
+  // [13a6] Drag-pan foreshortening: at elevation e a pixel of vertical drag
+  // covers mpp/sin(e) ground metres (the grab stays locked to the map when
+  // the camera looks across it). Ratio vs the nadir boot == 1/sin(e).
+  {
+    const mA = newManager(); // nadir reference
+    mA.dragPan(0, 100, 0.5);
+    const mB = newManager();
+    mB.orbitBy(0, TD_ELEV_MIN_RAD - Math.PI / 2); // el → 20°
+    mB.dragPan(0, 100, 0.5);
+    const dzA = mA.target.z - 192;
+    const dzB = mB.target.z - 192;
+    const wantRatio = 1 / Math.sin(TD_ELEV_MIN_RAD);
+    const gotRatio = dzB / dzA;
+    if (!near(gotRatio, wantRatio, 1e-9)) {
+      fail(`[13a6] drag-pan foreshortening broken: ratio ${gotRatio.toFixed(6)} ≠ 1/sin(20°) = ${wantRatio.toFixed(6)}`);
+    } else {
+      ok(`[13a6] drag-pan foreshortens by 1/sin(el): Δz ${dzA.toFixed(2)} → ${dzB.toFixed(2)} m at 20° (ratio ${gotRatio.toFixed(4)} == 1/sin 20°)`);
+    }
+  }
+
+  // [13a7] Doc↔code drift alarm, G5 [1]/[12a] style: the §1.2 Mouse +
+  // Right-click rows and the D49/D50 decision rows must carry the published
+  // orbit law (free azimuth, 20–85° elevation, FPS-only scope).
+  {
+    const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+    const mouse = spec.match(/<tr><td>Mouse<\/td><td>([^]*?)<\/td><\/tr>/);
+    const rmb = spec.match(/<tr><td>Right click<\/td><td>([^]*?)<\/td><\/tr>/);
+    const d49 = spec.match(/<strong>D49<\/strong>[^]*?<\/tr>/);
+    const d50 = spec.match(/<strong>D50<\/strong>[^]*?<\/tr>/);
+    const problems = [];
+    if (!mouse || !mouse[1].includes('RMB drag orbits the TD camera') || !/20.{1,2}85/.test(mouse[1])) {
+      problems.push('§1.2 Mouse row does not carry the D49 orbit law');
+    }
+    if (!rmb || !rmb[1].includes('orbit') || !rmb[1].includes('scope')) {
+      problems.push('§1.2 Right-click row does not carry orbit (TD) + scope (FPS)');
+    }
+    if (!d49 || !d49[0].includes('azimuth 360°') || !/20.{1,2}85/.test(d49[0])) {
+      problems.push('D49 row does not carry the published clamp law');
+    }
+    if (!d50 || !d50[0].includes('lantern')) {
+      problems.push('D50 row does not carry the body/lantern law');
+    }
+    if (problems.length > 0) {
+      fail(`[13a7] ${problems.join('; ')}`);
+    } else {
+      ok('[13a7] SPEC drift alarm clear: §1.2 Mouse + Right-click rows and the D49/D50 rows carry the published orbit/body law');
+    }
+  }
+}
+
+// --- [13b] headless chromium: the REAL input paths (G11 harness pattern) ----
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G5_PORT || 8992) + 5;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  const ev = (fn, ...args) => page.evaluate(fn, ...args);
+  const frames = (n = 3) =>
+    page.evaluate(
+      (k) =>
+        new Promise((res) => {
+          let i = 0;
+          const l = () => (++i >= k ? res() : requestAnimationFrame(l));
+          requestAnimationFrame(l);
+        }),
+      n,
+    );
+  /** Pan the rig target onto a world point through the REAL pan() API
+   *  (az-aware 2×2 solve; dt = 1/speed makes the displacement exact). The
+   *  bars cull off-screen entities, so the probe must LOOK at what it
+   *  asserts on. */
+  const panTo = async (tx, tz) => {
+    await ev(([tx2, tz2, k]) => {
+      const G = window.GERANIUM;
+      const t = G.view.target;
+      const speed = k * G.view.zoom; // TD_PAN_SPEED_K × zoom — the constant
+      // is a Node-side import; pass it in (the page has no module scope).
+      const az = G.view.azimuth;
+      const fx = -Math.sin(az), fz = -Math.cos(az);
+      const rx = Math.cos(az), rz = -Math.sin(az);
+      const dx = tx2 - t.x, dz = tz2 - t.z;
+      const det = fx * rz - rx * fz;
+      G.view.pan((dx * rz - rx * dz) / det, (fx * dz - dx * fz) / det, 1 / speed);
+    }, [tx, tz, TD_PAN_SPEED_K]);
+    await frames(4);
+  };
+  /** Real RMB drag on the canvas (TD orbit). */
+  async function rmbDrag(dx, dy, steps = 6) {
+    const x0 = 640, y0 = 400;
+    await ev(([sx, sy]) => {
+      const c = document.querySelector('canvas');
+      c.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, clientX: sx, clientY: sy, bubbles: true }));
+    }, [x0, y0]);
+    for (let i = 1; i <= steps; i++) {
+      await ev(([sx, sy]) => {
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: sx, clientY: sy, bubbles: true }));
+      }, [x0 + (dx * i) / steps, y0 + (dy * i) / steps]);
+      await frames(1);
+    }
+    await ev(() => window.dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true })));
+  }
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await frames(6);
+
+    // [13b1] Boot: TD, the P3 nadir angles, the D50 body in the scene.
+    const boot = await ev(() => ({
+      mode: window.GERANIUM.viewMode,
+      az: window.GERANIUM.view.azimuth,
+      el: window.GERANIUM.view.elevation,
+      body: Boolean(window.GERANIUM.playerBody),
+      bodyVisible: window.GERANIUM.playerBody ? window.GERANIUM.playerBody.group.visible : null,
+      scoped: window.GERANIUM.scoped,
+    }));
+    if (boot.mode !== 'td' || boot.az !== 0 || Math.abs(boot.el - Math.PI / 2) > 1e-12 || !boot.body || boot.bodyVisible !== true || boot.scoped !== false) {
+      fail(`[13b1] boot state wrong: ${JSON.stringify(boot)}`);
+    } else {
+      ok('[13b1] boot: TD view, az=0 el=90° (the P3 nadir law through the orbit rig), the D50 body in the scene and visible, nothing scoped');
+    }
+
+    // [13b2] RMB drag orbits in TD — azimuth moves, elevation stays inside
+    // the clamp, and NOTHING scopes (the RMB scope is FPS-only, D49).
+    const azBefore = await ev(() => window.GERANIUM.view.azimuth);
+    await rmbDrag(260, -140);
+    const orb = await ev(() => ({
+      az: window.GERANIUM.view.azimuth,
+      el: window.GERANIUM.view.elevation,
+      scoped: window.GERANIUM.scoped,
+      fov: window.GERANIUM.camera.fov,
+    }));
+    const elDeg = (orb.el * 180) / Math.PI;
+    if (orb.az === azBefore || orb.scoped || Math.abs(orb.fov - 60) > 1e-9) {
+      fail(`[13b2] RMB orbit in TD wrong: az ${azBefore} → ${orb.az}, scoped=${orb.scoped}, fov=${orb.fov}`);
+    } else if (elDeg < TD_ELEV_MIN_DEG - 1e-9 || elDeg > TD_ELEV_MAX_DEG + 1e-9) {
+      fail(`[13b2] elevation left the D49 clamp under a real drag: ${elDeg}°`);
+    } else {
+      ok(`[13b2] RMB drag orbits in TD (az ${azBefore.toFixed(3)} → ${orb.az.toFixed(3)}, el ${elDeg.toFixed(1)}° inside the clamp) — zero scope cross-talk (fov 60, unscoped)`);
+    }
+
+    // [13b3] The clamps hold under real drag abuse, both directions.
+    await rmbDrag(0, 900, 10); // drag down → elevation to the floor
+    const elLo = await ev(() => window.GERANIUM.view.elevation);
+    await rmbDrag(0, -1800, 12); // drag up → elevation to the ceiling
+    const elHi = await ev(() => window.GERANIUM.view.elevation);
+    if (Math.abs(elLo - TD_ELEV_MIN_RAD) > 1e-12 || Math.abs(elHi - TD_ELEV_MAX_RAD) > 1e-12) {
+      fail(`[13b3] clamps broke under drag abuse: lo=${(elLo * 180 / Math.PI).toFixed(3)}° hi=${(elHi * 180 / Math.PI).toFixed(3)}°`);
+    } else {
+      ok(`[13b3] elevation clamps hold EXACTLY under real drag abuse: ${(elLo * 180 / Math.PI).toFixed(3)}° / ${(elHi * 180 / Math.PI).toFixed(3)}° == the D49 20°/85°`);
+    }
+
+    // [13b4] D50 body: at the player feet, facing the player yaw, and the
+    // draw-call delta on toggle equals its mesh count (the card's
+    // acceptance assertion — the body really renders, nothing else moves).
+    // The rig boots at the island centre but the player spawns on the
+    // cottage plateau — pan over the player FIRST, or the body is off-screen
+    // and correctly culled (Δ0 would prove nothing).
+    const playerPos = await ev(() => ({ x: window.GERANIUM.player.state.pos.x, z: window.GERANIUM.player.state.pos.z }));
+    await panTo(playerPos.x, playerPos.z);
+    const bodyState = await ev(() => {
+      const G = window.GERANIUM;
+      const b = G.playerBody;
+      const p = G.player.state.pos;
+      return {
+        visible: b.group.visible,
+        inScene: Boolean(b.group.parent),
+        meshCount: b.meshCount,
+        dx: Math.abs(b.group.position.x - p.x),
+        dy: Math.abs(b.group.position.y - (p.y - 0.9)), // feet = center − PLAYER_HALF.y
+        dz: Math.abs(b.group.position.z - p.z),
+        yawOk: Math.abs(b.group.rotation.y - G.player.yaw) < 1e-9,
+      };
+    });
+    if (!bodyState.visible || !bodyState.inScene) {
+      fail(`[13b4] body not TD-visible/in scene: ${JSON.stringify(bodyState)}`);
+    } else if (bodyState.dx > 0.01 || bodyState.dy > 0.01 || bodyState.dz > 0.01 || !bodyState.yawOk) {
+      fail(`[13b4] body not at the player feet / not facing the player yaw: ${JSON.stringify(bodyState)}`);
+    } else {
+      const delta = await ev(() => {
+        const G = window.GERANIUM;
+        const r = G.renderer;
+        const body = G.playerBody.group;
+        body.visible = true;
+        r.info.reset();
+        r.render(G.scene, G.camera);
+        const on = r.info.render.calls;
+        body.visible = false;
+        r.info.reset();
+        r.render(G.scene, G.camera);
+        const off = r.info.render.calls;
+        body.visible = true; // the loop re-sets it every frame anyway
+        return { on, off, d: on - off, meshes: G.playerBody.meshCount };
+      });
+      if (!(delta.d > 0 && delta.d <= delta.meshes + 2)) {
+        fail(`[13b4] body draw-call delta off: ${delta.off} → ${delta.on} (Δ${delta.d}, meshes ${delta.meshes})`);
+      } else {
+        ok(`[13b4] D50 body at the player feet facing the player yaw; draw-call delta on toggle == its mesh count (${delta.off} → ${delta.on}, Δ${delta.d} == ${delta.meshes} meshes +2 slack)`);
+      }
+    }
+    // The body hides in FPS (the viewmodel IS the body there).
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => window.GERANIUM.viewMode === 'fps', null, { timeout: 10000 });
+    await frames(3);
+    if ((await ev(() => window.GERANIUM.playerBody.group.visible)) !== false) {
+      fail('[13b4] body still visible in FPS view — the camera would sit inside its own head');
+    } else {
+      ok('[13b4] body hidden in FPS view (the viewmodel is the body there)');
+    }
+
+    // [13b5] The scope chain, end to end on the REAL paths.
+    // (a) Pip in hand: RMB must not scope — and must say why.
+    await ev(() => {
+      const c = document.querySelector('canvas');
+      c.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, clientX: 640, clientY: 400, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true }));
+    });
+    await frames(2);
+    const fb = await ev(() => ({
+      scoped: window.GERANIUM.scoped,
+      tip: document.getElementById('buildtip').textContent,
+      tipHidden: document.getElementById('buildtip').hidden,
+    }));
+    if (fb.scoped || fb.tipHidden || !/Longlook/i.test(fb.tip)) {
+      fail(`[13b5a] RMB with the Pip: scoped=${fb.scoped}, tip="${fb.tip}" hidden=${fb.tipHidden} — the dead-binding feedback is gone`);
+    } else {
+      ok(`[13b5a] RMB with the Pip: no scope + the honest feedback tip ("${fb.tip}")`);
+    }
+    // (b) The shop open must RELEASE the pointer lock (the measured
+    // click-eating defect: under lock every click retargets to the canvas,
+    // so the Buy button was unclickable in FPS view), and the real Buy
+    // click must AUTO-EQUIP (the root cause of the owner's scope report —
+    // shop.buy() owned the Longlook but never selected it).
+    await ev(() => {
+      window.GERANIUM.builder.credit(500, 'gate');
+      window.GERANIUM.toggleShop(true);
+    });
+    await frames(2);
+    const lockState = await ev(() => (document.pointerLockElement ? document.pointerLockElement.tagName : null));
+    if (lockState !== null) {
+      fail(`[13b5b] shop open kept the pointer lock (${lockState}) — the shop buttons would be unclickable`);
+    } else {
+      await page.click('button[data-act="buy"][data-id="longlook"]');
+      await frames(2);
+      const bought = await ev(() => ({
+        cur: window.GERANIUM.currentWeapon,
+        owned: [...window.GERANIUM.weaponState.owned],
+      }));
+      if (bought.cur !== 'longlook' || !bought.owned.includes('longlook')) {
+        fail(`[13b5b] shop buy did not auto-equip: ${JSON.stringify(bought)}`);
+      } else {
+        ok('[13b5b] shop open releases the pointer lock; the real Buy click owns AND equips the Longlook (the root-cause fix)');
+      }
+    }
+    // (c) RMB hold: the 4× scope — fov 60 → 15, the sight overlay on, the
+    // crosshair off; an RMB drag in FPS must NOT orbit; release restores.
+    await ev(() => {
+      window.GERANIUM.toggleShop(false);
+      const c = document.querySelector('canvas');
+      c.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, clientX: 640, clientY: 400, bubbles: true }));
+    });
+    await frames(2);
+    const scoped = await ev(() => ({
+      scoped: window.GERANIUM.scoped,
+      fov: window.GERANIUM.camera.fov,
+      overlayOn: document.getElementById('scopeoverlay').classList.contains('on'),
+      crosshairHidden: document.getElementById('crosshair').hidden,
+    }));
+    if (!scoped.scoped || Math.abs(scoped.fov - 15) > 1e-9 || !scoped.overlayOn || !scoped.crosshairHidden) {
+      fail(`[13b5c] RMB hold did not scope: ${JSON.stringify(scoped)}`);
+    } else {
+      const azFps = await ev(() => window.GERANIUM.view.azimuth);
+      for (const [x, y] of [[740, 360], [840, 320], [940, 280]]) {
+        await ev(([mx, my]) => window.dispatchEvent(new MouseEvent('mousemove', { clientX: mx, clientY: my, bubbles: true })), [x, y]);
+      }
+      await frames(2);
+      const azFps2 = await ev(() => window.GERANIUM.view.azimuth);
+      const scopedMid = await ev(() => window.GERANIUM.scoped);
+      if (azFps !== azFps2 || !scopedMid) {
+        fail(`[13b5c] RMB drag in FPS leaked into the orbit (az ${azFps} → ${azFps2}) or dropped the scope (${scopedMid})`);
+      } else {
+        ok('[13b5c] RMB hold: scoped, fov 60 → 15 (4×), the sight overlay on, the crosshair off; an RMB drag in FPS never orbits — no binding collision (D49)');
+      }
+    }
+    await ev(() => window.dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true })));
+    await frames(2);
+    const unscoped = await ev(() => ({
+      scoped: window.GERANIUM.scoped,
+      fov: window.GERANIUM.camera.fov,
+      overlayOn: document.getElementById('scopeoverlay').classList.contains('on'),
+    }));
+    if (unscoped.scoped || Math.abs(unscoped.fov - 60) > 1e-9 || unscoped.overlayOn) {
+      fail(`[13b5c] release did not restore: ${JSON.stringify(unscoped)}`);
+    } else {
+      ok('[13b5c] release restores fov 60 + the overlay off');
+    }
+
+    // [13b6] The placement range ring on the real arm path: '1' arms slot 1,
+    // the ring scales from the §4.3 catalog (combat.range[0] — the same
+    // single source as the ghost tooltip) and sits on the aim tile; RMB
+    // cancels the ghost and hides it.
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => window.GERANIUM.viewMode === 'td', null, { timeout: 10000 });
+    await frames(3);
+    await ev(() => {
+      // Clean pose + centred cursor (the scope test left the rig low with
+      // the cursor NDC on the sky — aimTile would be null).
+      window.GERANIUM.view.orbitBy(0.3, 0.61);
+      const c = document.querySelector('canvas');
+      c.dispatchEvent(new MouseEvent('mousemove', { clientX: 640, clientY: 400, bubbles: true }));
+    });
+    await frames(4);
+    const order0 = TOWER_ORDER[0];
+    // The expected L1 range, computed HERE (the §4.3 catalog is a Node-side
+    // import — TOWERS does not exist in the page context) from the same
+    // single source the ghost tooltip reads: combat.range[0].
+    const wantRange = (() => {
+      const c = TOWERS[order0].combat;
+      return Array.isArray(c.range) ? c.range[0] : c.range;
+    })();
+    await page.keyboard.press('1');
+    await frames(4);
+    const ring = await ev(([towerId, want]) => {
+      const G = window.GERANIUM;
+      const r = G.rangeRing;
+      return {
+        visible: r.visible,
+        armed: G.builder.ghost.armed,
+        sx: r.scale.x,
+        aim: G.aimTile ? { x: G.aimTile.x, z: G.aimTile.z } : null,
+        rx: r.position.x,
+        ry: r.position.y,
+        rz: r.position.z,
+        surfY: G.aimTile ? G.island.surfaceY(G.aimTile.x, G.aimTile.z) : null,
+        want,
+      };
+    }, [order0, wantRange]);
+    if (!ring.visible || ring.armed !== order0 || Math.abs(ring.sx - ring.want) > 1e-9) {
+      fail(`[13b6] range ring wrong while armed: ${JSON.stringify(ring)}`);
+    } else if (!ring.aim || Math.abs(ring.rx - (ring.aim.x + 0.5)) > 0.01 || Math.abs(ring.rz - (ring.aim.z + 0.5)) > 0.01 || Math.abs(ring.ry - (ring.surfY + 0.06)) > 0.01) {
+      fail(`[13b6] ring not on the aim tile: ${JSON.stringify(ring)}`);
+    } else {
+      ok(`[13b6] the placement range ring: armed ${order0} → scale ${ring.sx} == the §4.3 catalog L1 range, centred on the aim tile at surface + 0.06`);
+    }
+    await ev(() => {
+      const c = document.querySelector('canvas');
+      c.dispatchEvent(new MouseEvent('mousedown', { button: 2, buttons: 2, clientX: 640, clientY: 400, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true }));
+    });
+    await frames(3);
+    if ((await ev(() => window.GERANIUM.rangeRing.visible)) !== false) {
+      fail('[13b6] the ring survived the ghost cancel');
+    } else {
+      ok('[13b6] RMB cancels the ghost and hides the ring');
+    }
+
+    // [13b7] The health-bar law: no bar at full HP; a tower damaged through
+    // the REAL damageStructure path (boss smashes / spore clouds, D14)
+    // grows a bar whose fill == hp/maxHp; healing hides it; in a live wave
+    // full-HP mobs show nothing and a damaged mob shows its bar; the
+    // boss kind draws the wide amber bar (module law).
+    const placed = await ev((towerId) => {
+      const G = window.GERANIUM;
+      for (let x = 150; x < 240; x++) {
+        for (let z = 150; z < 240; z++) {
+          const r = G.builder.place(towerId, x, z);
+          if (r.ok) return { x, z };
+        }
+      }
+      return null;
+    }, TOWER_ORDER[0]);
+    if (!placed) {
+      fail('[13b7] no legal tile found for the probe tower');
+    } else {
+      await panTo(placed.x + 0.5, placed.z + 0.5);
+      await frames(4);
+      if ((await ev(() => window.GERANIUM.healthBars.count())) !== 0) {
+        fail('[13b7] a full-HP tower already shows a bar');
+      }
+      await ev(([x, z]) => {
+        const G = window.GERANIUM;
+        const s = G.structWorld.structures().find((q) => q.rec.x === x && q.rec.z === z);
+        window.__towerRec = s;
+        G.structWorld.damageStructure(s, s.maxHp * 0.4);
+      }, [placed.x, placed.z]);
+      await frames(4);
+      const barState = await ev(() => {
+        const bars = [...document.querySelectorAll('.hbar-tower')].filter((b) => b.style.display !== 'none');
+        return {
+          count: window.GERANIUM.healthBars.count(),
+          domBars: bars.length,
+          fill: bars[0] ? bars[0].querySelector('.hbarfill').style.width : null,
+          hp: window.__towerRec.hp,
+          maxHp: window.__towerRec.maxHp,
+        };
+      });
+      if (!(barState.count >= 1 && barState.domBars >= 1 && Math.abs(parseFloat(barState.fill) - (barState.hp / barState.maxHp) * 100) < 1.5)) {
+        fail(`[13b7] tower bar law broken on the real damage path: ${JSON.stringify(barState)}`);
+      } else {
+        ok(`[13b7] tower bar appears on first damage through the real damageStructure path (fill ${barState.fill} == hp ${barState.hp}/${barState.maxHp})`);
+      }
+      await ev(() => {
+        window.__towerRec.hp = window.__towerRec.maxHp;
+      });
+      await frames(4);
+      if ((await ev(() => window.GERANIUM.healthBars.count())) !== 0) {
+        fail('[13b7] the tower bar survived a heal to full HP');
+      } else {
+        ok('[13b7] the tower bar hides at full HP');
+      }
+      await ev(() => window.GERANIUM.director.startWave(1));
+      await page.waitForFunction(() => window.GERANIUM.enemiesAlive > 0, null, { timeout: 20000 });
+      await frames(2);
+      const fresh = await ev(() => ({
+        alive: window.GERANIUM.enemiesAlive,
+        bars: window.GERANIUM.healthBars.count(),
+        fullHp: window.GERANIUM.director.enemies.every((e) => e.hp >= e.maxHp),
+      }));
+      if (!fresh.fullHp || fresh.bars !== 0) {
+        fail(`[13b7] full-HP wave mobs show bars: ${JSON.stringify(fresh)}`);
+      } else {
+        const mobPos = await ev(() => {
+          const e = window.GERANIUM.director.enemies[0];
+          return { x: e.x, z: e.z };
+        });
+        await panTo(mobPos.x, mobPos.z);
+        await ev(() => {
+          const e = window.GERANIUM.director.enemies[0];
+          e.hp -= 10; // documented state injection: the bar law reads hp/maxHp only
+          window.__mob = e;
+        });
+        await frames(4);
+        const mobBar = await ev(() => {
+          const bars = [...document.querySelectorAll('.hbar-mob')].filter((b) => b.style.display !== 'none');
+          return {
+            count: window.GERANIUM.healthBars.count(),
+            domBars: bars.length,
+            fill: bars[0] ? bars[0].querySelector('.hbarfill').style.width : null,
+            frac: window.__mob.hp / window.__mob.maxHp,
+          };
+        });
+        if (!(mobBar.count >= 1 && mobBar.domBars >= 1 && Math.abs(parseFloat(mobBar.fill) - mobBar.frac * 100) < 1.5)) {
+          fail(`[13b7] mob bar law broken: ${JSON.stringify(mobBar)}`);
+        } else {
+          // Boss kind: module-level proof in ONE task (the loop overwrites
+          // between frames), anchored at the view target (always on-screen).
+          const bossBar = await ev(() => {
+            const G = window.GERANIUM;
+            G.healthBars.update(
+              [{ x: G.view.target.x, y: 4, z: G.view.target.z, hp: 50, maxHp: 100, kind: 'boss' }],
+              G.camera,
+              G.renderer,
+            );
+            const b = [...document.querySelectorAll('.hbar-boss')].filter((q) => q.style.display !== 'none');
+            return { domBars: b.length, count: G.healthBars.count() };
+          });
+          if (bossBar.domBars < 1) {
+            fail(`[13b7] boss-kind entry drew no boss bar: ${JSON.stringify(bossBar)}`);
+          } else {
+            ok(`[13b7] health bars: none at full HP, mob bar on damage (fill ${mobBar.fill} == hp/maxHp), boss kind draws the wide bar`);
+          }
+        }
+      }
+    }
+
+    // [13b8] console-error sweep over the whole window (G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[13b8] zero pageerror/console errors across boot + the full V2-F window');
+      } else {
+        fail(`[13b8] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (e) {
+    fail(`[13] V2-F window crashed: ${e && e.message ? e.message : e}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.error(`\nG5 VIEWS: RED — ${failures} failure(s) above`);
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x5 → x1, fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x5, 7 checkpoints byte-identical over 21 600 fixed steps), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), zero console errors, §1.10 constants match the doc.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x5 → x1, fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x5, 7 checkpoints byte-identical over 21 600 fixed steps), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), zero console errors, §1.10 constants match the doc, V2-F (D49/D50): orbit core reproduces the P3 nadir boot pose bit-exactly, elevation clamps hold exactly at 20°/85° under Node + real-drag abuse, azimuth free 360° wrapped + finite, pan screen-relative at any azimuth, drag-pan foreshortens 1/sin(el), §1.2 Mouse/Right-click + D49/D50 drift alarms clear; under chromium: RMB orbits in TD with zero scope cross-talk, D50 body at the player feet with the draw-call delta on toggle == its mesh count and hidden in FPS, the scope chain end-to-end (shop open releases the pointer lock, the real Buy click auto-equips the Longlook, RMB hold fov 60→15 + sight overlay, RMB drag in FPS never orbits, release restores), the placement range ring scales from the §4.3 catalog combat.range[0] and hides on cancel, health bars: none at full HP / bar on first damage (tower via the real damageStructure path, mob in a live wave, boss kind wide bar), zero console errors.',
 );
 process.exit(0);

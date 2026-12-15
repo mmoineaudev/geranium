@@ -6,8 +6,11 @@
 // quaternions — the browser wires them to THREE objects.
 //
 // Two views (§1.10):
-//   TD  — a high top-down rig over a pan target. Wheel zoom clamped to
-//         30–120 m (§1.10/§1.2), WASD pan + grab-the-map drag pan (§1.2).
+//   TD  — an orbitable rig over a pan target (D49): RMB drag orbits — free
+//         azimuth 360°, elevation clamped 20–85°; wheel zoom clamped to
+//         30–120 m (§1.10/§1.2), WASD pan + grab-the-map drag pan (§1.2),
+//         both screen-relative under the orbit angle. Boots nadir — the P3
+//         published pose G5 [2] asserts.
 //   FPS — the player's shoulders; the browser supplies the live pose every
 //         frame from the player controller.
 //
@@ -19,7 +22,7 @@
 
 /** §1.10/§2.3 P3: Tab transition duration in seconds (spec: 0.4 s ± 0.05). */
 export const VIEW_TRANSITION_S = 0.4;
-/** §1.10: wheel zoom range, metres — camera altitude above the pan target. */
+/** §1.10: wheel zoom range, metres — camera distance from the pan target. */
 export const TD_ZOOM_MIN_M = 30;
 export const TD_ZOOM_MAX_M = 120;
 /** Feel value (not a spec law): metres of altitude per wheel notch. */
@@ -28,7 +31,26 @@ export const TD_WHEEL_STEP_M = 10;
  *  Scaling with zoom keeps the pan feel constant across the whole range. */
 export const TD_PAN_SPEED_K = 0.5;
 
+// --- D49 orbit (§1.2 Mouse row, §1.10 TD view) ------------------------------
+// RMB drag orbits the rig: free azimuth 360°, elevation clamped 20°–85°
+// (never fully horizontal). The BOOT pose stays nadir — the P3 published
+// law G5 [2] asserts (altitude = surfaceY + zoom, forward = −Y exactly);
+// the clamp governs USER-DRIVEN elevation, so the first orbit input brings
+// it inside [20°, 85°] and every value after that holds there.
+/** §1.10/D49: user-orbit elevation clamp, degrees. */
+export const TD_ELEV_MIN_DEG = 20;
+export const TD_ELEV_MAX_DEG = 85;
+export const TD_ELEV_MIN_RAD = (TD_ELEV_MIN_DEG * Math.PI) / 180;
+export const TD_ELEV_MAX_RAD = (TD_ELEV_MAX_DEG * Math.PI) / 180;
+/** Feel values (not spec laws): orbit sensitivity, radians per pixel of
+ *  RMB drag — ≈ 2π per 1256 px, about one screen-width of swing. */
+export const TD_ORBIT_AZ_SENS = 0.005;
+export const TD_ORBIT_EL_SENS = 0.005;
+
+const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+/** Wrap an angle into [0, 2π) — azimuth is free 360°, never clamped. */
+const wrapTau = (a) => ((a % TAU) + TAU) % TAU;
 
 // ---------------------------------------------------------------------------
 // Small three-free quaternion math — the only implementations that exist
@@ -82,10 +104,74 @@ export function quatSlerp(a, b, t) {
   return [ax * s0 + bx * s1, ay * s0 + by * s1, az * s0 + bz * s1, aw * s0 + bw * s1];
 }
 
-/** TD rig orientation: straight down (nadir), north up. rotX(−90°) maps the
- *  camera's −Z forward onto world −Y; screen-up lands on world −Z, which is
- *  what makes W pan toward −Z (§1.2). */
-const TD_NADIR_QUAT = quatFromAxisAngle(1, 0, 0, -Math.PI / 2);
+/** Quaternion from an orthonormal basis given as COLUMNS (the three.js
+ *  camera convention: X = right, Y = up, Z = back = −forward). Standard
+ *  trace-based conversion; at the nadir basis (r=(1,0,0), u=(0,0,−1),
+ *  b=(0,1,0)) it yields rotX(−90°) = [−√½, 0, 0, √½] exactly — the P3 boot
+ *  orientation (forward −Y, screen-up −Z) — so the boot pose and the orbit
+ *  pose come from ONE formula. */
+export function quatFromBasis(rx, ry, rz, ux, uy, uz, bx, by, bz) {
+  // Columns: M = [ r | u | b ]  →  M00=rx M10=ry M20=rz / M01=ux ... (rows)
+  const m00 = rx, m10 = ry, m20 = rz;
+  const m01 = ux, m11 = uy, m21 = uz;
+  const m02 = bx, m12 = by, m22 = bz;
+  const tr = m00 + m11 + m22;
+  let x, y, z, w;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1) * 2; // s = 4w
+    w = 0.25 * s;
+    x = (m21 - m12) / s;
+    y = (m02 - m20) / s;
+    z = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1 + m00 - m11 - m22) * 2; // s = 4x
+    w = (m21 - m12) / s;
+    x = 0.25 * s;
+    y = (m01 + m10) / s;
+    z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1 + m11 - m00 - m22) * 2; // s = 4y
+    w = (m02 - m20) / s;
+    x = (m01 + m10) / s;
+    y = 0.25 * s;
+    z = (m12 + m21) / s;
+  } else {
+    const s = Math.sqrt(1 + m22 - m00 - m11) * 2; // s = 4z
+    w = (m10 - m01) / s;
+    x = (m02 + m20) / s;
+    y = (m12 + m21) / s;
+    z = 0.25 * s;
+  }
+  const n = Math.hypot(x, y, z, w) || 1;
+  return [x / n, y / n, z / n, w / n];
+}
+
+/** D49 orbit basis at (az, el): the camera sits `dist` metres from the
+ *  target along d = (cos el·sin az, sin el, cos el·cos az) and looks back
+ *  at it. Columns are the camera's right/up/back axes. At (0, 90°) this is
+ *  the nadir basis → rotX(−90°), the P3 boot orientation (G5 [2]). */
+export function tdOrbitQuat(azRad, elRad) {
+  const ce = Math.cos(elRad);
+  const se = Math.sin(elRad);
+  const ca = Math.cos(azRad);
+  const sa = Math.sin(azRad);
+  return quatFromBasis(
+    ca, 0, -sa, // right   = horizontal ⟂ look
+    -se * sa, ce, -se * ca, // up      = world-up projected ⟂ look
+    ce * sa, se, ce * ca, // back    = −forward = orbit direction d
+  );
+}
+
+/** The ground-plane basis the pan follows (screen-relative, §1.10/D49):
+ *  forward = up-screen = the ground projection of the camera's look,
+ *  right = screen-right. At az = 0 this is (−Z, +X) — the P3 pan law
+ *  exactly (G5 [2]). One convention, three readers: WASD pan, drag pan and
+ *  the G5 orbit block. */
+export function tdPanBasis(azRad) {
+  const sa = Math.sin(azRad);
+  const ca = Math.cos(azRad);
+  return { fx: -sa, fz: -ca, rx: ca, rz: -sa };
+}
 
 /** Smoothstep 0→1 — the flight eases in and out instead of snapping. */
 export function smoothstep01(t) {
@@ -110,8 +196,8 @@ export function tdMetersPerPixel(zoomM, fovDeg, viewportHeightPx) {
  *                       island loader is tile-indexed, like collision.js)
  *   bounds              {minX, maxX, minZ, maxZ} — pan target clamp
  *   start               {x, z, zoom} — initial rig state
- * @returns the view manager (mode/zoom/target/getPose/toggleView/
- *   setFpsPose/pan/dragPan/wheel/update)
+ * @returns the view manager (mode/zoom/target/azimuth/elevation/getPose/
+ *   toggleView/setFpsPose/pan/dragPan/orbitBy/wheel/update)
  */
 export function createViewManager(opts = {}) {
   const surfaceY = opts.surfaceY ?? (() => 0);
@@ -124,6 +210,11 @@ export function createViewManager(opts = {}) {
     x: start.x,
     z: start.z,
     zoom: clamp(start.zoom, TD_ZOOM_MIN_M, TD_ZOOM_MAX_M),
+    // D49 orbit state. Boot stays NADIR (el = 90°, az = 0) — the P3
+    // published pose G5 [2] asserts; user-driven elevation is clamped into
+    // [20°, 85°] by orbitBy() from the first input onward.
+    az: 0,
+    el: Math.PI / 2,
   };
 
   // The live FPS pose, supplied by the browser every frame (player
@@ -141,19 +232,28 @@ export function createViewManager(opts = {}) {
   }
 
   function tdPose() {
+    // D49: the camera sits `zoom` metres from the pan target along the
+    // orbit direction (az, el) and looks back at the target's ground point.
+    // At the boot pose (az 0, el 90°) this collapses to the P3 nadir law
+    // exactly: pos = (rig.x, surfaceY + zoom, rig.z), quat = rotX(−90°).
+    // The rig altitude queries the voxel column under the TARGET: the
+    // island loader is tile-indexed (integer coordinates only — the same
+    // convention collision.js follows), so floor the pan target first.
+    // A fractional query here once produced a NaN camera altitude that
+    // rendered empty sky (caught by the P3 browser smoke; the G5 fixture
+    // now mimics the loader's integer-only contract).
+    const sy = surfaceY(Math.floor(rig.x), Math.floor(rig.z));
+    const ce = Math.cos(rig.el);
+    const se = Math.sin(rig.el);
+    const sa = Math.sin(rig.az);
+    const ca = Math.cos(rig.az);
     return {
-      // The rig altitude queries the voxel column under the camera: the
-      // island loader is tile-indexed (integer coordinates only — the same
-      // convention collision.js follows), so floor the pan target first.
-      // A fractional query here once produced a NaN camera altitude that
-      // rendered empty sky (caught by the P3 browser smoke; the G5 fixture
-      // now mimics the loader's integer-only contract).
       pos: {
-        x: rig.x,
-        y: surfaceY(Math.floor(rig.x), Math.floor(rig.z)) + rig.zoom,
-        z: rig.z,
+        x: rig.x + rig.zoom * ce * sa,
+        y: sy + rig.zoom * se,
+        z: rig.z + rig.zoom * ce * ca,
       },
-      quat: TD_NADIR_QUAT,
+      quat: tdOrbitQuat(rig.az, rig.el),
     };
   }
 
@@ -180,6 +280,14 @@ export function createViewManager(opts = {}) {
     },
     get target() {
       return { x: rig.x, z: rig.z };
+    },
+    /** D49: the live orbit angles (radians) — azimuth free 360° (wrapped
+     *  into [0, 2π)), elevation clamped by orbitBy(). */
+    get azimuth() {
+      return rig.az;
+    },
+    get elevation() {
+      return rig.el;
     },
 
     /** The pose the renderer should apply this frame (a fresh copy). */
@@ -212,22 +320,43 @@ export function createViewManager(opts = {}) {
       }
     },
 
-    /** TD pan (§1.2 WASD): forward = up-screen = world −Z. TD mode only —
-     *  during a flight the transition owns the camera. */
+    /** D49 (§1.2 Mouse row): RMB drag orbits the rig. Azimuth is free 360°
+     *  (wrapped, never clamped); elevation is clamped to [20°, 85°] — the
+     *  camera never goes fully horizontal. TD mode only: during a flight the
+     *  transition owns the camera (same rule as pan). */
+    orbitBy(dAzRad, dElRad) {
+      if (mode !== 'td') return;
+      rig.az = wrapTau(rig.az + dAzRad);
+      rig.el = clamp(rig.el + dElRad, TD_ELEV_MIN_RAD, TD_ELEV_MAX_RAD);
+    },
+
+    /** TD pan (§1.2 WASD): screen-relative under D49 orbit — forward =
+     *  up-screen = the ground projection of the camera's look, strafe =
+     *  screen-right (tdPanBasis — one convention with dragPan). At az = 0
+     *  this is the P3 law exactly: W → −Z, D → +X, speed ∝ zoom. TD mode
+     *  only — during a flight the transition owns the camera. */
     pan(forward, strafe, dt) {
       if (mode !== 'td' || !(dt > 0)) return;
       const speed = TD_PAN_SPEED_K * rig.zoom;
-      rig.z -= forward * speed * dt; // W → −Z (up-screen)
-      rig.x += strafe * speed * dt; //  D → +X (right-screen)
+      const { fx, fz, rx, rz } = tdPanBasis(rig.az);
+      rig.x += (fx * forward + rx * strafe) * speed * dt;
+      rig.z += (fz * forward + rz * strafe) * speed * dt;
       clampTarget();
     },
 
     /** TD drag pan (§1.2): grab-the-map — the content follows the cursor,
-     *  so the rig target moves against it. */
+     *  so the rig target moves against it. Under D49 orbit the motion
+     *  follows the screen basis; vertical screen motion maps to the ground
+     *  through the look elevation — at elevation e the ground plane is
+     *  foreshortened by sin(e), so a pixel of vertical drag covers
+     *  mpp/sin(e) ground metres along screen-forward. At the nadir boot
+     *  (sin = 1) and az = 0 this is the P3 law exactly (G5 [2]). */
     dragPan(dxPx, dyPx, metersPerPx) {
       if (mode !== 'td') return;
-      rig.x -= dxPx * metersPerPx;
-      rig.z -= dyPx * metersPerPx;
+      const { fx, fz, rx, rz } = tdPanBasis(rig.az);
+      const k = metersPerPx / Math.max(0.2, Math.sin(rig.el));
+      rig.x += -dxPx * metersPerPx * rx + dyPx * k * fx;
+      rig.z += -dxPx * metersPerPx * rz + dyPx * k * fz;
       clampTarget();
     },
 

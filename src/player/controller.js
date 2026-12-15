@@ -24,15 +24,18 @@ const PITCH_LIMIT = Math.PI / 2 - 0.02; // just short of straight up/down
 const EYE_HEIGHT_M = 1.62; // eye above the feet (cosmetic; box is 1.8 m tall)
 
 /**
- * @param {object} o { camera, dom, island, spawn?, yaw? }
+ * @param {object} o { camera, dom, island, spawn?, yaw?, canRequestLock? }
  *   spawn/yaw (optional, D35): explicit initial centre + facing — the cottage
  *   interior binds a second controller to the interior world with its own
  *   door spawn (world/interior.js). Defaults = the published cottage-plateau
  *   spawn facing the gate; the island path is untouched when both are absent.
+ *   canRequestLock (optional, V2-F): predicate gating the click-to-regain
+ *   path — main.js passes `() => !shopOpen` so a canvas click never steals
+ *   the mouse back from an open shop panel.
  * @returns {{update(dt), setEnabled(v), getEyePose(), respawn(),
  *            active, locked, state, keyState, yaw, pitch}}
  */
-export function createPlayerController({ camera, dom, island, spawn: spawnOverride = null, yaw: yawOverride = null }) {
+export function createPlayerController({ camera, dom, island, spawn: spawnOverride = null, yaw: yawOverride = null, canRequestLock = null }) {
   // Spawn: the cottage plateau — flat, headroom-verified by G3 — facing the
   // gate so the corridor is straight ahead. (D35: an explicit spawn/yaw
   // override replaces both — the interior controller spawns at the door.)
@@ -97,6 +100,10 @@ export function createPlayerController({ camera, dom, island, spawn: spawnOverri
 
   dom.addEventListener('click', () => {
     if (!enabled) return; // TD view: the click belongs to drag-pan/build (P4+)
+    // V2-F: never regain the lock while a UI panel owns the mouse — the open
+    // shop releases it (main.js toggleShop) and a canvas click outside the
+    // panel must not steal it back mid-purchase.
+    if (canRequestLock && !canRequestLock()) return;
     requestLock();
   });
   document.addEventListener('pointerlockchange', () => {

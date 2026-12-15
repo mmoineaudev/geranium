@@ -49,8 +49,12 @@ import {
   createViewManager,
   tdMetersPerPixel,
   TD_ZOOM_MAX_M,
+  TD_ORBIT_AZ_SENS,
+  TD_ORBIT_EL_SENS,
 } from './view/manager.js';
 import { createSimClock } from './view/sim-clock.js';
+import { createPlayerBody } from './view/playerbody.js';
+import { createHealthBars } from './view/healthbars.js';
 import { KEY_BINDINGS } from './player/keys.js';
 import { createBuilder, silhouetteFor } from './build/place.js';
 import { barricadeYawAt, snapTile, tileCenter } from './build/ghost.js';
@@ -226,6 +230,10 @@ let fireHeld = false; // LMB held in FPS view — automatic fire while held
 let scoped = false; // Longlook 4× scope held (RMB, FPS only)
 const BASE_FOV = 60; // camera's authored fov (§4.4 scope divides it)
 let shopOpen = false;
+// V2-F: the D50 TD player body + the damage-state health bars — run-level
+// view systems (created in startRun, torn down in destroyRun with the rest).
+let playerBody = null;
+let healthBars = null;
 
 // --- P8 meta + UI state (§2.3 P8, §1.11/§1.12, §4.11) -----------------------
 // The meta state is the ONLY persisted thing (§4.11: run state is ephemeral).
@@ -314,6 +322,36 @@ const ghostMesh = new THREE.Mesh(unitBox, ghostMat);
 ghostMesh.visible = false;
 scene.add(ghostMesh);
 
+// V2-F (§1.5/§1.10, owner: "hard to evaluate the tower's range when placing
+// them"): a range ring under the build ghost — the armed tower's L1 range as
+// a flat ring + a faint fill disc, scaled from the §4.3 catalog (the same
+// source the tooltip/panel read, never a duplicated number). Visible in both
+// views while a ghost is engaged (§1.10: building works in both).
+const rangeRingGeo = new THREE.RingGeometry(0.965, 1, 64);
+rangeRingGeo.rotateX(-Math.PI / 2); // bake flat onto the XZ plane
+const rangeRingMat = new THREE.MeshBasicMaterial({
+  color: 0xcfe8cf,
+  transparent: true,
+  opacity: 0.6,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const rangeDiscGeo = new THREE.CircleGeometry(1, 64);
+rangeDiscGeo.rotateX(-Math.PI / 2);
+const rangeDiscMat = new THREE.MeshBasicMaterial({
+  color: 0x9fd8a0,
+  transparent: true,
+  opacity: 0.07,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
+const rangeRing = new THREE.Group();
+rangeRing.name = 'rangeRing';
+rangeRing.add(new THREE.Mesh(rangeRingGeo, rangeRingMat));
+rangeRing.add(new THREE.Mesh(rangeDiscGeo, rangeDiscMat));
+rangeRing.visible = false;
+scene.add(rangeRing);
+
 const towerMeshes = new Map(); // tileKey → mesh (silhouette = scale + tag)
 const raycaster = new THREE.Raycaster();
 const CENTER_NDC = new THREE.Vector2(0, 0);
@@ -323,6 +361,8 @@ const buildHud = document.getElementById('buildhud');
 const buildCoinsEl = document.getElementById('buildcoins');
 const buildCountEl = document.getElementById('buildcount');
 const buildTipEl = document.getElementById('buildtip');
+const scopeOverlayEl = document.getElementById('scopeoverlay'); // V2-F: 4× scope sight
+const healthBarsEl = document.getElementById('healthbars'); // V2-F: damage-state HP bars
 
 let aimTile = null; // {x, z} | null — snapped tile under the aim
 let aimValid = null; // {valid, reason} | null — ghost validity at aimTile
@@ -729,7 +769,17 @@ function updateWeaponHud() {
   weaphud.hidden = false;
   weaponNameEl.textContent = `${w.name} L${s.level}`;
   weaponAmmoEl.textContent = state;
-  weaponHintEl.textContent = weaponCore.owned.size > 1 ? 'Q cycle · R reload · RMB scope' : 'LMB fire · R reload';
+  // V2-F: the hint only advertises the scope when the CURRENT weapon has it
+  // — "RMB scope" next to a Pip read as a broken binding (the owner report).
+  // Owning the Longlook but not holding it names the fix instead.
+  weaponHintEl.textContent =
+    weaponCore.owned.size > 1
+      ? id === 'longlook'
+        ? 'Q cycle · R reload · RMB scope'
+        : weaponCore.owned.has('longlook')
+          ? 'Q cycle · R reload · RMB scope = Longlook'
+          : 'Q cycle · R reload'
+      : 'LMB fire · R reload';
 }
 
 const dayhud = document.getElementById('dayhud');
@@ -816,6 +866,16 @@ function toggleShop(force) {
   shopOpen = open && Boolean(shop);
   if (shopEl) shopEl.hidden = !shopOpen;
   if (shopOpen) {
+    // V2-F: the shop owns the mouse — FPS pointer lock must not stay on.
+    // Measured defect: under lock every click retargets to the canvas, so
+    // the Buy/Upgrade/Resupply buttons were unclickable in FPS view (the
+    // owner could not buy the Longlook there at all — half the "RMB scope
+    // broken" report). Same hygiene as the pause menu; the controller's
+    // click-to-regain path is gated on !shopOpen, so the next canvas click
+    // after closing re-locks.
+    if (document.pointerLockElement && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
     renderShop();
     shopSay('');
   }
@@ -839,6 +899,15 @@ if (shopRowsEl) {
         : act === 'upgrade' ? `${WEAPONS[id].name} → L${r.level}`
         : `+${r.rounds} rounds`,
       );
+      if (act === 'buy' && weaponCore) {
+        // V2-F scope root cause: buying a weapon now EQUIPS it. The shop
+        // core only owns (§4.4 law — the core stays gate-driven), so the old
+        // flow left the current weapon on the Pip after a Longlook purchase:
+        // RMB silently no-oped (setScope requires the Longlook) and the owner
+        // read the dead binding as "broken". The viewmodel flips with it.
+        weaponCore.select(id);
+        if (viewModel) viewModel.setWeapon(id);
+      }
       updateBuildHud();
     } else {
       shopSay(SHOP_REASON[r.reason] ?? r.reason);
@@ -1380,6 +1449,7 @@ async function bootIsland() {
       island: interior.world,
       spawn: interior.enterSpawn,
       yaw: interior.enterYaw,
+      canRequestLock: () => !shopOpen, // V2-F: the shop panel owns the mouse
     });
     interiorPlayer.setEnabled(false);
     // The FPS controller — inert until the view manager puts us in FPS view
@@ -1408,6 +1478,7 @@ async function bootIsland() {
         z: spawnZ,
       },
       yaw: Math.atan2(-(gateMeta.x - spawnX), -(gateMeta.z - spawnZ)),
+      canRequestLock: () => !shopOpen, // V2-F: the shop panel owns the mouse
     });
     homePlayer = player; // the island controller — exit swaps `player` back
     addLandmarkMeshes();
@@ -1582,6 +1653,13 @@ function startRun() {
   viewModel.setWeapon(weaponCore.current);
   pickupMeshes = createPickupMeshes({ scene, island, modelLoader });
   enemySkin = createEnemySkin({ scene, island, lightsProvider: () => structWorld.lights(), modelLoader });
+  // V2-F presence (§1.10, D50 + owner report): the TD player body and the
+  // damage-state health bars — run-level view systems, torn down with the
+  // rest below. The body is procedural (no asset loads); the bars ride the
+  // static #healthbars container.
+  playerBody = createPlayerBody();
+  scene.add(playerBody.group);
+  if (healthBarsEl) healthBars = createHealthBars(healthBarsEl);
   // P6 tower combat (§2.3): the three-free core emits one event per shot
   // (§4.3 stats, D14 destruction via the structure world); the FX layer
   // turns events into the §4.9 visible meshes (D20). Combat runs BEFORE
@@ -1631,6 +1709,13 @@ function destroyRun() {
   if (pickupMeshes) pickupMeshes.destroy();
   if (viewModel) viewModel.destroy();
   if (towerFx) towerFx.destroy();
+  // V2-F: the presence layer dies with the run (no zombie body/bars across
+  // the restart cycles — the G11-class rule the HUD teardown below follows).
+  if (playerBody) playerBody.dispose();
+  if (healthBars) healthBars.dispose();
+  playerBody = null;
+  healthBars = null;
+  rangeRing.visible = false;
   enemySkin = null;
   pickupMeshes = null;
   viewModel = null;
@@ -2091,7 +2176,10 @@ renderer.domElement.addEventListener(
 /**
  * Longlook 4× scope (§4.4, §1.2): RMB held in FPS view with the Longlook in
  * hand divides the camera fov; the viewmodel hides while scoped. Any other
- * weapon (or leaving FPS view) drops the scope.
+ * weapon (or leaving FPS view) drops the scope. V2-F: the scope sight
+ * overlay (#scopeoverlay — vignette + reticle) rides the same switch, so the
+ * zoom is unmistakable; the caller gates the "can scope" check (the mousedown
+ * handler gives feedback when the current weapon cannot).
  */
 function setScope(on) {
   const want = Boolean(on) && weaponCore != null && weaponCore.current === 'longlook';
@@ -2100,6 +2188,7 @@ function setScope(on) {
   camera.fov = want ? BASE_FOV / WEAPONS.longlook.scopeX : BASE_FOV;
   camera.updateProjectionMatrix();
   if (viewModel) viewModel.setScoped(want);
+  if (scopeOverlayEl) scopeOverlayEl.classList.toggle('on', want && viewManager.mode === 'fps');
 }
 
 // Drag: grab-the-map pan in TD view (§1.2). Pixels convert to ground metres
@@ -2107,9 +2196,15 @@ function setScope(on) {
 // build mode is engaged (§1.5), LMB is the build action instead — the ghost
 // never drags the map; RMB cancels ghost/hammer (§1.2). In FPS view (P7) LMB
 // fires the weapon (held = automatic fire at the §4.4 rate) and RMB scopes.
+// D49 (§1.2 Mouse row): RMB DRAG in TD orbits the rig — free azimuth 360°,
+// elevation clamped 20–85° in the manager; the scope stays FPS-only, so the
+// two RMB roles never collide (the view gate decides which view is live).
 let dragging = false;
+let orbiting = false;
 let lastX = 0;
 let lastY = 0;
+let lastOrbitX = 0;
+let lastOrbitY = 0;
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (uiMode !== 'game') return; // P8: overlays own the screen — no fire/drag/build
   if (e.button === 0) {
@@ -2135,7 +2230,22 @@ renderer.domElement.addEventListener('mousedown', (e) => {
       builder.cancel();
       updateBuildHud();
     } else if (viewManager.mode === 'fps') {
-      setScope(true);
+      // §4.4 scope — with the V2-F feedback law: the old binding no-oped
+      // silently whenever the current weapon was not the Longlook (the owner
+      // bought it and RMB "did nothing" — the shop never equipped it either;
+      // both halves are fixed). Feedback now names the fix.
+      if (weaponCore && weaponCore.current === 'longlook') {
+        setScope(true);
+      } else if (weaponCore && weaponCore.owned.has('longlook')) {
+        flashTip('4× scope — equip the Longlook (Q)');
+      } else if (weaponCore) {
+        flashTip('4× scope — the Longlook, at the cottage shop');
+      }
+    } else if (viewManager.mode === 'td') {
+      // D49: RMB hold-drag orbits the TD rig.
+      orbiting = true;
+      lastOrbitX = e.clientX;
+      lastOrbitY = e.clientY;
     }
   }
 });
@@ -2154,6 +2264,19 @@ renderer.domElement.addEventListener('mousemove', (e) => {
   );
 });
 window.addEventListener('mousemove', (e) => {
+  if (orbiting) {
+    // D49: RMB drag orbits — drag right swings the rig so the world follows
+    // the cursor (the pan's grab-the-map law, rotated), drag up lifts the
+    // camera toward top-down. Sensitivity + signs are feel values; the
+    // clamps are the law (manager.orbitBy: elevation 20–85°, azimuth free).
+    viewManager.orbitBy(
+      -(e.clientX - lastOrbitX) * TD_ORBIT_AZ_SENS,
+      -(e.clientY - lastOrbitY) * TD_ORBIT_EL_SENS,
+    );
+    lastOrbitX = e.clientX;
+    lastOrbitY = e.clientY;
+    return; // the orbit consumes the move — no drag-pan under it
+  }
   if (!dragging) return;
   const mpp = tdMetersPerPixel(
     viewManager.zoom,
@@ -2164,11 +2287,16 @@ window.addEventListener('mousemove', (e) => {
   lastX = e.clientX;
   lastY = e.clientY;
 });
-window.addEventListener('mouseup', () => {
+window.addEventListener('mouseup', (e) => {
   dragging = false;
+  if (e.button === 2) orbiting = false;
 });
 window.addEventListener('blur', () => {
   dragging = false;
+  orbiting = false;
+  setScope(false); // a held RMB must not survive a window switch — the stuck
+  // scope was the other half of "broken": blur ate the mouseup, and the fov
+  // stayed divided with no way back except another RMB cycle.
 });
 
 // Read-only probe hook so browser gates can assert boot/view state (§ house
@@ -2198,6 +2326,17 @@ window.GERANIUM = {
   },
   get viewMode() {
     return viewManager.mode;
+  },
+  // V2-F presence probes (read-only; the gates read/measure the scene objects
+  // these return — the D50 draw-call delta, the bar counts, the range ring).
+  get playerBody() {
+    return playerBody;
+  },
+  get healthBars() {
+    return healthBars;
+  },
+  get rangeRing() {
+    return rangeRing;
   },
   get zoom() {
     return viewManager.zoom;
@@ -2487,6 +2626,12 @@ window.GERANIUM = {
   get shopOpen() {
     return shopOpen; // D35 [10f]: the shop panel stays reachable inside
   },
+  // V2-F: the shop's own open/close function — the gates drive the REAL buy
+  // click path through it (the auto-equip fix lives in the click handler, so
+  // a probe that only calls shop.buy() would miss it).
+  get toggleShop() {
+    return toggleShop;
+  },
   get dayCycle() {
     return dayCycle;
   },
@@ -2550,6 +2695,82 @@ window.GERANIUM = {
     return cottage;
   },
 };
+
+// --- V2-F presence layer (§1.10, D49/D50 + the owner's readability report) --
+// Three view-side readers of the live state, one per frame — they read, they
+// never simulate:
+//   1. the D50 player body — a low-poly figure with the lantern at the
+//      player's map position, TD view only (in FPS the viewmodel IS the
+//      body, and the camera sits inside the figure's head);
+//   2. the placement range ring — the armed tower's L1 range (the §4.3
+//      catalog, the same source the tooltip/panel read) flat under the aim
+//      tile, both views while the ghost is engaged (§1.10: building works
+//      in both);
+//   3. the damage-state health bars — mobs + bosses + towers with
+//      0 < hp < maxHp, TD view only (§1.10 lists HP bars under the TD view;
+//      the owner report extends the law to towers, which boss smashes and
+//      Sapper detonations damage, D14). A bar appears once the entity takes
+//      damage and hides at full HP / death.
+function updatePresence() {
+  const mode = viewManager.mode;
+  if (playerBody && player) {
+    playerBody.update(player.state.pos, player.yaw);
+    playerBody.setVisible(mode !== 'fps');
+  }
+  if (rangeRing) {
+    const engaged = Boolean(builder && builder.ghost.engaged && builder.ghost.armed);
+    // Single source: the SAME catalog reader the ghost tooltip uses
+    // (towerDisplayStats → t.combat.range). Reading the catalog directly
+    // missed the combat block and silently hid the ring for every tower.
+    const range = engaged ? towerDisplayStats(builder.ghost.armed, 1).range : null;
+    if (engaged && range != null && aimTile && island) {
+      rangeRing.position.set(
+        aimTile.x + 0.5,
+        island.surfaceY(aimTile.x, aimTile.z) + 0.06,
+        aimTile.z + 0.5,
+      );
+      rangeRing.scale.set(range, 1, range);
+      rangeRing.visible = true;
+    } else {
+      rangeRing.visible = false;
+    }
+  }
+  if (healthBars) {
+    const show = mode !== 'fps' && director && !runOver;
+    if (!show) {
+      healthBars.setVisible(false);
+    } else {
+      const entries = [];
+      for (const e of director.enemies) {
+        if (!(e.hp > 0) || !(e.maxHp > 0) || e.hp >= e.maxHp) continue;
+        const y = enemySkin ? enemySkin.renderYOf(e) : 0;
+        entries.push({
+          x: e.x,
+          y: y + (e.boss ? 1.5 : 0.7),
+          z: e.z,
+          hp: e.hp,
+          maxHp: e.maxHp,
+          kind: e.boss ? 'boss' : 'mob',
+        });
+      }
+      if (structWorld && island) {
+        for (const s of structWorld.structures()) {
+          if (s.broken || !(s.hp > 0) || !(s.maxHp > 0) || s.hp >= s.maxHp) continue;
+          entries.push({
+            x: s.x,
+            y: island.surfaceY(Math.floor(s.x), Math.floor(s.z)) + 2.1,
+            z: s.z,
+            hp: s.hp,
+            maxHp: s.maxHp,
+            kind: 'tower',
+          });
+        }
+      }
+      healthBars.setVisible(entries.length > 0);
+      if (entries.length > 0) healthBars.update(entries, camera, renderer);
+    }
+  }
+}
 
 // --- main loop ---------------------------------------------------------------
 let lastMs = performance.now();
@@ -2632,6 +2853,7 @@ renderer.setAnimationLoop((nowMs) => {
   updateBuildHud(); // coins/tower-count fresh from any source (signature-guarded)
   updatePalette(); // §1.13 (D27): palette visibility + armed highlight
   updateTowerPanel(); // §1.13 (D27): selected-tower panel (TD click / hammer aim)
+  updatePresence(); // V2-F: D50 body + range ring + damage-state HP bars
 
   // The P5/P6 wave sim (§2.3): structures sync from the builder registry,
   // the tower combat core fires (D20 events → FX meshes), the director

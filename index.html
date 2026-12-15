@@ -165,6 +165,51 @@
     background: rgba(255, 224, 138, .9); pointer-events: none;
   }
   #crosshair[hidden] { display: none; }
+  /* V2-F: the Longlook 4× scope sight (§4.4/§1.2) — vignette + reticle
+     shown while RMB is held in FPS view; the zoom itself is the camera
+     fov ÷ 4 (main.js setScope). Pure overlay, pointer-events none — the
+     held RMB keeps driving the paths underneath. The owner's "RMB for
+     scope sight is broken": the binding was intact; the shop never equipped
+     the bought weapon and the silent no-op gave no feedback (fixed in
+     main.js) — this overlay makes the scope unmistakable when it works. */
+  #scopeoverlay { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 24; }
+  #scopeoverlay.on { display: block; }
+  #scopeoverlay .sc-vig {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 50% 50%,
+      rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 30vmin,
+      rgba(0, 0, 0, .85) 33vmin, rgba(0, 0, 0, .97) 38vmin, #000 44vmin);
+  }
+  #scopeoverlay .sc-ring {
+    position: absolute; top: 50%; left: 50%; width: 62vmin; height: 62vmin;
+    margin: -31vmin 0 0 -31vmin; border-radius: 50%;
+    border: 2px solid rgba(10, 12, 14, .9);
+    box-shadow: 0 0 0 1px rgba(210, 235, 210, .25), inset 0 0 26px rgba(0, 0, 0, .55);
+  }
+  #scopeoverlay .sc-ch { position: absolute; background: rgba(222, 246, 222, .8); }
+  #scopeoverlay .sc-l { top: 50%; left: calc(50% - 29vmin); width: 27vmin; height: 1px; margin-top: -.5px; }
+  #scopeoverlay .sc-r { top: 50%; left: calc(50% + 2vmin); width: 27vmin; height: 1px; margin-top: -.5px; }
+  #scopeoverlay .sc-t { left: 50%; top: calc(50% - 29vmin); height: 27vmin; width: 1px; margin-left: -.5px; }
+  #scopeoverlay .sc-b { left: 50%; top: calc(50% + 2vmin); height: 27vmin; width: 1px; margin-left: -.5px; }
+  #scopeoverlay .sc-dot {
+    position: absolute; top: 50%; left: 50%; width: 3px; height: 3px;
+    margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: rgba(255, 224, 138, .95);
+  }
+  /* V2-F: damage-state health bars (owner report; §1.10 TD law extended to
+     mobs + bosses + towers) — a bar appears once the entity takes damage and
+     hides at full HP / death. Pooled DOM overlay (src/view/healthbars.js),
+     TD view only. */
+  #healthbars { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+  #healthbars[hidden] { display: none; }
+  .hbar {
+    position: absolute; left: 0; top: 0; width: 34px; height: 5px;
+    margin: -9px 0 0 -17px; background: rgba(8, 10, 14, .82);
+    border: 1px solid rgba(226, 240, 226, .4); border-radius: 2px;
+  }
+  .hbar .hbarfill { height: 100%; width: 100%; border-radius: 1px; background: #e05545; }
+  .hbar-boss { width: 58px; height: 7px; margin: -11px 0 0 -29px; }
+  .hbar-boss .hbarfill { background: #f0a83c; }
+  .hbar-tower .hbarfill { background: #7dd87d; }
   /* §1.11 cottage shop panel (P7): F near the cottage. */
   #shop {
     position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -259,6 +304,8 @@
 <div id="dayhud" hidden><span id="dayinfo"></span></div>
 <div id="weaphud" hidden><span id="weaponname"></span><span id="weaponammo"></span><span id="weaphint"></span></div>
 <div id="crosshair" hidden></div>
+<div id="scopeoverlay"><div class="sc-vig"></div><div class="sc-ring"></div><div class="sc-ch sc-l"></div><div class="sc-ch sc-r"></div><div class="sc-ch sc-t"></div><div class="sc-ch sc-b"></div><div class="sc-dot"></div></div>
+<div id="healthbars" hidden></div>
 <div id="shop" hidden>
   <div id="shoptitle"><span>Cottage shop</span><span id="shopcoins"></span><button id="shopclose">×</button></div>
   <div id="shoprows"></div>
