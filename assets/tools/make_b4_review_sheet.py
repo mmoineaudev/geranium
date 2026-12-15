@@ -30,9 +30,10 @@ rows = {r["id"]: r for r in man["entities"]}
 CAP = (2500, 3.0)
 
 CW, CH, LABEL = 800, 600, 56          # cell + label band
+TITLE = 24                            # per-family amber title band (loop advances y by this too)
 HEADER = 90
 W = 3 * CW
-H = HEADER + len(FAMILIES) * (CH + LABEL)
+H = HEADER + len(FAMILIES) * (TITLE + CH + LABEL)
 sheet = Image.new("RGB", (W, H), (24, 26, 30))
 d = ImageDraw.Draw(sheet)
 d.text((16, 14), "GERANIUM B4 — four new D54 towers (SPEC v2.0 §4.3) — _a 3/4 views, 800x600, Cycles CPU 32spp",
@@ -45,7 +46,7 @@ d.text((16, 66), "commit 8a8d6ef · validator PASS (79 rows) · owner_review pen
 y = HEADER
 for fam, title in FAMILIES:
     d.text((16, y + 8), title, fill=(255, 210, 120))
-    y += 24
+    y += TITLE
     for lvl in (1, 2, 3):
         eid = "tower_%s_l%d" % (fam, lvl)
         r = rows[eid]
