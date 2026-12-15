@@ -3,8 +3,8 @@
 // Three-free: G8 gates the exact code main.js runs (and the P7 browser smoke
 // drives the same core through the view layer). Owns:
 //   - the loadout: owned weapons, the current weapon, per-weapon
-//     { level, mag, reserve } (§4.4 stats; upgrades +25 % dmg per level,
-//     cottage only — the shop lands levels through setLevel)
+//     { level, mag, reserve } (§4.4 stats; upgrades +50 % dmg per level —
+//     D57, cottage only — the shop lands levels through setLevel)
 //   - firing: rate gating, spread cones (Chatter 6°, Thumper 10° — golden-angle
 //     sampling inside the published cone, deterministic, no RNG), hit-scan
 //     against enemy hitboxes (§4.4 amber hitbox laws in constants.js),

@@ -275,17 +275,22 @@ export const BEACON_DAWN_INCOME = 10; // §1.6/§1.11: +10 coins at every dawn (
 // Weapon kit (§4.4 catalog, §1.7, D10/D15 — added at P7; G8 diffs the table
 // cell-by-cell against §4.4 parsed live from SPEC.html, doc↔code drift alarm)
 //
-// Upgrade law (§4.4/§1.11): "+25 % damage per level (L2, L3), cottage only"
-// — additive on base: L2 ×1.25, L3 ×1.50. Pip has no upgrade row (§4.4 "—").
-// Ammo (D15): reload draws from the reserve; resupply at the cottage costs
-// coins per round (§4.4 "Ammo ¢/rnd"); the reserve cap bounds the sink.
+// Upgrade law (§4.4/§1.11, D57): "+50 % damage per level (L2, L3), cottage
+// only" — additive on base: L2 ×1.50, L3 ×2.00 (was +25 %/level at D21;
+// owner: "multiply by 2 the damage improvement per weapon upgrade"). Base
+// damage UNCHANGED pending the owner's re-test. Pip has no upgrade row (§4.4 "—").
+// Ammo (D15; D56): reload draws from the reserve; resupply at the cottage
+// costs coins per round (§4.4 "Ammo ¢/rnd") — D56 halved the per-round
+// prices, rounded half-up to integers: Chatter 1 · Thumper 2 · Longlook 3 ·
+// Geranium 13 (the cheapest price cannot halve under the integer rule);
+// the reserve cap bounds the sink.
 // Pip's reserve is infinite (§1.7) — reserveCap Infinity, no resupply cost.
 // --------------------------------------------------------------------------
 
 export const WEAPON_ORDER = Object.freeze(['pip', 'chatter', 'thumper', 'longlook', 'geranium']);
 
-/** §4.1 weapon-upgrade law: +25 % damage per level, additive (L2, L3). */
-export const UPG_DMG_PER_LEVEL = 0.25;
+/** §4.1 weapon-upgrade law: +50 % damage per level, additive (L2, L3) — D57. */
+export const UPG_DMG_PER_LEVEL = 0.5;
 
 /**
  * §4.4 weapon catalog. Dmg cells carry the published shapes:
@@ -313,7 +318,7 @@ export const WEAPONS = Object.freeze({
     name: 'Thumper', price: 220,
     dmg: 9, pellets: 8, rate: 1.1, dps: 79, // "8×9 pellets"; 79 = point-blank, all pellets (§4.4 *)
     mag: 6, reserveCap: 48, reloadS: 2.4,
-    ammoCPerRound: 4, upgCosts: Object.freeze([280, 450]),
+    ammoCPerRound: 2, upgCosts: Object.freeze([280, 450]), // D56: 4 halved
     spreadDeg: 10, // "the spread cone (10°)" (§4.4 note)
     knockbackM: 4, // §1.7: "4 m knockback — can shove enemies off ledges"
   }),
@@ -321,7 +326,7 @@ export const WEAPONS = Object.freeze({
     name: 'Longlook', price: 300,
     dmg: 60, pellets: 1, rate: 0.8, dps: 48,
     mag: 5, reserveCap: 30, reloadS: 2.0,
-    ammoCPerRound: 6, upgCosts: Object.freeze([380, 600]),
+    ammoCPerRound: 3, upgCosts: Object.freeze([380, 600]), // D56: 6 halved
     spreadDeg: 0, // marksman rifle — no cone
     headshotMul: 2, // "×2 headshot (120)" (§1.7)
     pierce: 2, // "pierces 2 bodies" — <amber> read: first body + 2 pierces = 3 max hits
@@ -331,7 +336,7 @@ export const WEAPONS = Object.freeze({
     name: 'Geranium', price: 500,
     dmg: 120, pellets: 1, rate: 0.5, dps: 60,
     mag: 1, reserveCap: 12, reloadS: 3.0,
-    ammoCPerRound: 25, upgCosts: Object.freeze([600, 900]),
+    ammoCPerRound: 13, upgCosts: Object.freeze([600, 900]), // D56: 25 halved → 12.5 → 13 half-up
     spreadDeg: 0,
     splashDmg: 60, splashR: 3, // "120 direct + 60 splash r3" (§4.4)
     selfKnockR: 3, // "inside 3 m your own blast knocks you back" (§4.4 note)

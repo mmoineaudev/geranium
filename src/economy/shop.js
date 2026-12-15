@@ -3,8 +3,8 @@
 // Three-free: G9 gates the exact code main.js runs. The shop is the third
 // coin sink after towers and upgrades (§1.11):
 //   buy      — weapon purchase at the §4.4 price (Pip is the free starter)
-//   upgrade  — the §4.4 "Upg L2 / L3" column (+25 % dmg per level, cottage
-//              only; Pip has no upgrade row — §4.4 "—")
+//   upgrade  — the §4.4 "Upg L2 / L3" column (+50 % dmg per level — D57,
+//              cottage only; Pip has no upgrade row — §4.4 "—")
 //   resupply — paid ammo (D15): per-round prices × rounds, NEVER past the
 //              reserve cap (the cap bounds the sink); Pip's reserve is
 //              infinite and costs nothing (§1.7)

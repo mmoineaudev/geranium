@@ -12,9 +12,10 @@
 //   [2] conservation over 20 simulated days: every coin movement replays
 //       start + Σ credits − Σ debits == coins after EVERY op; no negative
 //       balances; spent/earned cross-check the log
-//   [3] paid-ammo caps (D15): resupply never crosses the reserve cap, costs
-//       exactly rounds × the §4.4 per-round price, failed buys move nothing,
-//       Pip's reserve is infinite and free
+//   [3] paid-ammo caps (D15; D56 prices): resupply never crosses the reserve
+//       cap, costs exactly rounds × the §4.4 per-round price (the D56
+//       integers: Chatter 1 · Thumper 2 · Longlook 3 · Geranium 13), failed
+//       buys move nothing, Pip's reserve is infinite and free
 //   [4] day-income band (§1.6/O3/R11): §4.7 counts + ranges and the §4.1
 //       day-income row parsed live from SPEC.html; the typical-sweep income
 //       curve stays in the published 599–1066 band (D39 re-derivation: the
@@ -401,7 +402,7 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
   else if (poor.builder.debit(999999) !== false || poor.builder.coins !== 10) bBad('atomicity: debit past the balance moved coins');
   else ok('atomicity (D15): insufficient coins refuses — no coins, ownership, level or ledger entry moves; balances never go negative');
 
-  if (bad === 0) ok('shop law: §4.4 prices, +25 % upgrade chain to L3 then max, resupply capped at the reserve cap at the published ¢/rnd, Pip free/∞');
+  if (bad === 0) ok('shop law: §4.4 prices (D56 ammo 1/2/3/13), +50 % upgrade chain to L3 then max (D57), resupply capped at the reserve cap at the published ¢/rnd, Pip free/∞');
   check(bad === 0, bad === 0 ? 'G9 [3] paid-ammo caps GREEN' : `resupply caps: ${bad} violation(s)`);
 }
 

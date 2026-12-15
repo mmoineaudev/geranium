@@ -33,7 +33,8 @@
 //       Thumper 10°), Thumper 4 m knockback ≥ 3 m, Longlook pierce 2 + ×2
 //       headshot band, Geranium 120 + 60 splash r3 + D10 self-knock (shove
 //       shape, no player-damage path), ammo law (D15: mags/reserves/caps,
-//       Pip infinite), +25 %/level upgrade law, petals via sourceKind 'fps'
+//       Pip infinite; D56 per-round prices), +50 %/level upgrade law (D57),
+//       petals via sourceKind 'fps'
 //
 // The scene-graph half of D20 ("counted in the scene graph") is asserted in
 // the P6 browser smoke — src/towers/fx.js turns these events into pooled
@@ -1605,10 +1606,10 @@ if (failures > 0) {
     if (ammoBad === 0) ok('ammo law (D15): mags drain into reserves, reloads draw exactly one mag, caps bound the sinks, Pip ∞');
   }
 
-  // --- [10h] Upgrade law: +25 % per level (L2 ×1.25, L3 ×1.50) -------------
+  // --- [10h] Upgrade law: +50 % per level (L2 ×1.50, L3 ×2.00) — D57 --------
   {
     let upgBad = 0;
-    if (UPG_DMG_PER_LEVEL !== 0.25) { upgBad++; fail(`upgrade law: UPG_DMG_PER_LEVEL ${UPG_DMG_PER_LEVEL} ≠ 0.25 (§4.4)`); }
+    if (UPG_DMG_PER_LEVEL !== 0.5) { upgBad++; fail(`upgrade law: UPG_DMG_PER_LEVEL ${UPG_DMG_PER_LEVEL} ≠ 0.5 (§4.4, D57)`); }
     const core = createWeaponCore({ terrainY: () => 0 });
     for (const id of WEAPON_ORDER) {
       const base = WEAPONS[id].dmg;
@@ -1620,14 +1621,14 @@ if (failures > 0) {
       core.setLevel(id, 9); // clamps at 3
       const clamped = core.stateOf(id).level;
       if (!near(l1, base, 1e-9)) { upgBad++; fail(`upgrade: ${id} L1 ${l1} ≠ base ${base}`); }
-      else if (!near(l2, base * 1.25, 1e-9)) { upgBad++; fail(`upgrade: ${id} L2 ${l2} ≠ ${base * 1.25} (+25 %)`); }
-      else if (!near(l3, base * 1.5, 1e-9)) { upgBad++; fail(`upgrade: ${id} L3 ${l3} ≠ ${base * 1.5} (+50 %)`); }
+      else if (!near(l2, base * 1.5, 1e-9)) { upgBad++; fail(`upgrade: ${id} L2 ${l2} ≠ ${base * 1.5} (+50 %)`); }
+      else if (!near(l3, base * 2.0, 1e-9)) { upgBad++; fail(`upgrade: ${id} L3 ${l3} ≠ ${base * 2.0} (+100 %)`); }
       else if (clamped !== 3) { upgBad++; fail(`upgrade: ${id} level clamped to ${clamped} (want 3)`); }
     }
     // Pip has no upgrade row (§4.4 "—") — the shop refuses it (G9 asserts the
     // refusal end-to-end); here the catalog shape is pinned.
     if (WEAPONS.pip.upgCosts) { upgBad++; fail('upgrade: Pip carries an upgCosts row (§4.4 "—")'); }
-    if (upgBad === 0) ok('upgrade law: +25 %/level additive (L2 ×1.25, L3 ×1.50) on all 5 weapons, clamped at L3, Pip has no row');
+    if (upgBad === 0) ok('upgrade law: +50 %/level additive (L2 ×1.50, L3 ×2.00 — D57) on all 5 weapons, clamped at L3, Pip has no row');
   }
 
   // --- [10i] Petals: weapons fire sourceKind 'fps' → 100 % on the boss -----
@@ -1646,7 +1647,7 @@ if (failures > 0) {
   }
 
   check(bad === 0, bad === 0
-    ? 'P7 weapons: §4.4 doc↔code, DPS ±5 % ×5, rate, cones 6°/10°, knockback 4 m, pierce 2 + ×2 HS, splash r3, D10 shove shape, ammo D15, +25 %/level'
+    ? 'P7 weapons: §4.4 doc↔code, DPS ±5 % ×5, rate, cones 6°/10°, knockback 4 m, pierce 2 + ×2 HS, splash r3, D10 shove shape, ammo D15/D56, +50 %/level (D57)'
     : `weapons: ${bad} violation(s)`);
 }
 
