@@ -638,6 +638,7 @@ let lastWaveHud = '';
 function updateWaveHud() {
   if (!director || !cottage || !waveHud) return;
   waveHud.hidden = false;
+  if (waveBtnsEl) waveBtnsEl.hidden = false; // D51: the buttons ride the run HUD
   let waveText;
   if (director.wave === 0) waveText = 'Enter — ring the wave';
   else if (director.phase === 'running') {
@@ -665,26 +666,62 @@ function updateWaveHud() {
   seedsEl.textContent = seedText;
 }
 
-// --- D38 (§1.2 V row, §1.10): sim-speed indicator ------------------------------
-// "x2" / "x5" beside the wave text — the chip is view-independent DOM, so it
+// --- D38/D52 (§1.2 V row, §1.10): sim-speed indicator + BUTTON ----------------
+// "x2"… "x5" beside the wave text — the chip is view-independent DOM, so it
 // reads in BOTH views; x1 shows nothing (clean default). Written from the
-// real V key path AND every frame (signature-guarded), so a restart can
-// never stale it.
+// real V key path, the HUD speed button, every reset (D52 FPS switch) AND
+// every frame (signature-guarded), so a restart can never stale it.
 const speedHudEl = document.getElementById('speedhud');
+const speedBtnEl = document.getElementById('btnspeed');
 let lastSpeedHud = -1;
 
 function updateSpeedHud() {
-  if (!speedHudEl) return;
   const speed = simClock.speed;
   if (speed === lastSpeedHud) return;
   lastSpeedHud = speed;
-  if (speed === 1) {
-    speedHudEl.hidden = true;
-    speedHudEl.textContent = '';
-  } else {
-    speedHudEl.hidden = false;
-    speedHudEl.textContent = `x${speed}`;
+  if (speedHudEl) {
+    if (speed === 1) {
+      speedHudEl.hidden = true;
+      speedHudEl.textContent = '';
+    } else {
+      speedHudEl.hidden = false;
+      speedHudEl.textContent = `x${speed}`;
+    }
   }
+  // D52: the BUTTON carries its own state — the multiplier rides the label
+  // at x2–x5; at x1 the label reads "Speed" (the clean-default law: the
+  // multiplier shows nowhere at x1; the button itself stays visible so the
+  // cycle can always be started).
+  if (speedBtnEl) speedBtnEl.textContent = speed === 1 ? 'Speed' : `Speed ×${speed}`;
+}
+
+// --- D51/D52 (§1.13): the HUD wave buttons ------------------------------------
+// View-independent DOM — click-enabled in BOTH views (same law as the chips).
+// The buttons run the SAME functions the key path runs (ringWaveOrStack /
+// skipDuskNow above, simClock.cycleSpeed for speed) — one law, two entry
+// points, nothing to drift. The overlay guard mirrors the key handler.
+const waveBtnsEl = document.getElementById('wavebtns');
+const btnWaveEl = document.getElementById('btnwave');
+const btnDuskEl = document.getElementById('btndusk');
+
+if (btnWaveEl) {
+  btnWaveEl.addEventListener('click', () => {
+    if (uiMode !== 'game') return; // an overlay owns the screen — inert
+    ringWaveOrStack();
+  });
+}
+if (btnDuskEl) {
+  btnDuskEl.addEventListener('click', () => {
+    if (uiMode !== 'game') return;
+    skipDuskNow();
+  });
+}
+if (speedBtnEl) {
+  speedBtnEl.addEventListener('click', () => {
+    if (uiMode !== 'game') return;
+    simClock.cycleSpeed(); // D52: the button cycles the SAME law as V
+    updateSpeedHud();
+  });
 }
 
 // --- §1.13 (D27): next-wave composition preview — ALWAYS visible ---------------
@@ -733,6 +770,63 @@ function updateWavePreview() {
   lastWavePrevSig = sig;
   wavePrevEl.hidden = false;
   wavePrevEl.innerHTML = parts.join('');
+}
+
+// --- D51 (§1.13): the HUD wave buttons — ONE law, two click paths ----------
+// The buttons are view-independent DOM (both views, §1.13), but they run the
+// EXACT functions the key path runs — no second implementation to drift:
+//   Call wave   → ringWaveOrStack() — the Enter equivalent (§1.2/D12/D32)
+//   Skip sunset → skipDuskNow()     — ends the remaining dusk (D51)
+// The key handler (action === 'callWave') calls ringWaveOrStack() too.
+
+/** §1.2/D12 (P7): Enter rings the BELL — the day ends into the 60 s dusk,
+ *  the wave pours in when dusk runs out (day.js owns the flow).
+ *  D32 (owner: "Player should be able to stak waves by pressing enter
+ *  several times"): at dusk or night Enter instead STACKS the next wave —
+ *  it rings immediately on top of the running field (spawn overlap is the
+ *  point), the queue is unlimited, and dawn still waits for every stacked
+ *  wave to clear (§4.2). Auto serialization is untouched: the dusk_ended
+ *  handoff still starts exactly one wave per night (wave n = day n).
+ *  D53: every ring here is wave activity — the idle accumulator restarts. */
+function ringWaveOrStack() {
+  if (!dayCycle || cottage.destroyed) return;
+  if (dayCycle.phase === 'day') {
+    dayCycle.ringBell(); // ringBell resets the D53 idle timer internally
+    updateDayHud();
+    return;
+  }
+  if (dayCycle.phase !== 'dusk' && dayCycle.phase !== 'night') return;
+  if (!director) return;
+  // Dusk with an empty field rings TODAY's wave early (wave n = day n);
+  // once a wave runs — or today's already rung and cleared — the stack
+  // continues the sequence at nextWave.
+  const n =
+    dayCycle.phase === 'dusk' && director.phase !== 'running' && director.wave < dayCycle.day
+      ? dayCycle.day
+      : director.nextWave;
+  director.stackWave(n);
+  dayCycle.noteWaveActivity(); // D53: stacking is wave activity
+  updateWaveHud();
+  updateDayHud();
+  updateWavePreview();
+}
+
+/** D51 (§1.3): "Skip sunset" — ends the REMAINING dusk immediately,
+ *  INDEPENDENT of the wave call (owner: the game "is too slow sometimes").
+ *  day.js skipDusk() fires the same dusk_ended handoff the window expiry
+ *  runs, so the wave pours in and the auto serialization holds (a wave rung
+ *  early during the dusk is never rung twice). Outside the dusk window: a
+ *  no-op with a tip — the button never rings a wave by itself. */
+function skipDuskNow() {
+  if (!dayCycle || cottage.destroyed) return;
+  if (dayCycle.phase !== 'dusk') {
+    flashTip(dayCycle.phase === 'day' ? 'No sunset yet — the day is still up' : 'The sunset has passed');
+    return;
+  }
+  dayCycle.skipDusk(); // dusk_ended → the skin's guard starts today's wave
+  updateDayHud();
+  updateWaveHud();
+  updateWavePreview();
 }
 
 // --- P7 weapon + day HUD, cottage shop (§1.2, §1.11, §4.7) ------------------
@@ -1602,8 +1696,9 @@ function startRun() {
         // D32: a wave rung early during dusk (stacked) can clear before
         // dusk_ended flips the cycle to night — the field is clear, so run
         // the dusk window out now (its guard sees today's wave already rung
-        // and stays silent) and hand off to dawn as usual.
-        if (dayCycle.phase === 'dusk') dayCycle.update(dayCycle.duskT + 0.001, null);
+        // and stays silent) and hand off to dawn as usual. D51: the same
+        // "end the dusk now" law the Skip sunset button runs — one method.
+        if (dayCycle.phase === 'dusk') dayCycle.skipDusk();
         const beaconIncome = structWorld.dawn();
         if (beaconIncome > 0) {
           builder.credit(beaconIncome, 'dawn:beacon');
@@ -1638,6 +1733,11 @@ function startRun() {
         applyBuff(ev.buffId, true);
       } else if (ev.kind === 'buff_expired') {
         applyBuff(ev.buffId, false);
+      } else if (ev.kind === 'idle_triggered') {
+        // D53: 120 s of day with no wave activity — the cycle ends on its
+        // own. day.js already rung the bell (the NORMAL dusk runs, then the
+        // wave); the tip is the player-facing explanation.
+        flashTip('No wave activity — the day ends on its own');
       } else if (ev.kind === 'dusk_ended') {
         // D12: dusk over → the wave pours in (wave n = day n). D32: a wave
         // rung early during dusk is never rung twice — the guard keys off
@@ -1645,6 +1745,7 @@ function startRun() {
         // quiet and the auto pacing (one wave per night) is unchanged.
         if (!cottage.destroyed && director.phase !== 'running' && director.wave < ev.day) {
           director.startWave(ev.day);
+          dayCycle.noteWaveActivity(); // D53: the auto wave start is activity too
         }
       }
     },
@@ -1739,6 +1840,8 @@ function destroyRun() {
   lastPaletteSig = '';
   lastWavePrevSig = '';
   if (wavePrevEl) wavePrevEl.hidden = true;
+  // D51: the wave buttons die with the run — no zombie HUD across restarts.
+  if (waveBtnsEl) waveBtnsEl.hidden = true;
   structWorld = null;
   towerCombat = null;
   director = null;
@@ -2078,6 +2181,11 @@ window.addEventListener('keydown', (e) => {
     if (!player) return;
     if (viewManager.mode === 'transition' && viewManager.transitionTo === 'fps') {
       player.setEnabled(true);
+      // D52 (§1.2 V row — owner ruling): switching TD → FPS resets the sim
+      // speed to x1 ("switching to fps view puts it back to 1"). The cycle
+      // law itself is untouched; the FPS→TD direction keeps the multiplier.
+      simClock.resetSpeed();
+      updateSpeedHud();
     } else {
       player.setEnabled(false);
     }
@@ -2086,11 +2194,12 @@ window.addEventListener('keydown', (e) => {
     simClock.toggle();
     if (timeStopChip) timeStopChip.hidden = !simClock.stopped;
   } else if (action === 'cycleSpeed') {
-    // D38 (§1.2 V row, §1.10): V cycles the sim speed x1 → x2 → x5 → x1.
+    // D38/D52 (§1.2 V row, §1.10): V cycles the sim speed
+    // x1 → x2 → x3 → x4 → x5 → x1 (D52 amends D38's three-step cycle).
     // Fixed-tick substeps — the loop runs N steps per frame, never a
-    // multiplied dt (the tick laws + determinism stay valid). P / overlays
-    // keep precedence: a frozen clock takes 0 steps at any multiplier, so
-    // the freeze always wins while it holds.
+    // multiplied dt (the tick laws + determinism stay valid at EVERY N).
+    // P / overlays keep precedence: a frozen clock takes 0 steps at any
+    // multiplier, so the freeze always wins while it holds.
     e.preventDefault();
     simClock.cycleSpeed();
     updateSpeedHud();
@@ -2109,34 +2218,8 @@ window.addEventListener('keydown', (e) => {
       updateBuildHud();
     }
   } else if (action === 'callWave') {
-    // §1.2/D12 (P7): Enter rings the BELL — the day ends into the 60 s dusk,
-    // the wave pours in when dusk runs out (day.js owns the flow).
-    // D32 (owner: "Player should be able to stak waves by pressing enter
-    // several times"): at dusk or night Enter instead STACKS the next wave —
-    // it rings immediately on top of the running field (spawn overlap is the
-    // point), the queue is unlimited, and dawn still waits for every stacked
-    // wave to clear (§4.2). Auto serialization is untouched: the dusk_ended
-    // handoff above still starts exactly one wave per night (wave n = day n).
     e.preventDefault();
-    if (!dayCycle || cottage.destroyed) return;
-    if (dayCycle.phase === 'day') {
-      dayCycle.ringBell();
-      updateDayHud();
-      return;
-    }
-    if (dayCycle.phase !== 'dusk' && dayCycle.phase !== 'night') return;
-    if (!director) return;
-    // Dusk with an empty field rings TODAY's wave early (wave n = day n);
-    // once a wave runs — or today's already rung and cleared — the stack
-    // continues the sequence at nextWave.
-    const n =
-      dayCycle.phase === 'dusk' && director.phase !== 'running' && director.wave < dayCycle.day
-        ? dayCycle.day
-        : director.nextWave;
-    director.stackWave(n);
-    updateWaveHud();
-    updateDayHud();
-    updateWavePreview();
+    ringWaveOrStack();
   } else if (action === 'reload') {
     // §1.2 (P7): R reloads — draws from the reserve (D15).
     e.preventDefault();

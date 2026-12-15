@@ -49,8 +49,8 @@
 //       was applied and every weapon pointed at the player (the owner's
 //       "first weapon has its handle reversed" — the Pip, the starter they
 //       saw first). The assertion is numeric per weapon, every run.
-//   [12] D38 sim speed (§1.2 V row, §1.10): x1 → x2 → x5 → x1 on physical
-//       KeyV (D17 map + a §1.2 doc-drift parse); FIXED-TICK SUBSTEPS —
+//   [12] D38/D52 sim speed (§1.2 V row, §1.10): x1 → x2 → x3 → x4 → x5 → x1
+//       on physical KeyV (D17 map + a §1.2 doc-drift parse); FIXED-TICK SUBSTEPS —
 //       the clock cycle law, the tick laws at xN (tick +N·frames, simTime
 //       += N·dt — never a multiplied dt) and the P-precedence (a frozen
 //       clock returns 0 at ANY multiplier); a determinism probe on the REAL
@@ -112,18 +112,19 @@ import {
 } from '../../src/view/manager.js';
 import { createSimClock, SIM_SPEEDS } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
-// D38 determinism probe: the REAL three-free wave core (the exact modules
-// main.js runs) against the committed island — G7's fixture pattern.
+// D38/D52 determinism probe (shared with G7 [10]): the REAL three-free wave
+// core (the exact modules main.js runs) against the committed island, driven
+// through the real sim clock in the exact main.js batch shape — one probe
+// law, no drift between the two gates.
+import { runWaveCoreAtSpeed, compareDeterminism } from './lib/wavecore-determinism.mjs';
+// [10] D35 interior window: the committed island decode (the same data file
+// the game loads).
 import { decodeIslandData } from '../../src/world/island.js';
 // D43 cottage walls: the exact three-free wrapper + kernel + mover the game
 // runs (G5 [10j] asserts the walls on the real code path, pure Node).
 import { withCottageWalls, COTTAGE_SHELL } from '../../src/world/cottage-walls.js';
 import { createVoxelCollision } from '../../src/world/collision.js';
 import { createMover, PLAYER_HALF } from '../../src/player/movement.js';
-import { createCorridor } from '../../src/enemies/corridor.js';
-import { damageEnemy } from '../../src/enemies/types.js';
-import { createWaveDirector } from '../../src/enemies/waves.js';
-import { createCottage } from '../../src/enemies/cottage.js';
 import {
   TOWERS,
   TOWER_ORDER,
@@ -2188,12 +2189,15 @@ function newManager(over = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// [12] D38 sim speed (§1.2 V row, §1.10): x1 → x2 → x5 → x1 on physical
-//      KeyV, FIXED-TICK SUBSTEPS (no dt multiplication), P-precedence, the
-//      HUD indicator, and a determinism probe on the real wave core: the
-//      same seed + the same scripted step sequence at x1 vs x5 must land
-//      byte-identical states. The browser half drives the REAL key path and
-//      measures the tick ratio in both views (G5's harness pattern).
+// [12] D38/D52 sim speed (§1.2 V row, §1.10): x1 → x2 → x3 → x4 → x5 → x1
+//      on physical KeyV (D52 amends D38's three-step cycle), FIXED-TICK
+//      SUBSTEPS (no dt multiplication), P-precedence, the HUD indicator +
+//      BUTTON, the TD → FPS reset-to-x1 law, and a determinism probe on the
+//      real wave core: the same seed + the same scripted step sequence at
+//      x1 vs x3/x4/x5 must land byte-identical states (determinism holds at
+//      EVERY N — D52). The browser half drives the REAL key path and the
+//      real button path and measures the tick ratio in both views (G5's
+//      harness pattern).
 // ---------------------------------------------------------------------------
 
 // --- [12a–d] pure Node: the map, the cycle law, the tick laws, the probe ---
@@ -2213,30 +2217,33 @@ function newManager(over = {}) {
     }
   }
   // Doc↔code drift alarm, G5 [1] style: the §1.2 controls table must carry
-  // the V row with the published cycle — doc and code cannot drift.
+  // the V row with the published D52 cycle — doc and code cannot drift.
   {
     const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
     const m = spec.match(/<tr><td><code>V<\/code><\/td><td>([^]*?)<\/td><\/tr>/);
     if (!m) {
       fail('[12a] SPEC §1.2 has no <code>V</code> controls row (D38 doc-drift alarm)');
-    } else if (!m[1].includes('x2') || !m[1].includes('x5') || !m[1].includes('x1')) {
-      fail(`[12a] §1.2 V row does not carry the published cycle x1 → x2 → x5: ${m[1].slice(0, 80)}`);
+    } else if (!m[1].includes('x1') || !m[1].includes('x2') || !m[1].includes('x3') || !m[1].includes('x4') || !m[1].includes('x5') || !m[1].includes('D52')) {
+      fail(`[12a] §1.2 V row does not carry the published D52 cycle x1 → x2 → x3 → x4 → x5 → x1: ${m[1].slice(0, 80)}`);
     } else {
-      ok('[12a] SPEC §1.2 V row == the code cycle (x1 → x2 → x5 → x1) — drift alarm clear');
+      ok('[12a] SPEC §1.2 V row == the code cycle (x1 → x2 → x3 → x4 → x5 → x1, D52) — drift alarm clear');
     }
   }
 
-  // [12b] The cycle law: SIM_SPEEDS = [1, 2, 5]; x1 is the clean default.
-  if (SIM_SPEEDS.length !== 3 || SIM_SPEEDS[0] !== 1 || SIM_SPEEDS[1] !== 2 || SIM_SPEEDS[2] !== 5) {
-    fail(`SIM_SPEEDS = ${JSON.stringify(SIM_SPEEDS)} ≠ [1, 2, 5] (D38)`);
+  // [12b] The cycle law (D52 amends D38): SIM_SPEEDS = [1, 2, 3, 4, 5];
+  // x1 is the clean default.
+  if (JSON.stringify(SIM_SPEEDS) !== JSON.stringify([1, 2, 3, 4, 5])) {
+    fail(`SIM_SPEEDS = ${JSON.stringify(SIM_SPEEDS)} ≠ [1, 2, 3, 4, 5] (D38/D52)`);
   } else {
     const c = createSimClock();
     const seq = [c.speed];
-    seq.push(c.cycleSpeed(), c.cycleSpeed(), c.cycleSpeed(), c.cycleSpeed());
-    if (JSON.stringify(seq) !== JSON.stringify([1, 2, 5, 1, 2])) {
-      fail(`cycle law broken: ${seq.join(' → ')} ≠ 1 → 2 → 5 → 1 → 2`);
+    seq.push(c.cycleSpeed(), c.cycleSpeed(), c.cycleSpeed(), c.cycleSpeed(), c.cycleSpeed());
+    if (JSON.stringify(seq) !== JSON.stringify([1, 2, 3, 4, 5, 1])) {
+      fail(`cycle law broken: ${seq.join(' → ')} ≠ 1 → 2 → 3 → 4 → 5 → 1`);
+    } else if (c.resetSpeed() !== 1 || c.speed !== 1) {
+      fail(`resetSpeed (D52 TD → FPS law) did not return to x1: speed=${c.speed}`);
     } else {
-      ok('[12b] cycle law: x1 → x2 → x5 → x1 (SIM_SPEEDS frozen [1, 2, 5], x1 the clean default)');
+      ok('[12b] cycle law: x1 → x2 → x3 → x4 → x5 → x1 (SIM_SPEEDS frozen [1, 2, 3, 4, 5], x1 the clean default); resetSpeed lands x1 (D52)');
     }
   }
 
@@ -2253,7 +2260,8 @@ function newManager(over = {}) {
       ok(`[12c] tick law at x2: 10 fixed steps → tick +10, simTime += 10·dt (${c.simTime.toFixed(4)} s — exact float accumulation, no dt multiplication)`);
     }
     // Freeze precedence AT x5: step() returns 0, tick + simTime invariant.
-    c.cycleSpeed(); // x5
+    c.cycleSpeed(); c.cycleSpeed(); c.cycleSpeed(); // x3 → x4 → x5 (D52 cycle)
+    if (c.speed !== 5) fail(`[12c] internal: cycle did not reach x5 (at x${c.speed})`);
     c.stop();
     const tickAt = c.tick;
     const timeAt = c.simTime;
@@ -2274,151 +2282,45 @@ function newManager(over = {}) {
 
   // [12d] Determinism probe — the REAL wave core (committed island +
   // corridor + director + cottage, the exact modules main.js runs), driven
-  // through the REAL sim clock in the EXACT main.js batch shape (the clock
-  // steps N× per frame, then the systems run N×). Scripted input is keyed
-  // on the UPDATE index — a fixed position in the step sequence, identical
-  // at any speed (the real game's input is event-driven and arrives between
+  // through the REAL sim clock in the EXACT main.js batch shape — via the
+  // SHARED probe (tools/gates/lib/wavecore-determinism.mjs; G7 [10] runs
+  // the same module — one probe law, no drift). Scripted input is keyed on
+  // the UPDATE index — a fixed position in the step sequence, identical at
+  // any speed (the real game's input is event-driven and arrives between
   // frames; the probe scripts at fixed positions in the update sequence —
   // that is exactly what "same seed + same step sequence" means). Stack
   // wave 2 at update 60, wave 3 at update 180, 10 damage on the field
-  // leader every 120 updates. x1 vs x5 over 21 600 fixed steps (360 s sim):
-  // every checkpoint byte-identical — the frame grouping cannot leak into
-  // the sim (no hidden frame/real-time coupling in the wave core).
+  // leader every 120 updates. D52: x1 vs x3/x4/x5 over 21 600 fixed steps
+  // (360 s sim) — every checkpoint byte-identical at EVERY N: the frame
+  // grouping cannot leak into the sim.
   const TOTAL = 21600;
-  const makeStack = () => {
-    const isl = decodeIslandData(
-      JSON.parse(readFileSync(join(ROOT, 'data', 'island.json'), 'utf8')),
+  const failBefore12d = failures;
+  const runBase = runWaveCoreAtSpeed(1, { total: TOTAL });
+  const detOthers = [];
+  for (const n of [3, 4, 5]) {
+    const run = runWaveCoreAtSpeed(n, { total: TOTAL });
+    const v = compareDeterminism(runBase, run);
+    if (!v.ok) {
+      if (v.reason === 'tick') {
+        fail(`[12d] probe did not reach ${TOTAL} steps: x1 ${runBase.clock.tick}, x${n} ${run.clock.tick}`);
+      } else if (v.reason === 'simTime') {
+        fail(`[12d] simTime diverged: x1 ${runBase.clock.simTime} ≠ x${n} ${run.clock.simTime}`);
+      } else if (v.reason === 'count') {
+        fail(`[12d] checkpoint count diverged: x1 ${v.countA} ≠ x${n} ${v.countB}`);
+      } else {
+        fail(`[12d] state diverged at checkpoint ${v.firstDiff} (tick ${(v.firstDiff + 1) * 3600}) — x1 vs x${n}: the speed multiplier leaked into the sim`);
+      }
+    }
+    detOthers.push({ n, frames: run.frames });
+  }
+  if (failures === failBefore12d) {
+    const fin = JSON.parse(runBase.checkpoints[runBase.checkpoints.length - 1]);
+    ok(
+      `[12d] determinism: x1 vs x3/x4/x5 — ${runBase.checkpoints.length} checkpoints byte-identical over ${TOTAL} fixed steps (360 s sim) at EVERY N (D52): ` +
+      `phase=${fin.phase} wave=${fin.wave} cleared=${fin.cleared} ledger=${fin.ledger} cottage=${fin.cottageHp} leaks=${fin.leaks.length} kills=${fin.coins.length} field=${fin.enemies.length} — ` +
+      `scripted input at fixed positions in the step sequence (stacks @60/180, damage @every 120 updates); ` +
+      `x1 ${runBase.frames} vs x3 ${detOthers[0].frames} vs x4 ${detOthers[1].frames} vs x5 ${detOthers[2].frames} frames — the frame grouping cannot leak into the sim`,
     );
-    const corridor = createCorridor(isl);
-    const world = {
-      cottagePos: { x: corridor.end.x, z: corridor.end.z },
-      barricadeAhead: () => null,
-      damageBarricade: () => {},
-      destroyBarricade: () => {},
-      nearestTower: () => null,
-      damageTower: () => {},
-    };
-    const cottage = createCottage();
-    const leaks = [];
-    const coins = [];
-    let waveEnds = 0;
-    const dir = createWaveDirector({
-      corridor,
-      world,
-      onCoin: (n) => coins.push(n),
-      onLeak: (e, dmg) => {
-        leaks.push(dmg);
-        cottage.applySiege(dmg);
-      },
-      onWaveEnd: () => waveEnds++,
-    });
-    return { dir, cottage, leaks, coins, waveEnds: () => waveEnds };
-  };
-  const enemySnap = (dir) =>
-    dir.enemies.map((e) => ({
-      type: e.type, boss: e.boss, bossId: e.bossId, wave: e.wave,
-      hp: e.hp, maxHp: e.maxHp, speed: e.speed, slowPct: e.slowPct, slowT: e.slowT,
-      freezeT: e.freezeT, burnT: e.burnT, burnDps: e.burnDps, speedMul: e.speedMul,
-      dist: e.dist, lateral: e.lateral, x: e.x, z: e.z, dirX: e.dirX, dirZ: e.dirZ,
-      state: e.state, stateT: e.stateT, dead: e.dead, leaked: e.leaked,
-      detonated: e.detonated, generation: e.generation,
-    }));
-  const runAtSpeed = (speed) => {
-    const clock = createSimClock();
-    while (clock.speed !== speed) clock.cycleSpeed();
-    const stack = makeStack();
-    stack.dir.startWave(1);
-    const checkpoints = [];
-    let updates = 0; // position in the step sequence — identical in both runs
-    let stacked2 = false;
-    let stacked3 = false;
-    let lastDmgBucket = -1;
-    let frames = 0;
-    while (clock.tick < TOTAL) {
-      // The EXACT main.js D38 batch: the clock steps N× per frame, then the
-      // systems run N× with the fixed dt.
-      let simSteps = 0;
-      for (let s = 0; s < clock.speed; s++) {
-        const stepped = clock.step(DT);
-        if (stepped === 0) break;
-        simSteps++;
-      }
-      const passes = simSteps > 0 ? simSteps : 1;
-      const passDt = simSteps > 0 ? DT : 0;
-      for (let p = 0; p < passes; p++) {
-        // Scripted input keyed on the update index — the same position in
-        // the step sequence at any speed (see the section header).
-        if (updates >= 60 && !stacked2) {
-          stacked2 = true;
-          stack.dir.stackWave(2);
-        }
-        if (updates >= 180 && !stacked3) {
-          stacked3 = true;
-          stack.dir.stackWave(3);
-        }
-        const bucket = Math.floor(updates / 120);
-        if (bucket > lastDmgBucket) {
-          lastDmgBucket = bucket;
-          const e = stack.dir.enemies.find((q) => !q.dead && !q.leaked);
-          if (e) damageEnemy(e, 10);
-        }
-        stack.dir.update(passDt);
-        updates++;
-      }
-      frames++;
-      if (clock.tick % 3600 === 0) {
-        checkpoints.push(JSON.stringify({
-          tick: clock.tick,
-          simTime: clock.simTime,
-          phase: stack.dir.phase,
-          wave: stack.dir.wave,
-          cleared: stack.dir.cleared,
-          ledger: stack.dir.coinLedger,
-          cottageHp: stack.cottage.hp,
-          leaks: stack.leaks,
-          coins: stack.coins,
-          waveEnds: stack.waveEnds(),
-          enemies: enemySnap(stack.dir),
-        }));
-      }
-    }
-    checkpoints.push(JSON.stringify({
-      tick: clock.tick,
-      simTime: clock.simTime,
-      phase: stack.dir.phase,
-      wave: stack.dir.wave,
-      cleared: stack.dir.cleared,
-      ledger: stack.dir.coinLedger,
-      cottageHp: stack.cottage.hp,
-      leaks: stack.leaks,
-      coins: stack.coins,
-      waveEnds: stack.waveEnds(),
-      enemies: enemySnap(stack.dir),
-    }));
-    return { checkpoints, clock, stack, frames };
-  };
-  const runA = runAtSpeed(1);
-  const runB = runAtSpeed(5);
-  if (runA.clock.tick !== TOTAL || runB.clock.tick !== TOTAL) {
-    fail(`[12d] probe did not reach ${TOTAL} steps: x1 ${runA.clock.tick}, x5 ${runB.clock.tick}`);
-  } else if (runA.clock.simTime !== runB.clock.simTime) {
-    fail(`[12d] simTime diverged: x1 ${runA.clock.simTime} ≠ x5 ${runB.clock.simTime}`);
-  } else if (runA.checkpoints.length !== runB.checkpoints.length) {
-    fail(`[12d] checkpoint count diverged: ${runA.checkpoints.length} ≠ ${runB.checkpoints.length}`);
-  } else {
-    let firstDiff = -1;
-    for (let i = 0; i < runA.checkpoints.length; i++) {
-      if (runA.checkpoints[i] !== runB.checkpoints[i]) {
-        firstDiff = i;
-        break;
-      }
-    }
-    if (firstDiff >= 0) {
-      fail(`[12d] state diverged at checkpoint ${firstDiff} (tick ${(firstDiff + 1) * 3600}) — the speed multiplier leaked into the sim`);
-    } else {
-      const fin = JSON.parse(runA.checkpoints[runA.checkpoints.length - 1]);
-      ok(`[12d] determinism: x1 vs x5 — ${runA.checkpoints.length} checkpoints byte-identical over ${TOTAL} fixed steps (360 s sim): phase=${fin.phase} wave=${fin.wave} cleared=${fin.cleared} ledger=${fin.ledger} cottage=${fin.cottageHp} leaks=${fin.leaks.length} kills=${fin.coins.length} field=${fin.enemies.length} — scripted input at fixed positions in the step sequence (stacks @60/180, damage @every 120 updates); x1 ${runA.frames} frames vs x5 ${runB.frames} frames — the frame grouping cannot leak into the sim`);
-    }
   }
 }
 
@@ -2479,8 +2381,8 @@ function newManager(over = {}) {
     );
     await sleep(1200); // steady state
 
-    // [12e] The real V key path: x1 → x2 → x5 → x1, the HUD chip beside the
-    // wave text (view-independent DOM — both views), x1 clean.
+    // [12e] The real V key path: x1 → x2 → x3 → x4 → x5 → x1 (D52), the HUD
+    // chip beside the wave text (view-independent DOM — both views), x1 clean.
     const boot = await probe();
     if (boot.speed !== 1 || !boot.chip.hidden) {
       fail(`[12e] boot is not the clean x1 default: speed=${boot.speed} chip=${JSON.stringify(boot.chip)}`);
@@ -2488,7 +2390,7 @@ function newManager(over = {}) {
       ok('[12e] boot: x1 default, the speed chip shows NOTHING (clean default)');
     }
     const cycle = [];
-    for (const want of [2, 5, 1]) {
+    for (const want of [2, 3, 4, 5, 1]) {
       await page.keyboard.press('v');
       await sleep(250);
       const s = await probe();
@@ -2496,12 +2398,14 @@ function newManager(over = {}) {
     }
     const cycleOk =
       cycle[0].speed === 2 && !cycle[0].chip.hidden && cycle[0].chip.text === 'x2' &&
-      cycle[1].speed === 5 && !cycle[1].chip.hidden && cycle[1].chip.text === 'x5' &&
-      cycle[2].speed === 1 && cycle[2].chip.hidden;
+      cycle[1].speed === 3 && !cycle[1].chip.hidden && cycle[1].chip.text === 'x3' &&
+      cycle[2].speed === 4 && !cycle[2].chip.hidden && cycle[2].chip.text === 'x4' &&
+      cycle[3].speed === 5 && !cycle[3].chip.hidden && cycle[3].chip.text === 'x5' &&
+      cycle[4].speed === 1 && cycle[4].chip.hidden;
     if (!cycleOk) {
       fail(`[12e] V cycle/HUD mismatch: ${JSON.stringify(cycle)}`);
     } else {
-      ok('[12e] the real V key path cycles x1 → x2 → x5 → x1; the chip reads "x2"/"x5" beside the wave text and hides at x1');
+      ok('[12e] the real V key path cycles x1 → x2 → x3 → x4 → x5 → x1 (D52); the chip reads "x2"…"x5" beside the wave text and hides at x1');
     }
 
     // [12f] Tick invariance in BOTH views: at xN the sim time advances
@@ -2580,6 +2484,131 @@ function newManager(over = {}) {
       fail(`[12g] ticks did not resume at x${resumed.speed}: Δtick ${dTick} ≠ ${resumed.speed}×${dFrames}`);
     } else {
       ok(`[12g] unpause: ticks resume at the pending multiplier — Δtick ${dTick} = x${resumed.speed}×${dFrames} frames`);
+    }
+
+    // [12i] D52 + D51 (G5 amendment): the HUD speed BUTTON cycles the same
+    // law in BOTH views on the REAL click path, the TD → FPS switch resets
+    // the multiplier to x1 (owner: "switching to fps view puts it back to
+    // 1") while FPS → TD keeps it (one-way law), and the wave buttons are
+    // visible DOM on the real click path. State-independent: the block
+    // normalizes through the button itself before each assertion. The full
+    // state-pinned button-law block (bell at day / skip sunset / stack at
+    // night) is G7 [11].
+    {
+      const btns = () =>
+        page.evaluate(() => ({
+          speed: window.GERANIUM.simSpeed,
+          chip: {
+            hidden: document.getElementById('speedhud').hidden,
+            text: document.getElementById('speedhud').textContent,
+          },
+          btnText: document.getElementById('btnspeed').textContent,
+          waveBtnsHidden: document.getElementById('wavebtns').hidden,
+          btnWave: document.getElementById('btnwave').textContent,
+          btnDusk: document.getElementById('btndusk').textContent,
+          dayPhase: window.GERANIUM.dayPhase,
+          wave: window.GERANIUM.wave,
+          stack: window.GERANIUM.director ? window.GERANIUM.director.stackCount : -1,
+        }));
+      const clickSpeed = async () => {
+        await page.click('#btnspeed');
+        await sleep(150);
+        return btns();
+      };
+      const normalizeX1 = async () => {
+        for (let i = 0; i < 6; i++) {
+          const s = await btns();
+          if (s.speed === 1) return s;
+          await clickSpeed();
+        }
+        return btns();
+      };
+      // Back to TD first (the FPS → TD direction must NOT reset — asserted
+      // below with a known state); TD clicks run unlocked.
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(() => window.GERANIUM.viewMode === 'td', null, { timeout: 15000 });
+      await sleep(300);
+      // D51 presence: the button row rides the run HUD, published labels.
+      const pres = await btns();
+      if (pres.waveBtnsHidden || pres.btnWave !== 'Call wave' || pres.btnDusk !== 'Skip sunset') {
+        fail(`[12i] D51 buttons missing/mislabelled in TD: ${JSON.stringify(pres)}`);
+      } else {
+        await normalizeX1();
+        const atX2 = await clickSpeed(); // known TD state: x2
+        if (atX2.speed !== 2) {
+          fail(`[12i] internal: button did not reach x2 (at x${atX2.speed})`);
+        } else {
+          // TD x2 → Tab → FPS: the D52 reset must land x1.
+          await page.keyboard.press('Tab');
+          await page.waitForFunction(() => window.GERANIUM.viewMode === 'fps', null, { timeout: 15000 });
+          await sleep(400); // the 0.4 s flight lands
+          const inFps = await btns();
+          if (inFps.speed !== 1 || !inFps.chip.hidden || inFps.btnText !== 'Speed') {
+            fail(`[12i] D52 FPS-switch reset broken: TD x2 → FPS speed=${inFps.speed} chip=${JSON.stringify(inFps.chip)} label="${inFps.btnText}" (want x1, chip hidden, "Speed")`);
+          } else {
+            // The button cycles in FPS view too. The pointer lock (if the
+            // headless browser granted it on the Tab gesture) retargets
+            // mouse events to the canvas — release it the way the player
+            // does (Esc), then click.
+            await page.evaluate(() => {
+              if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+            });
+            await sleep(150);
+            const fpsClick = await clickSpeed();
+            if (fpsClick.speed !== 2 || fpsClick.chip.text !== 'x2' || fpsClick.btnText !== 'Speed ×2') {
+              fail(`[12i] FPS-view button click broken: ${JSON.stringify({ speed: fpsClick.speed, chip: fpsClick.chip, btnText: fpsClick.btnText })}`);
+            } else {
+              // FPS x2 → Tab → TD: the one-way law — the multiplier is KEPT.
+              await page.keyboard.press('Tab');
+              await page.waitForFunction(() => window.GERANIUM.viewMode === 'td', null, { timeout: 15000 });
+              await sleep(400);
+              const backInTd = await btns();
+              if (backInTd.speed !== 2 || backInTd.chip.text !== 'x2') {
+                fail(`[12i] FPS → TD must NOT reset (one-way D52 law): speed=${backInTd.speed} (want x2 kept)`);
+              } else {
+                // The deterministic TD cycle on the real click path:
+                // x2 → x3 → x4 → x5 → x1 (wrap; chip hidden at x1).
+                await normalizeX1();
+                const tdCycle = [];
+                for (const want of [2, 3, 4, 5, 1]) {
+                  tdCycle.push({ want, ...(await clickSpeed()) });
+                }
+                const tdOk =
+                  tdCycle[0].speed === 2 && tdCycle[0].chip.text === 'x2' && tdCycle[0].btnText === 'Speed ×2' &&
+                  tdCycle[1].speed === 3 && tdCycle[1].chip.text === 'x3' && tdCycle[1].btnText === 'Speed ×3' &&
+                  tdCycle[2].speed === 4 && tdCycle[2].chip.text === 'x4' && tdCycle[2].btnText === 'Speed ×4' &&
+                  tdCycle[3].speed === 5 && tdCycle[3].chip.text === 'x5' && tdCycle[3].btnText === 'Speed ×5' &&
+                  tdCycle[4].speed === 1 && tdCycle[4].chip.hidden && tdCycle[4].btnText === 'Speed';
+                if (!tdOk) {
+                  fail(`[12i] TD button cycle/chip/label mismatch: ${JSON.stringify(tdCycle.map((c) => ({ want: c.want, speed: c.speed, chip: c.chip, btnText: c.btnText })))}`);
+                } else {
+                  // D51 on the real click path (robust): clicking Call wave
+                  // runs the D12/D32 law through the click — at day it rings
+                  // the bell (day → dusk); should a slow harness have drifted
+                  // the D53 auto-trigger already, the click stacks instead.
+                  // Either way the wave system MUST respond to the click.
+                  const before = await btns();
+                  await page.click('#btnwave');
+                  await sleep(300);
+                  const after = await btns();
+                  const bellOk = before.dayPhase === 'day' && after.dayPhase === 'dusk' && after.wave === 0;
+                  const stackOk = after.wave + after.stack > before.wave + before.stack;
+                  if (!bellOk && !stackOk) {
+                    fail(`[12i] Call wave click did nothing: before=${JSON.stringify({ p: before.dayPhase, w: before.wave, s: before.stack })} after=${JSON.stringify({ p: after.dayPhase, w: after.wave, s: after.stack })}`);
+                  } else {
+                    ok(
+                      `[12i] D52 HUD speed button: TD cycle x1→x2→x3→x4→x5→x1 on the real click path (chip + label track, chip hidden at x1); ` +
+                      `TD x2 → Tab → FPS resets to x1 (chip hidden, label "Speed"); FPS x2 → Tab → TD keeps x2 (one-way law); ` +
+                      `the button cycles in FPS view too (x2 on click); ` +
+                      `D51 Call wave click answered through the real click path (${bellOk ? 'day → dusk bell' : 'stacked/wave rang'})`,
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
 
     // [12h] console-error sweep over the whole D38 window (G11 style).
@@ -3213,6 +3242,6 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x5 → x1, fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x5, 7 checkpoints byte-identical over 21 600 fixed steps), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), zero console errors, §1.10 constants match the doc, V2-F (D49/D50): orbit core reproduces the P3 nadir boot pose bit-exactly, elevation clamps hold exactly at 20°/85° under Node + real-drag abuse, azimuth free 360° wrapped + finite, pan screen-relative at any azimuth, drag-pan foreshortens 1/sin(el), §1.2 Mouse/Right-click + D49/D50 drift alarms clear; under chromium: RMB orbits in TD with zero scope cross-talk, D50 body at the player feet with the draw-call delta on toggle == its mesh count and hidden in FPS, the scope chain end-to-end (shop open releases the pointer lock, the real Buy click auto-equips the Longlook, RMB hold fov 60→15 + sight overlay, RMB drag in FPS never orbits, release restores), the placement range ring scales from the §4.3 catalog combat.range[0] and hides on cancel, health bars: none at full HP / bar on first damage (tower via the real damageStructure path, mob in a live wave, boss kind wide bar), zero console errors.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38/D52 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x3 → x4 → x5 → x1 (D52 amends D38), fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x3/x4/x5, 7 checkpoints byte-identical over 21 600 fixed steps at EVERY N — the shared probe G7 [10] runs), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), the HUD speed BUTTON cycles x1–x5 in both views on the real click path + TD → FPS resets to x1 (FPS → TD keeps it) + the D51 wave buttons answer on the real click path ([12i]), zero console errors, §1.10 constants match the doc, V2-F (D49/D50): orbit core reproduces the P3 nadir boot pose bit-exactly, elevation clamps hold exactly at 20°/85° under Node + real-drag abuse, azimuth free 360° wrapped + finite, pan screen-relative at any azimuth, drag-pan foreshortens 1/sin(el), §1.2 Mouse/Right-click + D49/D50 drift alarms clear; under chromium: RMB orbits in TD with zero scope cross-talk, D50 body at the player feet with the draw-call delta on toggle == its mesh count and hidden in FPS, the scope chain end-to-end (shop open releases the pointer lock, the real Buy click auto-equips the Longlook, RMB hold fov 60→15 + sight overlay, RMB drag in FPS never orbits, release restores), the placement range ring scales from the §4.3 catalog combat.range[0] and hides on cancel, health bars: none at full HP / bar on first damage (tower via the real damageStructure path, mob in a live wave, boss kind wide bar), zero console errors.',
 );
 process.exit(0);

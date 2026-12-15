@@ -242,7 +242,8 @@ export function waveRow(n) {
 // Economy (§4.1, §4.7, §1.11)
 // --------------------------------------------------------------------------
 
-export const DAY_LENGTH_S = 240; // §4.1: day ≈ 4 min, or until bell/Enter (D12)
+export const DAY_LENGTH_S = 240; // §4.1: day ≈ 4 min, or until bell/Enter (D12); D53: STAYS 240 (owner: "let's keep 240")
+export const IDLE_TRIGGER_S = 120; // §4.1/D53: the SEPARATE idle auto-trigger — 120 s with no wave activity during the DAY phase ends the cycle on its own (the normal 60 s dusk still runs; the bell stays the ceiling, the idle timer the floor)
 export const DUSK_LENGTH_S = 60; // §4.1: dusk window (D12) <amber>
 export const COTTAGE_HP = 100; // §4.1: no base-game repair <amber>
 export const START_COINS = 200; // §4.1 <amber> — NOT income: the starting grant, D40: 50 → 200 (owner: "approve the start at 200 coin"; ×4)

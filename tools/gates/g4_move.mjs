@@ -649,7 +649,7 @@ const island = decodeIslandData(
     Space: 'jump',
     Tab: 'toggleView', // P3 (§1.2): switch FPS ↔ TD view
     KeyP: 'toggleTimeStop', // P3 (§1.2): time stop (§1.10)
-    KeyV: 'cycleSpeed', // D38 (§1.2): sim speed — x1 → x2 → x5 → x1 (§1.10)
+    KeyV: 'cycleSpeed', // D38/D52 (§1.2): sim speed — x1 → x2 → x3 → x4 → x5 → x1 (§1.10)
     Digit1: 'arm1', // P4 (§1.2): arm tower ghost for palette slots 1–7 (§1.5)
     Digit2: 'arm2',
     Digit3: 'arm3',

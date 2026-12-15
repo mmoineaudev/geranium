@@ -24,9 +24,20 @@
 // "+25 % coins earned next day") multiplies the NEXT day's foraging
 // earnings (<amber>: foraging only — night bounties flow through the
 // director, G9 asserts the multiplier on the foraging stream it owns).
+//
+// D53 (idle auto-trigger — §1.3, §4.1): DAY_LENGTH_S STAYS 240 (owner
+// correction); a SEPARATE IDLE_TRIGGER_S = 120 s timer accumulates during
+// the DAY phase only and resets on any wave activity (noteWaveActivity /
+// every bell ring / every dawn). When it fires the cycle ends on its own:
+// idle_triggered → the NORMAL dusk window runs in full (no skip on
+// auto-trigger — the owner ruling) → dusk_ended → the wave. The idle timer
+// is the FLOOR of the day; the bell (F / Enter / HUD button, D12/D51) is
+// the CEILING. G7 [9] gates the timer law, the reset law and the
+// dusk-then-wave composition.
 
 import {
   DUSK_LENGTH_S,
+  IDLE_TRIGGER_S,
   STASH_COUNT,
   STASH_COIN_MIN,
   STASH_COIN_MAX,
@@ -79,6 +90,7 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
   let day = 1;
   let phase = 'day'; // day | dusk | night
   let duskT = 0;
+  let idleT = 0; // D53: the idle auto-trigger accumulator (day phase only)
   let nextId = 1;
 
   // §4.7 daily pickups — repopulated at every dawn.
@@ -223,11 +235,13 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
     return { ok: true, coins };
   }
 
-  /** Bell/Enter (§1.2/D12): day → the dusk window. Uncollected buffs fade. */
+  /** Bell/Enter (§1.2/D12): day → the dusk window. Uncollected buffs fade.
+   *  Any bell ring is wave activity — it resets the D53 idle timer. */
   function ringBell() {
     if (phase !== 'day') return { ok: false, reason: 'not_day', phase };
     phase = 'dusk';
     duskT = duskS;
+    idleT = 0; // D53: wave activity — the idle accumulator restarts from zero
     let faded = 0;
     for (const p of buffs) {
       if (p.state === 'fresh') {
@@ -247,9 +261,22 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
     return { ok: true, duskS, faded };
   }
 
-  /** Advance the loop by dt sim-seconds; playerPos drives the forage radius. */
+  /** Advance the loop by dt sim-seconds; playerPos drives the forage radius.
+   *  D53: during the DAY phase the idle auto-trigger accumulates — at
+   *  IDLE_TRIGGER_S it ends the cycle on its own (idle_triggered → ringBell,
+   *  so the NORMAL dusk window runs in full; the countdown itself starts on
+   *  the NEXT tick, so duskT reads exactly duskS at the trigger). */
   function update(dt, playerPos) {
     if (!(dt > 0)) return phase;
+    if (phase === 'day') {
+      idleT += dt;
+      if (idleT >= IDLE_TRIGGER_S) {
+        idleT = 0;
+        emit({ kind: 'idle_triggered', day });
+        ringBell(); // D53: no dusk skip on auto-trigger — the normal window runs
+        return phase;
+      }
+    }
     if (phase === 'dusk') {
       duskT -= dt;
       if (duskT <= 0) {
@@ -282,6 +309,7 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
   function dawn(beaconIncome = 0) {
     if (phase !== 'night') return { ok: false, reason: 'not_night', phase };
     phase = 'day';
+    idleT = 0; // D53: every dawn restarts the idle accumulator — a fresh day
     if (active.war_bloom) {
       active.war_bloom = false;
       emit({ kind: 'buff_expired', buffId: 'war_bloom' });
@@ -299,11 +327,35 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
     return { ok: true, day };
   }
 
+  /** D53 (§4.1): ANY wave activity resets the idle accumulator — the timer
+   *  is the floor of an UNTOUCHED day; a player or the director touching the
+   *  wave system restarts the 120 s. The skin calls this from the wave
+   *  entry points (stack rings, auto wave starts); bell rings and dawns
+   *  reset it internally. */
+  function noteWaveActivity() {
+    idleT = 0;
+  }
+
+  /** D51 (§1.3 — "Skip sunset"): end the remaining dusk IMMEDIATELY,
+   *  independently of the wave call. The dusk_ended handoff fires exactly
+   *  as it does when the window runs out (the skin's guard keeps the auto
+   *  serialization — one wave per night), so a wave rung early during the
+   *  dusk is never rung twice. Outside the dusk window this is a no-op. */
+  function skipDusk() {
+    if (phase !== 'dusk') return { ok: false, reason: 'not_dusk', phase };
+    duskT = 0;
+    phase = 'night';
+    emit({ kind: 'dusk_ended', day }); // the skin starts the wave here
+    return { ok: true, day };
+  }
+
   return {
     update,
     ringBell,
     mine,
     dawn,
+    noteWaveActivity,
+    skipDusk,
     /** Renderer/HUD read: every pickup of the current day with its state. */
     pickups: allPickups,
     /** G9 band read: foraging income so far this day (base / after Gold Tooth). */
@@ -321,6 +373,11 @@ export function createDayCycle({ island, builder, onEvent = null, duskLengthS = 
     },
     get duskT() {
       return duskT;
+    },
+    /** D53 read (gates/probes): the idle auto-trigger accumulator — sim
+     *  seconds accumulated in the current day's idle window. */
+    get idleT() {
+      return idleT;
     },
     /** The dusk window this cycle runs (§1.12 Bell Ringer: 60/75/90 s). */
     get duskLengthS() {

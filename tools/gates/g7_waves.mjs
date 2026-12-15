@@ -32,6 +32,25 @@
 // the REAL Enter key path — bell at day, early ring at dusk, three stacked
 // waves — with the stack count asserted in the #waveinfo DOM.
 //
+// Blocks [9]–[11] are the V2-G HUD pacing batch (D51/D52/D53, §3.1 v2
+// amendments):
+//   [9]  D53 auto-trigger (pure Node, the exact day.js main.js runs): the
+//        120 s idle timer law (DAY_LENGTH_S stays 240 — the owner
+//        correction), day-phase-only accumulation, reset on wave activity
+//        (noteWaveActivity / bell / dawn), the trigger fires the bell so
+//        the NORMAL dusk window runs in full, then dusk_ended → the wave;
+//        plus the D51 skipDusk law (ends the remaining dusk at once, fires
+//        the same dusk_ended handoff, no-op outside dusk) and the
+//        IDLE_TRIGGER_S/DAY_LENGTH_S doc-drift alarm.
+//   [10] D52 determinism (pure Node, shared probe with G5 [12d]): x1 vs
+//        x3/x4 byte-identical checkpoints over 21 600 fixed steps on the
+//        real wave core — the substep law holds at EVERY N.
+//   [11] the BROWSER button-law block (headless chromium): Call wave /
+//        Skip sunset on the REAL click path (bell at day, dusk skipped
+//        early, night stack), the D53 auto-trigger end-to-end on the real
+//        clock at x5 (the speed BUTTON path — normal dusk, then the wave),
+//        and the D52 TD → FPS reset-to-x1 + the button in both views.
+//
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G6: numbered checks,
 // loud failure, no silent passes.
 
@@ -43,6 +62,9 @@ import {
   ENEMIES,
   ENEMY_ORDER,
   BOSSES,
+  DAY_LENGTH_S,
+  DUSK_LENGTH_S,
+  IDLE_TRIGGER_S,
   waveCount,
   hpMultiplier,
   siegeMultiplier,
@@ -77,6 +99,11 @@ import {
   createWaveDirector,
 } from '../../src/enemies/waves.js';
 import { createCottage } from '../../src/enemies/cottage.js';
+import { createDayCycle } from '../../src/economy/day.js';
+// D38/D52 determinism probe (shared with G5 [12d]): the REAL three-free wave
+// core against the committed island, driven through the real sim clock in
+// the exact main.js batch shape — one probe law, no drift between the gates.
+import { runWaveCoreAtSpeed, compareDeterminism } from './lib/wavecore-determinism.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -1256,6 +1283,468 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// [9] D53 idle auto-trigger + D51 skipDusk law (pure Node) — the EXACT
+//     day.js the skin runs (three-free, G9's fixture pattern): a fresh cycle
+//     on the committed island, a stub builder ledger, every event captured.
+//     Laws: DAY_LENGTH_S stays 240 (owner correction); IDLE_TRIGGER_S = 120
+//     accumulates in the DAY phase ONLY; ANY wave activity resets it; the
+//     trigger fires the bell so the NORMAL dusk window runs in full (no skip
+//     on auto-trigger — owner ruling), then dusk_ended → the wave (the skin
+//     starts it — [11] proves that leg in the browser).
+// ---------------------------------------------------------------------------
+{
+  const makeDay = (opts = {}) => {
+    const events = [];
+    const dc = createDayCycle({
+      island,
+      builder: { credit: () => {} }, // the ledger is G9's law, not this block's
+      duskLengthS: opts.duskLengthS,
+      onEvent: (ev) => events.push(ev),
+    });
+    return { dc, events };
+  };
+
+  // [9a] The timer law: 119 s of untouched day — nothing; the 120th second
+  // fires idle_triggered → ringBell (dusk_started), the dusk window FULL.
+  {
+    const { dc, events } = makeDay();
+    for (let i = 0; i < 119; i++) dc.update(1, null);
+    if (dc.phase !== 'day' || events.length !== 0 || dc.idleT !== 119) {
+      fail(`[9a] the idle timer fired early or leaked: phase=${dc.phase} events=${events.length} idleT=${dc.idleT} (want day, 0 events, idleT 119)`);
+    } else {
+      dc.update(1, null); // → 120 ≥ IDLE_TRIGGER_S
+      const kinds = events.map((e) => e.kind);
+      if (dc.phase !== 'dusk' || dc.duskT !== DUSK_LENGTH_S || dc.idleT !== 0) {
+        fail(`[9a] trigger did not start the FULL dusk: phase=${dc.phase} duskT=${dc.duskT} (want dusk, ${DUSK_LENGTH_S}, idleT 0)`);
+      } else if (kinds[0] !== 'idle_triggered' || !kinds.includes('dusk_started') || kinds.includes('dusk_ended')) {
+        fail(`[9a] trigger event order broken: ${kinds.join(', ')} (want idle_triggered first, dusk_started, no dusk_ended yet)`);
+      } else {
+        ok(`[9a] D53 timer law: 119 s untouched → nothing; the 120th second fires idle_triggered → the bell rings → dusk ${DUSK_LENGTH_S} s FULL (idleT reset, no dusk_ended yet)`);
+      }
+    }
+  }
+
+  // [9b] The normal dusk runs, THEN the handoff — and the timer stays out of
+  // dusk/night (day phase only; no double trigger).
+  {
+    const { dc, events } = makeDay();
+    dc.update(IDLE_TRIGGER_S, null); // trigger (single call: idleT = 120 ≥ 120)
+    if (dc.phase !== 'dusk') fail(`[9b] internal: trigger did not ring the bell (phase=${dc.phase})`);
+    else {
+      for (let i = 0; i < DUSK_LENGTH_S - 1; i++) dc.update(1, null);
+      if (dc.phase !== 'dusk' || dc.duskT !== 1) {
+        fail(`[9b] dusk countdown broken: phase=${dc.phase} duskT=${dc.duskT} (want dusk, 1)`);
+      } else {
+        dc.update(1, null); // the window expires
+        const ended = events.filter((e) => e.kind === 'dusk_ended');
+        const nAfter = events.length;
+        for (let i = 0; i < 300; i++) dc.update(1, null); // 300 s of night
+        if (dc.phase !== 'night' || dc.duskT !== 0) {
+          fail(`[9b] dusk_ended did not flip to night: phase=${dc.phase} duskT=${dc.duskT}`);
+        } else if (ended.length !== 1 || ended[0].day !== 1) {
+          fail(`[9b] dusk_ended fired ${ended.length}× (want exactly 1, day 1)`);
+        } else if (events.length !== nAfter || dc.phase !== 'night') {
+          fail(`[9b] the idle timer leaked past the day phase: ${events.length - nAfter} extra events during 300 s of night`);
+        } else {
+          ok(`[9b] D53 dusk-then-wave: the trigger ran the NORMAL ${DUSK_LENGTH_S} s window to dusk_ended (exactly once, day 1) → night; 300 s of night emit nothing (day-phase-only accumulation)`);
+        }
+      }
+    }
+  }
+
+  // [9c] Reset on wave activity: noteWaveActivity() restarts the 120 s; a
+  // manual bell ring does too.
+  {
+    const { dc } = makeDay();
+    for (let i = 0; i < 100; i++) dc.update(1, null);
+    dc.noteWaveActivity();
+    for (let i = 0; i < 100; i++) dc.update(1, null);
+    if (dc.phase !== 'day' || dc.idleT !== 100) {
+      fail(`[9c] noteWaveActivity did not reset the timer: phase=${dc.phase} idleT=${dc.idleT} (want day, 100 — 100 < 120, no trigger)`);
+    } else {
+      dc.update(20, null); // → 120 from the reset — fires now
+      if (dc.phase !== 'dusk') {
+        fail(`[9c] the timer never fired after the reset window: phase=${dc.phase}`);
+      } else {
+        const b = makeDay();
+        for (let i = 0; i < 100; i++) b.dc.update(1, null);
+        b.dc.ringBell(); // the manual bell IS wave activity (D12/D51)
+        if (b.dc.phase !== 'dusk' || b.dc.idleT !== 0) {
+          fail(`[9c] a manual bell ring did not reset the idle timer: phase=${b.dc.phase} idleT=${b.dc.idleT}`);
+        } else {
+          ok('[9c] D53 reset law: noteWaveActivity() and the manual bell ring both restart the 120 s — 100 s + reset + 100 s stays day; +20 s fires');
+        }
+      }
+    }
+  }
+
+  // [9d] Every dawn restarts the accumulator — a fresh day, a fresh floor.
+  {
+    const { dc } = makeDay();
+    dc.update(IDLE_TRIGGER_S, null); // trigger
+    dc.update(DUSK_LENGTH_S, null); // dusk runs out → night
+    dc.dawn(0); // → day 2
+    if (dc.phase !== 'day' || dc.day !== 2 || dc.idleT !== 0) {
+      fail(`[9d] dawn did not restart the day cycle: phase=${dc.phase} day=${dc.day} idleT=${dc.idleT}`);
+    } else {
+      for (let i = 0; i < 119; i++) dc.update(1, null);
+      const stillDay = dc.phase === 'day';
+      dc.update(1, null);
+      if (!stillDay) {
+        fail('[9d] the idle timer carried over the dawn — day 2 triggered early');
+      } else if (dc.phase !== 'dusk') {
+        fail(`[9d] day 2 never auto-triggered: phase=${dc.phase} (want dusk at 120 s)`);
+      } else {
+        ok('[9d] D53 dawn reset: trigger → dusk → night → dawn → day 2 runs a FRESH 120 s floor (119 s stay day, the 120th fires)');
+      }
+    }
+  }
+
+  // [9e] D51 skipDusk law (day.js): outside dusk a no-op; inside dusk it ends
+  // the window AT ONCE with the same dusk_ended handoff, never twice.
+  {
+    const { dc, events } = makeDay();
+    const dayRes = dc.skipDusk(); // day phase — nothing to skip
+    if (dayRes.ok || dayRes.reason !== 'not_dusk') {
+      fail(`[9e] skipDusk at day was not a clean no-op: ${JSON.stringify(dayRes)}`);
+    } else {
+      dc.ringBell(); // → dusk with the full window
+      const mid = dc.skipDusk();
+      const afterDouble = dc.skipDusk();
+      const ended = events.filter((e) => e.kind === 'dusk_ended');
+      if (!mid.ok || dc.phase !== 'night' || dc.duskT !== 0) {
+        fail(`[9e] skipDusk did not end the dusk at once: ${JSON.stringify(mid)} phase=${dc.phase} duskT=${dc.duskT}`);
+      } else if (afterDouble.ok || ended.length !== 1) {
+        fail(`[9e] skipDusk is not idempotent: second call ${JSON.stringify(afterDouble)}, dusk_ended fired ${ended.length}×`);
+      } else {
+        ok('[9e] D51 skipDusk law: no-op outside dusk; inside it ends the window at once (duskT 0, night, dusk_ended exactly once — the same handoff the expiry runs); a second call is inert');
+      }
+    }
+  }
+
+  // [9f] Doc↔code drift alarm (D53): the constants ARE the published values
+  // (DAY_LENGTH_S stays 240 — the owner correction; IDLE_TRIGGER_S = 120) and
+  // §4.1 + day.js carry them.
+  {
+    const spec = readFileSync(join(ROOT, 'SPEC.html'), 'utf8');
+    const daySrc = readFileSync(join(ROOT, 'src', 'economy', 'day.js'), 'utf8');
+    if (DAY_LENGTH_S !== 240 || IDLE_TRIGGER_S !== 120 || DUSK_LENGTH_S !== 60) {
+      fail(`[9f] constants drifted: DAY_LENGTH_S=${DAY_LENGTH_S} (want 240 — D53 owner correction), IDLE_TRIGGER_S=${IDLE_TRIGGER_S} (want 120), DUSK_LENGTH_S=${DUSK_LENGTH_S} (want 60)`);
+    } else if (!spec.includes('IDLE_TRIGGER_S = 120 s') || !spec.includes('DAY_LENGTH_S stays 240')) {
+      fail('[9f] SPEC §4.1 does not carry the D53 pair (IDLE_TRIGGER_S = 120 s / DAY_LENGTH_S stays 240)');
+    } else if (!daySrc.includes('IDLE_TRIGGER_S') || !daySrc.includes('idle_triggered')) {
+      fail('[9f] day.js does not consume IDLE_TRIGGER_S / emit idle_triggered');
+    } else {
+      ok('[9f] D53 constants + doc: DAY_LENGTH_S 240 (owner: "let\'s keep 240"), IDLE_TRIGGER_S 120, dusk 60 — §4.1 rows and day.js agree, drift alarm clear');
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [10] D52 determinism — x1 vs x3/x4 on the REAL wave core (the shared probe,
+//      tools/gates/lib/wavecore-determinism.mjs — G5 [12d] runs the same
+//      module at x1/x3/x4/x5): the same seed + the same scripted step
+//      sequence must land byte-identical checkpoints at EVERY N. The card's
+//      "x1 vs xN identical outcomes" law, asserted in this gate.
+// ---------------------------------------------------------------------------
+{
+  const TOTAL = 21600;
+  const failBefore10 = failures;
+  const runBase = runWaveCoreAtSpeed(1, { total: TOTAL });
+  const others = [];
+  for (const n of [3, 4]) {
+    const run = runWaveCoreAtSpeed(n, { total: TOTAL });
+    const v = compareDeterminism(runBase, run);
+    if (!v.ok) {
+      if (v.reason === 'tick') {
+        fail(`[10] probe did not reach ${TOTAL} steps: x1 ${runBase.clock.tick}, x${n} ${run.clock.tick}`);
+      } else if (v.reason === 'simTime') {
+        fail(`[10] simTime diverged: x1 ${runBase.clock.simTime} ≠ x${n} ${run.clock.simTime}`);
+      } else if (v.reason === 'count') {
+        fail(`[10] checkpoint count diverged: x1 ${v.countA} ≠ x${n} ${v.countB}`);
+      } else {
+        fail(`[10] state diverged at checkpoint ${v.firstDiff} (tick ${(v.firstDiff + 1) * 3600}) — x1 vs x${n}: the speed multiplier leaked into the sim`);
+      }
+    }
+    others.push({ n, frames: run.frames });
+  }
+  if (failures === failBefore10) {
+    const fin = JSON.parse(runBase.checkpoints[runBase.checkpoints.length - 1]);
+    ok(
+      `[10] D52 determinism: x1 vs x3/x4 — ${runBase.checkpoints.length} checkpoints byte-identical over ${TOTAL} fixed steps (360 s sim) on the real wave core: ` +
+      `phase=${fin.phase} wave=${fin.wave} cleared=${fin.cleared} ledger=${fin.ledger} cottage=${fin.cottageHp} leaks=${fin.leaks.length} kills=${fin.coins.length} field=${fin.enemies.length} — ` +
+      `x1 ${runBase.frames} vs x3 ${others[0].frames} vs x4 ${others[1].frames} frames — the fixed-tick substep law holds at EVERY N`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [11] D51/D52/D53 the BROWSER button-law block — the REAL click paths under
+//      headless chromium (G5/G7 harness pattern). Boot 1 (fresh day): Call
+//      wave rings the bell at day (D12), Skip sunset ends the dusk at once
+//      and the wave pours in (D51 — independent of the wave call), Call wave
+//      stacks at night (D32). Reload (fresh day): the D53 auto-trigger fires
+//      on the real clock — x5 via the speed BUTTON path, 120 idle s, the
+//      NORMAL dusk (not skipped), then the wave — and the D52 TD → FPS
+//      reset-to-x1 + the speed button in the FPS view close the block.
+// ---------------------------------------------------------------------------
+{
+  const { chromium } = await import(
+    '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs'
+  );
+  const PORT = Number(process.env.G7_PORT || 8994) + 1;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const server = spawn(
+    'python3',
+    ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
+    { cwd: ROOT, stdio: 'ignore' },
+  );
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/index.html`);
+      if (r.ok) break;
+    } catch {}
+  }
+  const browser = await chromium.launch({
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
+  });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const consoleErrors = [];
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(`console: ${m.text()}`);
+  });
+
+  /** The full pacing state in one evaluate — day cycle, director, speed HUD. */
+  const st = () =>
+    page.evaluate(() => {
+      const G = window.GERANIUM;
+      const chip = document.getElementById('speedhud');
+      return {
+        dayPhase: G.dayPhase,
+        day: G.dayNumber,
+        duskT: G.duskT,
+        idleT: G.dayCycle ? G.dayCycle.idleT : -1,
+        wave: G.wave,
+        wavePhase: G.wavePhase,
+        stack: G.director ? G.director.stackCount : -1,
+        active: G.director ? G.director.activeWaves : [],
+        alive: G.enemiesAlive,
+        speed: G.simSpeed,
+        chip: { hidden: chip.hidden, text: chip.textContent },
+        btnText: document.getElementById('btnspeed').textContent,
+        waveBtnsHidden: document.getElementById('wavebtns').hidden,
+        btnWave: document.getElementById('btnwave').textContent,
+        btnDusk: document.getElementById('btndusk').textContent,
+      };
+    });
+
+  try {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1500); // steady state
+
+    // [11a] Clean boot: x1 (chip hidden), the button row rides the run HUD
+    // with the published labels — visible in TD (the FPS leg is [11h–i]).
+    const boot = await st();
+    if (boot.speed !== 1 || !boot.chip.hidden) {
+      fail(`[11a] boot is not the clean x1 default: speed=${boot.speed} chip=${JSON.stringify(boot.chip)}`);
+    } else if (boot.waveBtnsHidden || boot.btnWave !== 'Call wave' || boot.btnDusk !== 'Skip sunset') {
+      fail(`[11a] D51 button row missing/mislabelled: ${JSON.stringify({ hidden: boot.waveBtnsHidden, wave: boot.btnWave, dusk: boot.btnDusk })}`);
+    } else if (boot.dayPhase !== 'day' || boot.wave !== 0) {
+      fail(`[11a] boot is not a fresh day: phase=${boot.dayPhase} wave=${boot.wave}`);
+    } else {
+      ok('[11a] boot: x1 clean (chip hidden), the D51 button row visible in TD — "Call wave" / "Skip sunset" / "Speed", fresh day 1');
+    }
+
+    // [11b] Call wave at day — the bell rings through the CLICK (D12 law,
+    // D51 path): day → dusk with the full window, no wave yet.
+    await page.click('#btnwave');
+    await sleep(350);
+    const afterBell = await st();
+    if (afterBell.dayPhase !== 'dusk' || afterBell.wave !== 0 || afterBell.wavePhase !== 'idle') {
+      fail(`[11b] Call wave click at day must ring the bell only: phase=${afterBell.dayPhase} wave=${afterBell.wave} wavePhase=${afterBell.wavePhase}`);
+    } else if (!(afterBell.duskT > 50 && afterBell.duskT <= 60)) {
+      fail(`[11b] the bell did not start the full dusk window: duskT=${afterBell.duskT} (want ≤ 60, > 50)`);
+    } else {
+      ok(`[11b] D51 Call wave click at day: the bell rings (day → dusk ${afterBell.duskT.toFixed(1)} s left, no wave yet) — the Enter equivalent on the real click path`);
+    }
+
+    // [11c] Skip sunset — ends the REMAINING dusk at once (D51): night at
+    // once, duskT 0, and the dusk_ended handoff pours today's wave in.
+    // Independent of the wave call: the stack stays 0.
+    const duskLeft = (await st()).duskT;
+    await page.click('#btndusk');
+    await sleep(400);
+    const afterSkip = await st();
+    if (afterSkip.dayPhase !== 'night' || afterSkip.duskT !== 0) {
+      fail(`[11c] Skip sunset did not end the dusk at once: phase=${afterSkip.dayPhase} duskT=${afterSkip.duskT} (with ${duskLeft.toFixed(1)} s left)`);
+    } else if (afterSkip.wavePhase !== 'running' || afterSkip.wave !== 1) {
+      fail(`[11c] the skipped dusk did not pour today's wave in: wavePhase=${afterSkip.wavePhase} wave=${afterSkip.wave}`);
+    } else if (afterSkip.stack !== 0) {
+      fail(`[11c] Skip sunset stacked a wave — it must be INDEPENDENT of the wave call: stack=${afterSkip.stack}`);
+    } else {
+      await sleep(2000); // the spawn schedule pours in
+      const field = await st();
+      if (field.alive < 1) {
+        fail(`[11c] the skipped-dusk wave left an empty field: alive=${field.alive}`);
+      } else {
+        ok(`[11c] D51 Skip sunset click: ${duskLeft.toFixed(1)} s of dusk dropped at once → night, wave 1 running (${field.alive} enemies), stack 0 — independent of the wave call`);
+      }
+    }
+
+    // [11d] Call wave at night — the D32 stack through the CLICK: wave 2
+    // rings on top of the running field, unlimited-queue law intact.
+    await page.click('#btnwave');
+    await sleep(2000); // the stacked schedule pours in
+    const afterStack = await st();
+    if (afterStack.stack !== 1 || JSON.stringify(afterStack.active) !== '[1,2]' || afterStack.wave !== 1) {
+      fail(`[11d] Call wave click at night must stack wave 2: wave=${afterStack.wave} stack=${afterStack.stack} active=${JSON.stringify(afterStack.active)}`);
+    } else if (afterStack.alive < 1) {
+      fail(`[11d] the stacked field is empty: alive=${afterStack.alive}`);
+    } else {
+      ok(`[11d] D51/D32 Call wave click at night: wave 2 stacked on top of the running field (active [1,2], ${afterStack.alive} enemies) — the Enter equivalent, click path`);
+    }
+
+    // [11e] The D52 speed BUTTON cycles the same law as V in TD: x1 → x2 →
+    // x3 → x4 → x5 (chip tracks), one more click wraps to x1 (chip hidden).
+    {
+      const steps = [];
+      for (const want of [2, 3, 4, 5, 1]) {
+        await page.click('#btnspeed');
+        await sleep(150);
+        const s = await st();
+        steps.push({ want, speed: s.speed, chip: s.chip, btnText: s.btnText });
+      }
+      const ok11e =
+        steps[0].speed === 2 && steps[0].chip.text === 'x2' && steps[0].btnText === 'Speed ×2' &&
+        steps[1].speed === 3 && steps[1].chip.text === 'x3' && steps[1].btnText === 'Speed ×3' &&
+        steps[2].speed === 4 && steps[2].chip.text === 'x4' && steps[2].btnText === 'Speed ×4' &&
+        steps[3].speed === 5 && steps[3].chip.text === 'x5' && steps[3].btnText === 'Speed ×5' &&
+        steps[4].speed === 1 && steps[4].chip.hidden && steps[4].btnText === 'Speed';
+      if (!ok11e) {
+        fail(`[11e] TD button cycle mismatch: ${JSON.stringify(steps.map((s) => ({ want: s.want, speed: s.speed, chip: s.chip, btnText: s.btnText })))}`);
+      } else {
+        ok('[11e] D52 speed button (TD): x1 → x2 → x3 → x4 → x5 → x1 on the real click path — the chip tracks "x2"…"x5" and hides at x1, the label rides the multiplier');
+      }
+    }
+
+    // Reload → a fresh day 1 for the auto-trigger leg (the wave above is
+    // still running; the auto-trigger needs an untouched day).
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(
+      () => window.GERANIUM && window.GERANIUM.ready && window.GERANIUM.loadedModels.length > 0,
+      null,
+      { timeout: 60000 },
+    );
+    await sleep(1200);
+
+    // [11f] D53 end-to-end on the real clock: x5 via the BUTTON path, then
+    // NO input — 120 idle sim seconds fire the cycle on their own. The timer
+    // rings the BELL (not the wave): dusk with the NORMAL window, not skipped.
+    for (let i = 0; i < 4; i++) {
+      await page.click('#btnspeed');
+      await sleep(120);
+    }
+    const atX5 = await st();
+    if (atX5.speed !== 5 || atX5.chip.text !== 'x5') {
+      fail(`[11f] the button path did not reach x5: speed=${atX5.speed} chip=${JSON.stringify(atX5.chip)}`);
+    } else {
+      const t0 = Date.now();
+      let trig = null;
+      try {
+        await page.waitForFunction(() => window.GERANIUM.dayPhase === 'dusk', null, { timeout: 120000 });
+        trig = await st();
+      } catch {
+        /* asserted below */
+      }
+      const wallS = ((Date.now() - t0) / 1000).toFixed(1);
+      if (!trig) {
+        fail(`[11f] the D53 auto-trigger never fired within 120 s (x5 — 120 idle sim s): phase stayed day`);
+      } else if (trig.wave !== 0 || trig.wavePhase !== 'idle') {
+        fail(`[11f] the auto-trigger rang a WAVE instead of the bell: wave=${trig.wave} wavePhase=${trig.wavePhase}`);
+      } else if (!(trig.duskT > 50)) {
+        fail(`[11f] the auto-trigger skipped the dusk: duskT=${trig.duskT} (want the NORMAL window, > 50 s left)`);
+      } else {
+        ok(`[11f] D53 auto-trigger (real clock, x5 via the button path): ${wallS} s wall — the idle timer fired with zero input, rung the BELL (no wave yet), the NORMAL dusk runs (${trig.duskT.toFixed(1)} s left — not skipped)`);
+
+        // [11g] …then the wave: the dusk window expires on its own and the
+        // dusk_ended handoff pours wave 1 in (wave n = day n).
+        let poured = null;
+        try {
+          await page.waitForFunction(() => window.GERANIUM.wavePhase === 'running', null, { timeout: 60000 });
+          poured = await st();
+        } catch {
+          /* asserted below */
+        }
+        if (!poured) {
+          fail('[11g] the auto-triggered dusk never poured the wave in (wavePhase stayed idle past the window)');
+        } else if (poured.wave !== 1 || poured.dayPhase !== 'night') {
+          fail(`[11g] the auto-triggered wave is wrong: wave=${poured.wave} phase=${poured.dayPhase} (want wave 1 at night)`);
+        } else {
+          ok(`[11g] D53 dusk-then-wave end-to-end: the normal window expired on its own → night, wave 1 running (${poured.alive} enemies) — the timer is the floor, the wave always follows`);
+        }
+      }
+    }
+
+    // [11h] D52 the TD → FPS reset on the REAL Tab path: the multiplier is
+    // x5 here → the switch must land x1 (chip hidden, label "Speed").
+    {
+      const beforeTab = await st();
+      if (beforeTab.speed !== 5) {
+        fail(`[11h] internal: expected x5 before the FPS switch (at x${beforeTab.speed})`);
+      } else {
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => window.GERANIUM.viewMode === 'fps', null, { timeout: 15000 });
+        await sleep(400); // the 0.4 s flight lands
+        const inFps = await st();
+        if (inFps.speed !== 1 || !inFps.chip.hidden || inFps.btnText !== 'Speed') {
+          fail(`[11h] D52 FPS-switch reset broken: x5 → Tab → FPS speed=${inFps.speed} chip=${JSON.stringify(inFps.chip)} label="${inFps.btnText}" (want x1, chip hidden, "Speed")`);
+        } else {
+          // [11i] The speed button cycles in the FPS view too. The pointer
+          // lock (if the headless browser granted it on the Tab gesture)
+          // retargets mouse events to the canvas — release it the way the
+          // player does (Esc), then click.
+          await page.evaluate(() => {
+            if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+          });
+          await sleep(150);
+          await page.click('#btnspeed');
+          await sleep(150);
+          const fpsClick = await st();
+          if (fpsClick.speed !== 2 || fpsClick.chip.text !== 'x2' || fpsClick.btnText !== 'Speed ×2') {
+            fail(`[11i] FPS-view button click broken: ${JSON.stringify({ speed: fpsClick.speed, chip: fpsClick.chip, btnText: fpsClick.btnText })}`);
+          } else {
+            ok(`[11h–i] D52 view laws: x5 → Tab → FPS resets to x1 (chip hidden, label "Speed"); the button cycles in the FPS view too (x2 on click)`);
+          }
+        }
+      }
+    }
+
+    // [11j] Console-error sweep over the whole block (G11 style).
+    {
+      const real = consoleErrors.filter((e) => !/favicon/i.test(e));
+      if (real.length === 0) {
+        ok('[11j] zero pageerror/console errors across both boots (day-path clicks + the auto-trigger window)');
+      } else {
+        fail(`[11j] console errors: ${real.slice(0, 3).join(' | ')}`);
+      }
+    }
+  } catch (err) {
+    fail(`[11] browser button-law proof crashed: ${err.message}`);
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+}
+
 if (failures > 0) {
   console.log(`\nG7 WAVES: RED — ${failures} failure(s).`);
   process.exit(1);
@@ -1266,6 +1755,10 @@ console.log(
   'boss cycle order/multipliers exact, published boss stats 3/6/9/12/15, ' +
   'siege cap 40/enemy (wave-60 Geranium 121 → 40), bounty ledger conserved, dawn hook exact, ' +
   'D32 stacking: immediate rings + unlimited queue + per-wave scaling + dawn waits for all clears + D26 serialization intact (Node), ' +
-  'real Enter key path + "(+N stacked)" HUD proven in chromium.',
+  'real Enter key path + "(+N stacked)" HUD proven in chromium, ' +
+  'D53 auto-trigger: 120 s idle law (day-phase-only, resets on wave activity + dawn, normal dusk then the wave) + skipDusk law (Node), ' +
+  'D52 determinism x1 vs x3/x4 byte-identical on the real wave core (shared probe), ' +
+  'D51/D52/D53 browser: Call wave / Skip sunset on the real click path, speed button cycles x1–x5 in both views, ' +
+  'TD → FPS resets to x1, auto-trigger end-to-end on the real clock.',
 );
 process.exit(0);

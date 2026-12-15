@@ -12,8 +12,9 @@
 // P7 adds the §1.2 weapon/interact bindings (KeyR → reload, KeyQ →
 // cycleWeapon, KeyF → interact — cottage shop / mine rock); P8 adds the
 // §1.2 pause menu (Escape → pause — resume, homestead, quit run). D38 adds
-// the §1.2 sim-speed binding (KeyV → cycleSpeed — x1 → x2 → x5 → x1,
-// fixed-tick substeps, §1.10). One physical-code map, never a second (D17).
+// the §1.2 sim-speed binding (KeyV → cycleSpeed — x1 → x2 → x3 → x4 → x5 →
+// x1 since D52, fixed-tick substeps, §1.10). One physical-code map, never
+// a second (D17). D51's wave buttons are DOM clicks, not keys — no binding.
 
 /** event.code → action, for every binding that exists so far (D38). */
 export const KEY_BINDINGS = Object.freeze({
@@ -26,7 +27,7 @@ export const KEY_BINDINGS = Object.freeze({
   Space: 'jump',
   Tab: 'toggleView', // §1.2: switch FPS ↔ TD view (0.4 s flight, §1.10)
   KeyP: 'toggleTimeStop', // §1.2: time stop — sim frozen, camera/UI/build live (§1.10)
-  KeyV: 'cycleSpeed', // §1.2 (D38): sim speed — x1 → x2 → x5 → x1 (fixed-tick substeps, §1.10)
+  KeyV: 'cycleSpeed', // §1.2 (D38/D52): sim speed — x1 → x2 → x3 → x4 → x5 → x1 (fixed-tick substeps, §1.10)
   Digit1: 'arm1', // §1.2: arm tower ghost for palette slots 1–7 (§1.5)
   Digit2: 'arm2',
   Digit3: 'arm3',

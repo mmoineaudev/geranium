@@ -133,6 +133,29 @@
     letter-spacing: .12em;
   }
   #speedhud[hidden] { display: none; }
+  /* D51/D52 (§1.13): the HUD wave + speed buttons — view-independent DOM,
+     click-enabled in BOTH views. Same chip language as #wavehud; the
+     container never eats canvas clicks (pointer-events none), only the
+     buttons do. Speed gets the amber accent of the #speedhud chip.
+     Home: centred under the #dayhud phase chip (top-right is the wave
+     chip + preview column, bottom-right the tower panel) — the buttons
+     are the pacing controls of the day chip they sit under. */
+  #wavebtns {
+    position: fixed; top: 92px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px;
+    pointer-events: none;
+  }
+  #wavebtns[hidden] { display: none; }
+  #wavebtns button {
+    pointer-events: auto;
+    color: #ffb3c7; font: 700 11px/1 system-ui, sans-serif;
+    letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(255, 120, 160, .5);
+    border-radius: 999px; padding: 7px 13px; cursor: pointer;
+  }
+  #wavebtns button:hover { background: rgba(255, 120, 160, .22); }
+  #btnspeed { color: #ffd27a; border-color: rgba(255, 210, 122, .55); }
+  #btnspeed:hover { background: rgba(255, 210, 122, .18); }
   /* §1.3 day-phase chip (P7): day counter / dusk countdown / night. Top
      centre, under the time-stop chip. */
   #dayhud {
@@ -302,6 +325,11 @@
 <div id="buildhud" hidden><span id="buildcoins"></span><span id="buildcount"></span></div>
 <div id="wavehud" hidden><span id="speedhud" hidden></span><span id="waveinfo"></span><span id="cottagehp"></span><span id="seedshud"></span></div>
 <div id="dayhud" hidden><span id="dayinfo"></span></div>
+<div id="wavebtns" hidden>
+  <button id="btnwave" type="button" title="Ring the bell — at dusk/night it stacks the next wave (the Enter equivalent: D12/D32/D51)">Call wave</button>
+  <button id="btndusk" type="button" title="End the remaining dusk immediately, independent of the wave call (D51)">Skip sunset</button>
+  <button id="btnspeed" type="button" title="Simulation speed — cycles ×1 → ×2 → ×3 → ×4 → ×5 → ×1 (V; switching TD → FPS resets to ×1 — D38/D52)">Speed</button>
+</div>
 <div id="weaphud" hidden><span id="weaponname"></span><span id="weaponammo"></span><span id="weaphint"></span></div>
 <div id="crosshair" hidden></div>
 <div id="scopeoverlay"><div class="sc-vig"></div><div class="sc-ring"></div><div class="sc-ch sc-l"></div><div class="sc-ch sc-r"></div><div class="sc-ch sc-t"></div><div class="sc-ch sc-b"></div><div class="sc-dot"></div></div>
@@ -366,8 +394,9 @@
   <div class="helprow"><span class="helpkey">Space</span><span class="helpact">jump (FPS)</span></div>
   <div class="helprow"><span class="helpkey">Tab</span><span class="helpact">switch FPS ↔ TD view (0.4 s interpolated transition, §1.10)</span></div>
   <div class="helprow"><span class="helpkey">P</span><span class="helpact">time stop — freezes the simulation, camera/UI/build stay live (§1.10)</span></div>
-  <div class="helprow"><span class="helpkey">V</span><span class="helpact">sim speed — cycle ×1 → ×2 → ×5 → ×1 (fixed-tick substeps; time stop keeps precedence, D38)</span></div>
+  <div class="helprow"><span class="helpkey">V</span><span class="helpact">sim speed — cycle ×1 → ×2 → ×3 → ×4 → ×5 → ×1 (fixed-tick substeps; time stop keeps precedence; switching TD → FPS resets ×1 — D38/D52)</span></div>
   <div class="helprow"><span class="helpkey">Enter</span><span class="helpact">ring the wave from anywhere (starts the 60 s dusk, D12); at dusk/night it stacks the next wave — ringing it immediately on top of the field, unlimited (D32)</span></div>
+  <div class="helprow"><span class="helpkey">HUD buttons</span><span class="helpact">Call wave (the Enter equivalent) · Skip sunset (ends the remaining dusk immediately) · Speed (cycles ×1–×5) — click-enabled in both views (D51/D52); idle 120 s ends the day on its own (D53)</span></div>
   <div class="helprow"><span class="helpkey">1 – 7</span><span class="helpact">arm tower ghost for palette slots 1–7 (§1.5)</span></div>
   <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>
   <div class="helprow"><span class="helpkey">R</span><span class="helpact">reload</span></div>

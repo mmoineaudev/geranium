@@ -59,16 +59,20 @@ walk 4.0, accel 40, friction 12, jump v₀ 7.0 (D24), auto-step 1.0 m (D31) — 
 60 Hz, 1.2 m/frame at the Δt cap (G4 [6] no-tunnel wall green, containment 0 violations on both
 seeds). G4 [1] parses the §4.1 row, so the spec row and the constant moved in the same commit.
 
-**Game speed setting (D38):** the owner's "the game is too slow, it would deserve a speed setting
-(x2, x5)" ships as a **V** key cycling the whole simulation x1 → x2 → x5 → x1 (physical `KeyV`,
-AZERTY-safe via `event.code`, D17). Implementation law: **fixed-tick substeps** — at xN the loop
+**Game speed setting (D38, amended D52):** the owner's "the game is too slow, it would deserve a speed setting
+(x2, x5)" ships as a **V** key cycling the whole simulation (physical `KeyV`,
+AZERTY-safe via `event.code`, D17). D52 extends the cycle x1 → x2 → x5 → x1 to
+**x1 → x2 → x3 → x4 → x5 → x1**, adds a HUD **Speed** button that cycles the same law in both
+views, and the owner ruling "switching to fps view puts it back to 1": **TD → FPS resets the
+multiplier to x1**. Implementation law: **fixed-tick substeps** — at xN the loop
 runs N simulation steps per render frame, never a multiplied dt, so the 60/120 tick laws,
-determinism and every tick-counting gate stay valid (G5 [12d]: x1 vs x5 land byte-identical states
-on the real wave core). Whole-sim scaling per the ruling: player, enemies, wave director, day/dusk
+determinism and every tick-counting gate stay valid at EVERY N (G5 [12d]: x1 vs x3/x4/x5 land
+byte-identical states on the real wave core; G7 [10] re-proves x3/x4). Whole-sim scaling per the ruling: player, enemies, wave director, day/dusk
 timers and projectile visual lives all ride sim time (a 0.15 s tracer lives 0.03 s real at x5 —
-published, not clamped). Time stop keeps precedence at any multiplier; the HUD shows "x2"/"x5"
+published, not clamped). Time stop keeps precedence at any multiplier; the HUD shows "x2"…"x5"
 beside the wave text in both views, x1 shows nothing. G5 [12] asserts the cycle, the exact tick
-ratio in both views (Δtick = N×frames, ΔsimTime = N×Δreal), P-precedence and determinism. x5
+ratio in both views (Δtick = N×frames, ΔsimTime = N×Δreal), P-precedence, the button path and the
+FPS-switch reset; determinism. x5
 stress probe (wave-15 scene, 60 s, re-armed at the phase boundary): 0 dropped frames, p99 19.6 ms
 (vs the x1 baseline's 20.2 — no degradation under 5× sim load), heap band 0.18 MB; published
 caveat: at x5 the wave clears mid-phase (sim time runs 5× faster), so phase-B field density ends
@@ -96,6 +100,17 @@ derived row from the cells plus the wave constants alone, D30 scaled the column 
 runtime grant stayed 50, and no published derivation reproduces any cell — so the table and the
 ratio band [1.2, 6.8] are **unchanged**; the +150 starting surplus rides on top of the baseline
 model by design, the same framing as the D39 forage surplus.
+
+**HUD wave pacing (D51/D53):** the owner's "the Enter shortcut is obscure" ships as TWO HUD
+buttons (owner chose two over one combined), view-independent DOM, click-enabled in both views:
+**Call wave** — the Enter equivalent (rings the bell at day, D12; stacks the next wave at
+dusk/night, D32) — and **Skip sunset** — ends the remaining dusk immediately, INDEPENDENT of the
+wave call (owner: the game "is too slow sometimes"). **Auto-trigger (D53):** DAY_LENGTH_S stays
+240 (owner correction: "let's keep 240"); a separate `IDLE_TRIGGER_S` = 120 s timer accumulates
+during the DAY phase only and resets on any wave activity — when it fires the cycle ends on its
+own: the NORMAL 60 s dusk runs (no skip on auto-trigger — owner ruling), then the wave. The idle
+timer is the floor of the day, the bell the ceiling. G7 [9]/[11] gate the timer law, the reset law
+and the real click paths.
 
 ## Division of labour
 
