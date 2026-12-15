@@ -1310,7 +1310,7 @@
         "tower_railgun_l1_a.png",
         "tower_railgun_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_railgun_l2",
@@ -1331,7 +1331,7 @@
         "tower_railgun_l2_a.png",
         "tower_railgun_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_railgun_l3",
@@ -1352,7 +1352,7 @@
         "tower_railgun_l3_a.png",
         "tower_railgun_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_firecannon_l1",
@@ -1373,7 +1373,7 @@
         "tower_firecannon_l1_a.png",
         "tower_firecannon_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_firecannon_l2",
@@ -1394,7 +1394,7 @@
         "tower_firecannon_l2_a.png",
         "tower_firecannon_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_firecannon_l3",
@@ -1415,7 +1415,7 @@
         "tower_firecannon_l3_a.png",
         "tower_firecannon_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_doomcannon_l1",
@@ -1436,7 +1436,7 @@
         "tower_doomcannon_l1_a.png",
         "tower_doomcannon_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_doomcannon_l2",
@@ -1457,7 +1457,7 @@
         "tower_doomcannon_l2_a.png",
         "tower_doomcannon_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_doomcannon_l3",
@@ -1478,7 +1478,7 @@
         "tower_doomcannon_l3_a.png",
         "tower_doomcannon_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_dartthrower_l1",
@@ -1499,7 +1499,7 @@
         "tower_dartthrower_l1_a.png",
         "tower_dartthrower_l1_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_dartthrower_l2",
@@ -1520,7 +1520,7 @@
         "tower_dartthrower_l2_a.png",
         "tower_dartthrower_l2_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "tower_dartthrower_l3",
@@ -1541,7 +1541,7 @@
         "tower_dartthrower_l3_a.png",
         "tower_dartthrower_l3_b.png"
       ],
-      "owner_review": false
+      "owner_review": true
     },
     {
       "id": "prop_flower_daisy",
