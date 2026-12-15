@@ -14,6 +14,19 @@
 // central mountain stays off-path terrain (footprint ≥ 30 m from the
 // centreline, no path tile inside it, peak = the island's visual maximum).
 //
+// V3-A (D67) — the map-rework laws ride here too:
+//   [2]  the FORD exemption: the only water path tiles are the committed ford
+//        (depth ≤ 0.6 m, inside the committed ford tile set, walkable by law)
+//   [9]  the mountain peak rides the committed terrain ceiling (TERRAIN_MAX_Y)
+//   [10] TURN LAW v3: ≥ 6 SHARP (deflection ≥ 70°) + ≥ 8 MODERATE (30–69°)
+//        counted on the committed path nodes, published angles, and the
+//        "no repeating pattern" character check (≥ 6 distinct 5°-bucketed
+//        angles among the counted turns)
+//   [11] RIVER continuity (D67 (b)/S5): mountain flank → sea, strictly
+//        monotone descent, exactly one crossing of the corridor = the ford,
+//        water mask continuous from the spring to the sea boundary, and the
+//        channel always a cut (water never above the ground that carries it)
+//
 // Exit 0 = GREEN, 1 = RED. Same house style as G1/G2: numbered checks,
 // loud failure, no silent passes.
 
@@ -22,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { decodeIslandData } from '../../src/world/island.js';
 import { createVoxelCollision } from '../../src/world/collision.js';
+import { TERRAIN_MAX_Y } from '../../src/constants.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -102,11 +116,29 @@ for (let z = 0; z < grid; z++) {
 //     the authored centreline lies entirely on the path mask.
 // ---------------------------------------------------------------------------
 {
+  // V3-A (D67 S5): the ford is the ONE authored walkable wet crossing. Its
+  // tiles are water-mask tiles by law (the channel runs through them at road
+  // grade), so they are exempt from the "path tile must be dry" assertion —
+  // replaced by the ford law asserted just below.
+  const fordSet = new Set();
+  const ford = meta.river && meta.river.ford ? meta.river.ford : null;
+  if (ford && Array.isArray(ford.tiles)) for (const [fx, fz] of ford.tiles) fordSet.add(fx + ',' + fz);
+
   let bad = 0;
   let firstBad = '';
   for (const [x, z] of pathTiles) {
     const surf = island.surfaceY(x, z);
     const reasons = [];
+    if (fordSet.has(x + ',' + z)) {
+      // ford law instead of the dry law
+      if (!island.isWater(x, z)) reasons.push('ford tile is not wet');
+      if (surf < 1) reasons.push('ford submerged');
+      if (reasons.length > 0) {
+        bad++;
+        if (!firstBad) firstBad = `(${x},${z}): ${reasons.join(', ')}`;
+      }
+      continue;
+    }
     if (surf < 1) reasons.push('submerged/void');
     if (island.isWater(x, z)) reasons.push('water tile');
     // Headroom against the VOXELS (catches mask↔voxel drift on path tiles).
@@ -488,8 +520,8 @@ for (let z = 0; z < grid; z++) {
     fail('meta.mountain missing or malformed — the D34 central mountain is not committed');
   } else {
     let lawBad = 0;
-    if (M.peak > 24) {
-      fail(`mountain peak ${M.peak} > 24 m (terrain law y ∈ [1,24])`);
+    if (M.peak > TERRAIN_MAX_Y) {
+      fail(`mountain peak ${M.peak} > ${TERRAIN_MAX_Y} m (terrain law y ∈ [1,${TERRAIN_MAX_Y}])`);
       lawBad++;
     }
     if (M.peak <= meta.hill.peak) {
@@ -526,9 +558,181 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
+// [10] V3-A (D67 (c), S6) — TURN LAW v3. Owner verbatim (2026-12-15): "the path
+//      should have more turns, current is not enough there should be 6 sharp
+//      turns, and 8 moderate turns". Measurement (published): for each interior
+//      waypoint of the committed corridor, the deflection between the incoming
+//      and outgoing leg headings; a TURN is a deflection ≥ 30°, SHARP ≥ 70°,
+//      MODERATE 30–69°, below 30° a rhythm joint (not counted). The D63 numbers
+//      (22 waypoints / 13 turns) are superseded by this rework (D67).
+// ---------------------------------------------------------------------------
+{
+  const nodes = island.path.nodes || [];
+  const turns = [];
+  for (let i = 1; i < nodes.length - 1; i++) {
+    const a = nodes[i - 1];
+    const b = nodes[i];
+    const c = nodes[i + 1];
+    const h1 = Math.atan2(b.z - a.z, b.x - a.x);
+    const h2 = Math.atan2(c.z - b.z, c.x - b.x);
+    let d = ((h2 - h1) * 180) / Math.PI;
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    turns.push({ i, x: b.x, z: b.z, deg: Math.abs(d) });
+  }
+  const SHARP = 70;
+  const MOD = 30;
+  const sharp = turns.filter((t) => t.deg >= SHARP);
+  const moderate = turns.filter((t) => t.deg >= MOD && t.deg < SHARP);
+  const fmt = (t) => `${t.deg.toFixed(0)}°@(${t.x},${t.z})`;
+  const distinct5 = new Set([...sharp, ...moderate].map((t) => Math.round(t.deg / 5) * 5)).size;
+
+  if (sharp.length < 6) {
+    fail(`turn law v3: only ${sharp.length} SHARP turn(s) (≥ 70°) — the owner's floor is 6 [${sharp.map(fmt).join(' ')}]`);
+  }
+  if (moderate.length < 8) {
+    fail(`turn law v3: only ${moderate.length} MODERATE turn(s) (30–69°) — the owner's floor is 8 [${moderate.map(fmt).join(' ')}]`);
+  }
+  if (distinct5 < 6) {
+    fail(`turn law v3: the counted turns repeat too uniformly — only ${distinct5} distinct 5°-bucketed angles (D63 character law: irregular angles, no repeating pattern)`);
+  }
+  if (sharp.length >= 6 && moderate.length >= 8 && distinct5 >= 6) {
+    ok(
+      `D67 turn law v3: ${sharp.length} SHARP (≥${SHARP}°) + ${moderate.length} MODERATE (30–69°) = ${sharp.length + moderate.length} counted turns from ${nodes.length} waypoints (floors 6 + 8) · ` +
+        `SHARP ${sharp.map(fmt).join(' · ')} · MODERATE ${moderate.map(fmt).join(' · ')} · ${distinct5} distinct 5° angles (irregular, no repeating pattern) · ${turns.length - sharp.length - moderate.length} rhythm joints`,
+    );
+  }
+  // the published block must agree with the measurement (data ↔ gate drift)
+  const pub = meta.turnLaw;
+  if (!pub || !Array.isArray(pub.sharp) || !Array.isArray(pub.moderate)) {
+    fail('turn law v3: meta.turnLaw missing from the committed island');
+  } else if (pub.sharp.length !== sharp.length || pub.moderate.length !== moderate.length) {
+    fail(`turn law v3: meta.turnLaw publishes ${pub.sharp.length}+${pub.moderate.length} turns but the committed nodes measure ${sharp.length}+${moderate.length}`);
+  } else {
+    ok(`turn law v3 published block agrees: meta.turnLaw ${pub.sharp.length} sharp + ${pub.moderate.length} moderate = ${pub.total} (bands ${pub.moderateMinDeg}°/${pub.sharpMinDeg}°)`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [11] V3-A (D67 (b), S5) — RIVER continuity + the ford. The river must be one
+//      continuous, strictly monotone-descending channel from the mountain flank
+//      to the sea boundary, crossing the corridor exactly once at the authored
+//      ford (walkable), with the water mask continuous across it and the water
+//      never standing above the ground that carries it.
+// ---------------------------------------------------------------------------
+{
+  const rv = meta.river;
+  if (!rv || !Array.isArray(rv.points) || rv.points.length < 2) {
+    fail('D67 river: meta.river missing/malformed — the river is not committed');
+  } else if (!rv.ford) {
+    fail('D67 river: no ford committed (S5: exactly one authored crossing)');
+  } else {
+    // a. mountain → sea: the spring sits on the mountain's footprint ring, the
+    //    outfall on the sea (height 0 ground at the mouth)
+    const M = meta.mountain;
+    const dSource = Math.hypot(rv.source.x - M.x, rv.source.z - M.z);
+    if (dSource > M.r + 8) {
+      fail(`D67 river: the spring is ${dSource.toFixed(1)} m from the mountain peak (must rise on its flank, ≤ r + 8 = ${M.r + 8} m)`);
+    }
+    const mx = Math.max(0, Math.min(grid - 1, Math.floor(rv.mouth.x)));
+    const mz = Math.max(0, Math.min(grid - 1, Math.floor(rv.mouth.z)));
+    if (island.heightAt(mx, mz) > 1) {
+      fail(`D67 river: the outfall (${rv.mouth.x},${rv.mouth.z}) is not at the sea boundary (ground ${island.heightAt(mx, mz)} m)`);
+    }
+    // b. strict monotone descent along the committed course
+    let rises = 0;
+    let maxStep = 0;
+    for (let i = 1; i < rv.points.length; i++) {
+      const dy = rv.points[i][2] - rv.points[i - 1][2];
+      if (dy > 1e-6) rises++;
+      if (-dy > maxStep) maxStep = -dy;
+    }
+    if (rises > 0) fail(`D67 river: the committed course rises on ${rises} segment(s) — not monotonically descending`);
+    const drop = rv.points[0][2] - rv.points[rv.points.length - 1][2];
+    if (!(drop > 5)) fail(`D67 river: the course drops only ${drop.toFixed(2)} m (a river from the mountain must descend)`);
+    // c. the channel is a cut: water never above the ground carrying it
+    let above = 0;
+    let firstAbove = '';
+    for (const [px, pz, py] of rv.points) {
+      const tx = Math.max(0, Math.min(grid - 1, Math.floor(px)));
+      const tz = Math.max(0, Math.min(grid - 1, Math.floor(pz)));
+      if (island.heightAt(tx, tz) > py + 0.5 && !island.isWater(tx, tz)) {
+        above++;
+        if (!firstAbove) firstAbove = `(${tx},${tz}) ground ${island.heightAt(tx, tz)} > water ${py}`;
+      }
+    }
+    if (above > 0) fail(`D67 river: ${above} sample(s) flow above dry ground, e.g. ${firstAbove}`);
+    // d. the ford: exactly one crossing, on the corridor, shallow, walkable
+    if (rv.crossings !== 1) {
+      fail(`D67 ford: the harvested crossings = ${rv.crossings} (law: exactly one)`);
+    }
+    const ftiles = Array.isArray(rv.ford.tiles) ? rv.ford.tiles : [];
+    if (ftiles.length === 0) {
+      fail('D67 ford: the committed ford holds no path tiles');
+    } else {
+      let notPath = 0;
+      let tooDeep = 0;
+      let maxDepth = 0;
+      for (const [fx, fz, groundY] of ftiles) {
+        if (!island.isPath(fx, fz)) notPath++;
+        if (!island.isWater(fx, fz)) notPath++;
+        const depth = rv.ford.y - (typeof groundY === 'number' ? groundY : island.surfaceY(fx, fz));
+        if (depth > maxDepth) maxDepth = depth;
+        if (depth > 1.0) tooDeep++; // shallow ford: at most 1 m of water over the road (shoulder tiles ride 1 m lower)
+      }
+      if (notPath > 0) fail(`D67 ford: ${notPath} ford tile(s) are not committed path+water tiles`);
+      if (tooDeep > 0) fail(`D67 ford: ${tooDeep} ford tile(s) deeper than 1.0 m (max ${maxDepth.toFixed(2)} m) — the ford is not shallow`);
+      if (notPath === 0 && tooDeep === 0) {
+        ok(`D67 ford (S5): ${ftiles.length} walkable path tiles at (${rv.ford.x},${rv.ford.z}) · water ${rv.ford.y} m vs road ${rv.ford.roadY} m (max depth ${maxDepth.toFixed(2)} m ≤ 1.0) · exactly ${rv.crossings} corridor crossing`);
+      }
+    }
+    // e. fluid continuity: every committed river sample tile is water and the
+    //    water mask runs from the spring to the sea boundary (BFS)
+    let dry = 0;
+    for (const [px, pz] of rv.points) {
+      const tx = Math.max(0, Math.min(grid - 1, Math.floor(px)));
+      const tz = Math.max(0, Math.min(grid - 1, Math.floor(pz)));
+      if (!island.isWater(tx, tz)) dry++;
+    }
+    const sx = Math.max(0, Math.min(grid - 1, Math.floor(rv.points[0][0])));
+    const sz = Math.max(0, Math.min(grid - 1, Math.floor(rv.points[0][1])));
+    const wet = (x, z) => island.isWater(x, z) || island.heightAt(x, z) === 0;
+    const seen = new Uint8Array(grid * grid);
+    const q = [[sx, sz]];
+    seen[sz * grid + sx] = 1;
+    let head = 0;
+    let hitEdge = false;
+    while (head < q.length && !hitEdge) {
+      const [x, z] = q[head++];
+      if (x === 0 || z === 0 || x === grid - 1 || z === grid - 1) {
+        hitEdge = true;
+        break;
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= grid || nz >= grid) continue;
+        const ni = nz * grid + nx;
+        if (seen[ni] || !wet(nx, nz)) continue;
+        seen[ni] = 1;
+        q.push([nx, nz]);
+      }
+    }
+    if (dry > 0) fail(`D67 river: ${dry} committed course sample(s) are not water tiles (channel broken)`);
+    if (!hitEdge) fail('D67 river: the water mask does not reach the sea boundary from the spring (BFS)');
+    if (dry === 0 && hitEdge) {
+      ok(
+        `D67 river continuity: spring (${rv.source.x},${rv.source.z}) ${rv.source.y} m on the mountain flank → outfall (${rv.mouth.x},${rv.mouth.z}) ${rv.mouth.y} m at the sea · ` +
+          `${rv.lengthM} m course, ${rv.waterTiles} water tiles, ${rv.dropM} m drop, 0 rises, max sample drop ${maxStep.toFixed(1)} m · water mask reaches the sea boundary (BFS ${q.length} tiles)`,
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds, D34 central mountain off-path (peak = visual max, footprint ≥ 30 m from the centreline).');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds, D34 central mountain off-path (peak = visual max, footprint ≥ 30 m from the centreline), D67 turn law v3 (≥6 sharp + ≥8 moderate, irregular), D67 river continuity (mountain→sea, monotone, one walkable ford, water mask to the sea).');
 process.exit(0);

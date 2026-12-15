@@ -20,6 +20,7 @@
 // Budgets honoured (§3.3): DPR ≤ 1.5, Δt ≤ 0.1 s, ≤ 260 draws.
 
 import * as THREE from 'three';
+import { buildRiverMesh } from './render/river.js';
 import {
   DPR_CAP,
   FRAME_DELTA_CAP_S,
@@ -310,6 +311,11 @@ water.rotation.x = -Math.PI / 2;
 water.position.set(192, waterY, 192);
 water.userData.isWater = true;
 scene.add(water);
+
+// V3-A (D67 (b)): the RIVER is not level, so it cannot ride the flat sea plane
+// — bootIsland builds its committed ribbon mesh (src/render/river.js) once the
+// island data is loaded. One mesh, one draw call, zero lights (§4.9, S9).
+let riverMesh = null;
 
 // Shared terrain material: vertex colours carry palette + baked AO (§4.9 —
 // no texture maps). One material, 144 geometries → ≤ 1 draw per chunk.
@@ -1767,6 +1773,11 @@ async function bootIsland() {
       scene.add(mesh);
       terrainMeshes.push(mesh); // build-aim raycast targets (§1.5)
     }
+    // V3-A (D67 (b)): the river ribbon (mountain → sea). Built from the
+    // COMMITTED course + derived water surface (meta.river), island-level like
+    // the terrain — it persists across run restarts (G11 sees no growth).
+    riverMesh = buildRiverMesh(island.meta.river);
+    scene.add(riverMesh);
     // D35 cottage interior (§1.15): the interior world + zero-light scene,
     // and the second player controller bound to it (door spawn, facing into
     // the room). Built BEFORE the home controller — the D43 doorstep spawn
@@ -2683,6 +2694,13 @@ window.GERANIUM = {
   },
   get chunkMeshes() {
     return chunkMeshes;
+  },
+  // V3-A (D67 (b)): the river ribbon mesh (G2/G3 probes + the render harness).
+  get riverMesh() {
+    return riverMesh;
+  },
+  get waterMesh() {
+    return water;
   },
   get meshMs() {
     return meshMs;

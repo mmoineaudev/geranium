@@ -521,10 +521,26 @@ function stepUntil(e, dt, ctx, pred, guard = 20000) {
   {
     // Scenario A: a tower 6 m off the road at arc ≈ 30 → the sapper must
     // leave the road, close in, and detonate for exactly 80.
-    const p30 = corridor.positionAt(30);
-    const nx = -p30.dirZ;
-    const nz = p30.dirX;
-    const tower = { key: 'towerA', x: p30.x + nx * 6, z: p30.z + nz * 6, hp: 150, damageTaken: 0 };
+    // V3-A (D67): the corridor gained turns here, so "6 m perpendicular at arc
+    // 30" can land back on a road that curves INTO the offset (it did: the
+    // tower sat 1.4 m off the centreline at arc ~35). The scenario picks a
+    // LEGAL off-road tower instead — a buildable tile whose lateral distance to
+    // the whole corridor is ≥ 5 m, nearest arc ≈ 30.
+    let tower = null;
+    for (const arc of [30, 28, 32, 26, 34, 24, 36, 22, 38]) {
+      const p = corridor.positionAt(arc);
+      for (const side of [1, -1]) {
+        const cx = p.x + -p.dirZ * side * 6;
+        const cz = p.z + p.dirX * side * 6;
+        const lat = Math.abs(corridor.projectToCorridor(cx, cz).lateral);
+        if (lat < 5.0) continue;
+        if (!island.isBuildable(Math.floor(cx), Math.floor(cz))) continue;
+        tower = { key: 'towerA', x: cx, z: cz, hp: 150, damageTaken: 0 };
+        break;
+      }
+      if (tower) break;
+    }
+    if (!tower) fail('sapper scenario: no legal off-road tower tile found near arc 30');
     const stubA = stubWorld({ towers: [tower] });
     const eA = createEnemy('sapper', 1);
     const ctxA = { corridor, world: stubA.world, enemies: [eA] };

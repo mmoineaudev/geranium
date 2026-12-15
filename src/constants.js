@@ -22,8 +22,12 @@
 export const ISLAND_GRID = 384; // §4.1: 384 × 384 voxels, 1 voxel = 1 m (D3)
 export const VOXEL_SIZE_M = 1; // 1 voxel = 1 m (§4.8)
 export const SEA_LEVEL_Y = 0; // §4.8: sea level y = 0
-export const TERRAIN_MIN_Y = 1; // §4.8: terrain y ∈ [1, 24]
-export const TERRAIN_MAX_Y = 24;
+export const TERRAIN_MIN_Y = 1; // §4.8: terrain y ∈ [1, 32] (v3 D67 relief band)
+// V3-A (D67 "more relief, more variation in elevation"): the terrain ceiling
+// rises 24 → 32 m. The §4.8 law line still publishes [1, 24] — the worker's
+// proposed ceiling rides the owner render gate (D67 (a): "the worker proposes
+// the new ceiling"); this constant + the committed island carry the proposal.
+export const TERRAIN_MAX_Y = 32;
 export const CHUNK_SIZE = 32; // §4.1: 32 × 32-voxel chunks → 144 chunks (G2)
 export const CHUNKS_PER_AXIS = ISLAND_GRID / CHUNK_SIZE; // 12
 export const CHUNK_COUNT = CHUNKS_PER_AXIS * CHUNKS_PER_AXIS; // 144

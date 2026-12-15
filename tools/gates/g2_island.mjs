@@ -536,9 +536,15 @@ try {
     const G = window.GERANIUM;
     let chunkMeshes = 0;
     let waterMeshes = 0;
+    let riverMeshes = 0;
+    let river = null;
     G.scene.traverse((o) => {
       if (o.userData?.isChunkMesh) chunkMeshes++;
       if (o.userData?.isWater) waterMeshes++;
+      if (o.userData?.isRiver) {
+        riverMeshes++;
+        river = o;
+      }
     });
     const waitFrames = (n) =>
       new Promise((res) => {
@@ -552,9 +558,24 @@ try {
     const off = G.drawCalls; // scene-only frame total
     G.setBloomEnabled(G.bloom.shippingDefault);
     await waitFrames(3);
+    let riverInfo = null;
+    if (river) {
+      const pos = river.geometry?.getAttribute?.('position');
+      const ys = [];
+      if (pos) for (let i = 1; i < pos.array.length; i += 3) ys.push(pos.array[i]);
+      riverInfo = {
+        verts: pos ? pos.count : 0,
+        tris: river.geometry?.index ? river.geometry.index.count / 3 : 0,
+        minY: ys.length ? Math.min(...ys) : 0,
+        maxY: ys.length ? Math.max(...ys) : 0,
+        widthM: river.userData?.widthM ?? 0,
+      };
+    }
     return {
       chunkMeshes,
       waterMeshes,
+      riverMeshes,
+      riverInfo,
       calls: off,
       frameCalls: on,
       postOverhead: on - off,
@@ -562,10 +583,29 @@ try {
     };
   });
   check(stats.chunkMeshes === CHUNK_COUNT, `scene chunk meshes: ${stats.chunkMeshes} ≠ ${CHUNK_COUNT}`);
-  check(stats.waterMeshes === 1, `water meshes: ${stats.waterMeshes} ≠ 1`);
+  check(stats.waterMeshes === 1, `sea/pond water plane meshes: ${stats.waterMeshes} ≠ 1`);
+  // V3-A (D67 (b)): the river is ONE committed ribbon mesh (1 draw call) — the
+  // sea plane is flat, the river descends, so it cannot share it.
+  check(stats.riverMeshes === 1, `river meshes: ${stats.riverMeshes} ≠ 1 (the D67 river must render as exactly one ribbon)`);
+  if (stats.riverInfo) {
+    const rvf = island.meta.river;
+    const wantVerts = (rvf.points.length) * 2;
+    check(
+      stats.riverInfo.verts === wantVerts,
+      `river ribbon vertices: ${stats.riverInfo.verts} ≠ ${wantVerts} (2 per committed course point)`,
+    );
+    check(
+      Math.abs(stats.riverInfo.minY - rvf.mouth.y) < 1.5 && Math.abs(stats.riverInfo.maxY - rvf.source.y) < 1.5,
+      `river ribbon heights: [${stats.riverInfo.minY.toFixed(2)}, ${stats.riverInfo.maxY.toFixed(2)}] vs committed surface [${rvf.mouth.y}, ${rvf.source.y}] — the ribbon must ride the DERIVED water surface`,
+    );
+    check(
+      Math.abs(stats.riverInfo.widthM - rvf.widthM) < 0.01,
+      `river ribbon width ${stats.riverInfo.widthM} ≠ committed ${rvf.widthM} m`,
+    );
+  }
   check(
-    stats.calls >= 40 && stats.calls <= CHUNK_COUNT + 2,
-    `scene draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 2 (≤ 1 per visible chunk) and ≥ 40 (P3 TD-boot footprint ≈ 60 chunks; the island is actually drawn)`,
+    stats.calls >= 40 && stats.calls <= CHUNK_COUNT + 3,
+    `scene draw calls: ${stats.calls} — expected ≤ ${CHUNK_COUNT} + 3 (≤ 1 per visible chunk, + sea plane, + river ribbon) and ≥ 40 (P3 TD-boot footprint ≈ 60 chunks; the island is actually drawn)`,
   );
 
   // real-frame check: render + readback in ONE task (no preserveDrawingBuffer)
@@ -683,7 +723,9 @@ try {
   );
   console.log(
     `  [6] draws: ${stats.calls} scene calls (+${stats.postOverhead} bloom stack = ${stats.frameCalls} frame total, D61) ` +
-      `for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} water (≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+2)`,
+      `for ${stats.chunkMeshes} chunk meshes + ${stats.waterMeshes} sea plane + ${stats.riverMeshes} river ribbon` +
+      (stats.riverInfo ? ` (${stats.riverInfo.tris} tris, y ${stats.riverInfo.minY.toFixed(1)}–${stats.riverInfo.maxY.toFixed(1)} m, ${stats.riverInfo.widthM} m wide)` : '') +
+      ` (≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+3)`,
   );
   console.log(
     `  [7] D44/D46: ${d35.scatter.lanterns} lanterns (committed anchors, campfires retired) + ` +

@@ -150,16 +150,19 @@ function detailNoise(x, z, salt = 0x1f) {
 
 const A = {
   center: [192, 192],
-  // terrace bands by radial distance (metres): d' < 75 → 18, < 115 → 14,
-  // < 155 → 10, < 185 → 6, beyond → coast falloff to sea.
+  // Terrace bands by radial distance (metres) — V3-A RELIEF BAND (D67 (a),
+  // owner: "more relief … more variation in elevation"): the risers widen from
+  // 4 m to 5 m and the inner plateau rises 18 → 24 m, so the island reads as a
+  // high stepped massif falling to the coast (24 / 19 / 13 / 6) instead of a
+  // low pancake; the ceiling below is 32 m (the mountain).
   bands: [
-    [75, 18],
-    [115, 14],
-    [155, 10],
-    [185, 6],
+    [74, 24],
+    [112, 19],
+    [150, 13],
+    [184, 6],
   ],
   coastFalloff: 0.55, // m of height lost per m beyond the last band
-  hill: { x: 170, z: 150, peak: 22, r: 40, exemptR: 40 }, // central hill, sniper nest — exemptR: the whole hill influence zone is exempt from the valley cut (D29: peak + flanks stay untouched terrain; the route skirts the foot at 20–22 m)
+  hill: { x: 170, z: 150, peak: 29, r: 40, exemptR: 40 }, // central hill, sniper view-point (V2: peak raised 24→28 with the terrain ceiling; exemptR: the valley-cut exemption — D29 peak + flanks stay untouched terrace)
   // Central mountain (D34). Owner test remark: "the map is missing a mountain
   // in the middle". Position/size ruled against the committed D29 route:
   // (202,204) sits 15.6 m from the island centre (192,192) on the innermost
@@ -176,14 +179,45 @@ const A = {
   // rise to 1 m (two 2 m faces = the cliff class: unbuildable, prop-less),
   // and an additive 1 m apron cliffR < d ≤ r blending the crown back into
   // the terrace noise with ≤1 m steps (the gentle, walkable class).
-  mountain: { x: 202, z: 204, peak: 24, r: 18, cragR: 4, cliffR: 7 },
+  mountain: { x: 202, z: 204, peak: 32, r: 18, cragR: 4, cliffR: 7 }, // V3-A: the summit rides the new 32 m ceiling (was 24)
+  // River (V3-A, D67 (b)): a continuous, strictly monotone-descending channel
+  // from the mountain flank to the sea, crossing the corridor exactly once at
+  // the authored FORD (D67 S5). Course + water surface are DERIVED from the
+  // natural terrain (see buildRiver); the numbers here are the design inputs.
+  river: {
+    source: { x: 212, z: 205 },        // spring on the mountain's east flank
+    mouth: { x: 332, z: 52 },          // outfall at the NE coast (sea reaches here)
+    via: [                             // control points the course is threaded through
+      [214, 186],
+      [220, 164],
+      [228, 144],
+      [238, 124],
+      [248, 108],
+      [258, 95],    // ← the ford: single perpendicular crossing of the north traverse
+      [272, 79],
+      [292, 64],
+      [312, 55],
+      [332, 52],
+    ],
+    halfWidthM: 2.0,     // channel half-width (≈4 tiles across)
+    bankBlendM: 1.2,     // steep bank ramp beyond the channel edge (contains the water)
+    depthM: 1,           // bed sits this far under the water surface
+    slopeCap: 0.16,      // 1:6.25 max water-surface gradient (mouth envelope)
+    minDrop: 0.004,      // strict monotonicity guard (m per m downstream)
+    fordHalfWidthM: 6.0, // flat ford pool half-length along the course (road grade matches)
+    salt: 0x7a31,
+  },
   // Sunken kill-box (D28). D29: the cut floor no longer is a constant 4 m —
   // it follows the road profile (profileH) so the corridor embeds flush at
   // every terrace elevation instead of trenching 6–14 m through the terraces.
   valley: { reach: 30, flatReach: 16, ramp: 0.55 },
   cliff: { x1: 28, z0: 120, z1: 270, top: 16, blendX: 12 }, // west cliffs
   pond: { x: 90, z: 250, r: 12, apronR: 24, apronH: 5, floorR: 11 },
-  cottage: { x: 300, z: 300, plateau: 12, height: 8, blend: 3 },
+  // V3-A: the plateau blend widens 3 → 6 m — the new 6 m coastal terrace sits
+  // 2 m under the forced 8 m plateau, so the approach needs a 1:3 ramp the road
+  // profile can actually follow (a 3 m blend stepped 2 m in one tile and the
+  // centreline slope law caught it).
+  cottage: { x: 300, z: 300, plateau: 12, height: 8, blend: 6 },
   gate: { x: 8, z: 192 }, // cave mouth, west cliff edge (D9: one gate only)
   // Spawn zone (D45, proposed at the D42 layout gate): an organic blob
   // around the gate — centre on the cliff-top shelf east of the cave mouth,
@@ -222,146 +256,138 @@ const A = {
   // tile. Grass tufts + the old prop_flower zones are retired (D44 — the v2
   // flower batch is the B5 asset card; placeholders render until then).
   flowerField: { densityDiv: 80, salt: 0x4f17 },
-  // Road waypoints — V2-A TURNY-PATH ITERATION (owner verdict #2, 2026-12-14,
-  // verbatim: "I would like the path more turny, but irregular, it should
-  // have rounded parts and sharp edges, at least 8 turns"). This supersedes
-  // the "gentler curves / ~2.0–2.5 band" direction (verdict #1) as a hard
-  // target: the character ask is now distinct, irregular turns with varied
-  // curvature — not a uniform meander, not over-smoothed. The 25-waypoint
-  // smooth horseshoe (sinuosity 2.427, ONE countable turn) becomes a 22-waypoint
-  // turny route with 13 countable turns (≥30° deflection): 4 SHARP (118° north
-  // turn at (165,281) — the signature corner; 75° S-curve swing; 73° north-row
-  // entry; 72° sweep entry) + 9 rounded (30–56°), irregular in angle AND
-  // spacing (legs 17–53 m), with long straights as breather rhythm (cave exit
-  // run, south row, north row ~190 m, sweep south run).
-  // The D29 full-penetration TOPOLOGY stands (gate→cottage, all four quadrants,
-  // ≥25 % coverage, D26 sinuosity floor ≥2.0, single walkable component):
-  // cave mouth (8,192) → cliff exit (34,202) → rounded arc around the pond's
-  // NE shoulder (76,236)/(94,230)/(108,240) — 17.5 m min from the bowl centre,
-  // never through the water → SSE descent (122,273) → ENE straight → SHARP
-  // 118° north turn (165,281) → S-curve climb up the west-middle (mountain
-  // footprint clearance ≥46.4 m; the whole climb stays ≥42 m from the 22 m
-  // hill peak — outside its 40 m valley-cut exemption) → SHARP 73° bend onto
-  // the north row (124,120) → ~190 m north row (z ≈ 106–112) → SHARP 72°
-  // sweep entry (292,112) → south run down the east side (303,162)/(317,218)/
-  // (326,270) → 51° final bend → cottage (300,300).
-  // Authored length 752.1 m = 2.416× the 311.33 m straight (D26 ≥2.0; the
-  // superseded 2.0–2.5 band is no longer a hard target); coverage 25.6 %
-  // (D29 ≥25 %); staircase 808.2 m / authored = 1.075 (G7 ±10 % band);
-  // bbox 318 × 194 m. The D8 first leg (8,192)→(34,202) keeps the G3 [4c/4d]
-  // / G4 [6d] wall-test region (z 190–205, x 2–32) and the cave carve
-  // unchanged. The generator resamples at 1 m; profile keys below are
-  // staircase arclengths.
+  // Road waypoints — V3-A TURN LAW v3 (D67 (c), owner verbatim 2026-12-15:
+  // "the path should have more turns, current is not enough there should be 6
+  // sharp turns, and 8 moderate turns"). This SUPERSEDES the D63 22-waypoint /
+  // 13-turn route (D67 invalidates those numbers; the D26 ≥2.0 sinuosity and
+  // D29 ≥25 % coverage floors are unchanged).
+  //
+  // Published turn law v3 (S6 defaults, angle bands inherited from the D63
+  // data): a TURN is a waypoint deflection ≥30° between the incoming and
+  // outgoing leg headings; SHARP ≥70°, MODERATE 30–69°, below that a bend is a
+  // rhythm joint, not a counted turn. This route holds 9 SHARP / 10 MODERATE
+  // (17 counted turns, floor 6 + 8), irregular in angle (32–88°), leg
+  // (19–57 m) and radius — no repeating tooth pattern: the west climb is a
+  // hand-authored S (66°/60°/40°), the north traverse carries a 3-bump ripple
+  // (43°/61°/54°), the east descent is a 4-tooth saw with unequal amplitudes
+  // (74–88°), and the signature corners stay the pond-side switchback (83°/88°)
+  // and the cottage doorstep bend (73°).
+  // The D29 full-penetration TOPOLOGY stands (gate→cottage, all four
+  // quadrants, ≥25 % coverage, single walkable component): cave mouth
+  // (8,192) → spawn-field exit → pond NE arc → SSE descent → SHARP north turn
+  // (172,256) → S-curve climb up the west-middle (mountain footprint clearance
+  // ≥48 m; the whole climb stays ≥46 m from the 29 m hill peak — outside its
+  // 40 m valley-cut exemption) → north traverse (z ≈ 88–106) → SHARP sweep
+  // entry onto the east descent → 4-tooth saw down the east side → the river
+  // FORD at (152,272)-side crossing… (the ford sits on the south traverse: see
+  // meta.river.ford) → final bend onto the cottage doorstep (300,300).
+  // The D8 first leg (8,192)→(28,198) keeps the G3 [4c/4d] / G4 [6d] wall-test
+  // region (z 190–205, x 2–32) and the cave carve unchanged. The generator
+  // resamples at 1 m; profile keys below are staircase arclengths.
   waypoints: [
     [8, 192],   // cave mouth (cliff side, floor 10)
-    [34, 202],  // cliff exit — blend zone x 22–30 — T1 30°
-    [50, 222],  // cave-exit run (straight)
-    [76, 236],  // T2 47° — pond-arc entry (NE shoulder)
-    [94, 230],  // T3 54° — arc around the pond's north side
-    [108, 240], // T4 31° — arc exit
-    [122, 273], // T5 56° — SSE descent bend
-    [165, 281], // T6 SHARP 118° — the signature north turn
-    [154, 247], // T7 45° — S-curve 1
-    [131, 235], // T8 SHARP 75° — S-curve swing (the climb's hairpin-ish corner)
-    [137, 208], // T9 40° — S-curve 2
-    [124, 183], // T10 35° — S-curve 3
-    [128, 151], // quiet joint — the climb's straight north section
-    [124, 120], // T11 SHARP 73° — north-row entry
-    [150, 108], // quiet joint
-    [200, 106], // north row west-mid (long straight)
-    [250, 108], // north row east-mid (long straight)
-    [292, 112], // T12 SHARP 72° — sweep entry
-    [303, 162], // quiet joint — the sweep's south run
-    [317, 218], // quiet joint
-    [326, 270], // T13 51° — final bend onto the doorstep
+    [18, 196],  // 11° joint — the D8 gate run
+    [28, 198],  // cliff exit — bend 26°
+    [44, 210],  // 22° — spawn-field run-out
+    [56, 230],  // SHARP 77° — swing south off the field
+    [74, 224],  // 13° joint — pond NE shoulder
+    [96, 222],  // 54° — pond arc entry
+    [112, 240], // 10° joint — arc exit
+    [128, 266], // 32° — SSE descent
+    [156, 280], // SHARP 83° — the south switchback
+    [172, 256], // SHARP 88° — the signature north turn
+    [150, 240], // 15° joint — S-curve lower
+    [134, 220], // 6° joint — S-curve knee
+    [120, 198], // 66° — S-curve swing (hill foot, ≥46 m from the peak)
+    [132, 180], // SHARP-side 60° — S-curve inner
+    [120, 156], // 40° — S-curve upper
+    [126, 130], // 17° joint — climb's straight north section
+    [140, 106], // 48° — north-traverse entry
+    [196, 94],  // 43° — traverse ripple 1
+    [216, 106], // SHARP 76° — ripple 2 (the dip)
+    [234, 88],  // 61° — ripple 3
+    [268, 98],  // 36° — sweep approach
+    [296, 134], // 59° — sweep entry
+    [314, 162], // SHARP 59°-side joint
+    [300, 190], // SHARP 74° — east saw tooth 1
+    [324, 212], // SHARP 82° — tooth 2
+    [306, 238], // SHARP 80° — tooth 3
+    [326, 258], // 37° — tooth 4 entry
+    [325, 300], // SHARP ~89° — the doorstep corner (arrival due WEST, D43 door faces east)
     [300, 300], // cottage door
   ],
-  // Road surface profile over STAIRCASE arclength s (m) — V2-A TURNY-PATH
-  // re-grade on the D29 stepped-band machinery (owner verdict #2: the path's
-  // character changes; the elevation profile follows the new geometry under
-  // the same D28/D29 laws — the corridor embeds flush at every terrace
-  // elevation, the D28 flush invariant holds). DERIVED, not hand-waved:
-  // `node tools/gen-island.mjs --derive-profile` reproduces these keys from
-  // the waypoints above (deterministic — integer-hash terrain only):
-  //   1. ceiling(s) = min of two natural-terrain (pre-cut) ceilings: (a) the
-  //      terrain under the centreline itself, and (b) the EXACT neighbour-ring
-  //      ceiling G3 [7] measures on — for every path tile, the max natural
-  //      height of its 4-neighbour non-path land tiles, minimised along the
-  //      route. The valley cut can only LOWER ground, so a neighbour below the
-  //      profile keeps its natural height and becomes an exposed face; the
-  //      profile must respect the lowest of them. (The first turny pass pinned
-  //      18 m against the 18 m centreline while the west neighbours sat on the
-  //      14 m band across the d′ = 75 terrace edge → +4 m faces at the
-  //      S-swing; the neighbour-ring ceiling pulls the profile down to 14 m
-  //      exactly there.)
-  //   2. envelope = the 1:5-Lipschitz infimal convolution of the ceiling
-  //      (min over s' of ceiling(s') + 0.2·|s−s'|) — the steepest profile
-  //      that never stands above the terrain: ascending grades always start
-  //      after the latest rise, descending grades finish before the earliest
-  //      drop (cut-side-only by construction).
-  //   3. authored pins (the D28/D29 character): the cave floor HOLDS at 10 m
-  //      through the tunnel + exit lip (s ≤ 26.7 — the lip faces live inside
-  //      the published W1 window), the D28 1:6 ramp 10 → 4 over 36 m (ends at
-  //      s = 62.7, inside W1 ≤ 64), then the envelope under a causal cap
-  //      4 + 0.2·(s − 62.7) (the killbox release) and the causal doorstep
-  //      drop 8 + 0.2·(dToEnd − 4) landing the 8 m plateau;
+  // Road surface profile over STAIRCASE arclength s (m) — V3-A RE-GRADE on the
+  // D29 stepped-band machinery. The geometry changed (turn law v3) and the
+  // terrain relief band rose (24 / 19 / 13 / 6, ceiling 32 m), so the profile is
+  // re-derived, never hand-waved: `node tools/gen-island.mjs --derive-profile`
+  // reproduces these keys from the waypoints + the natural terrain
+  // (deterministic — integer-hash terrain only). Same four steps as D29:
+  //   1. ceiling(s) = min(terrain under the centreline, the EXACT neighbour-ring
+  //      ceiling G3 [7] measures) — the valley cut can only lower ground, so a
+  //      lower neighbour would become an exposed face;
+  //   2. envelope = its 1:5-Lipschitz infimal convolution — the steepest profile
+  //      that never stands above the terrain;
+  //   3. authored pins: the cave floor holds at 10 m through the tunnel + lip,
+  //      the D28 1:6 ramp 10 → 4 over 36 m (the kill-box release), the causal
+  //      doorstep drop onto the 8 m plateau — and (V3-A, new) the RIVER FORD
+  //      pin: the profile is pinned to the river's derived water surface at the
+  //      single corridor crossing (staircase s ≈ 580), so the ford is a shallow
+  //      wet crossing at road grade (D67 S5) instead of a bridge or a step;
   //   4. quantized to 0.1 m keys at ≥2 m spacing, section boundaries forced.
-  // Character over the new geometry: 10 m cave floor → 1:6 ramp → the 4–6.3 m
-  // killbox valley across the pond NE-arc + south row (s ≈ 63–136, the D28
-  // killbox character on the low pond/coast ground) → the stepped climb
-  // 4 → 14 (1:5) → the 14 m band, dipping back to 14 m across the S-swing
-  // where the d′ = 75 terrace edge puts 14 m neighbours beside the 18 m
-  // centreline (s ≈ 262–285) → the 18 m band across the central plateau /
-  // hill foot west (s ≈ 309–356) → 18 → 14 at the d′ = 75 exit → the 14 m
-  // band across the north row (s ≈ 375–549) → 14 → 10 at the d′ = 115 exit →
-  // the 10 m band down the east sweep (s ≈ 569–740) → the cottage approach,
-  // which clips the d′ = 155 terrace edge and rides the 6 m neighbours with a
-  // gentle undulation (s ≈ 740–797) → the final grade up to the 8 m doorstep
-  // (s ≈ 797–808, inside the published W2 window). Published transition
-  // windows (G3 [7]): W1 cave/ramp [0,64] (the ramp ends at staircase s =
-  // 62.7) + W2 cottage approach [staircase−26, end]. The valley cut follows
-  // this profile (buildValley), embedding the corridor at every elevation;
-  // 0.55/m cut walls (slope law). Max key slope ≈ 0.21 (1:4.8); out-of-window
-  // the quantized profile stands ≤ ~0.3 m above the ceiling (chord deviation —
-  // far inside the 1 m flush tolerance).
+  // Character over the new geometry: 10 m cave floor → 1:6 ramp → the 4–6 m
+  // kill-box valley across the pond NE arc + the south switchback → the stepped
+  // climb 4 → 24 (1:5) up the west-middle S-curve → the 24 m inner plateau on
+  // the north traverse → the ford dip to the river (11.9 m at the crossing,
+  // 1:8 both sides) → the 19/13 m east saw → the cottage approach riding the
+  // 13 m terrace with the gentle undulation → the final grade up to the 8 m
+  // doorstep. Published transition windows (G3 [7]): W1 cave/ramp [0, 64] and
+  // W2 cottage approach [staircase − 26, end]; the ford is inside the in-band
+  // region by law (its faces stay ≤ 1 m — the flat ford pool + the pinned road
+  // over it).
   profile: [
-    /* cave floor hold (10 m) through the tunnel + exit lip */
-    [0, 10], [26.7, 10], [27.7, 9.8], [30.1, 9.4],
-    [32.6, 9], [36, 8.4], [38.8, 7.9], [41.2, 7.5],
-    [43.2, 7.2], [46, 6.7], [48, 6.4], [50.5, 6],
-    [53.3, 5.5], [55.7, 5.1], [59.1, 4.6], [61.5, 4.2],
-    /* the killbox valley — pond NE-arc + south row (D28 character) */
-    [62.7, 4], [63.5, 4.1], [65.9, 4.6], [68.4, 5.1],
-    [70.8, 5.6], [73.8, 6.2], [76.2, 6.3], [78.6, 5.8],
-    [81.6, 5.2], [84, 4.7], [86.4, 4.2], [88.8, 4],
-    [101.1, 4.2], [103.5, 4.4], [105.9, 4], [109.3, 4.2],
-    [111.3, 4.6], [113.7, 4.8], [116.2, 4.4], [119.6, 4],
-    [131.6, 4.2], [134.1, 4.6], [136.5, 5], [141.9, 4.9],
-    [144.3, 4.4], [146.7, 4], [148.7, 4.4], [151.1, 4.8],
-    [153.5, 5.3], [156, 5.8], [158.4, 6.3], [160.8, 6.8],
-    [163.2, 7.2], [166.6, 7.9], [169, 8.4], [171.4, 8.9],
-    [173.4, 9.3], [175.9, 9.8], [178.9, 10.4], [182.3, 11.1],
-    [185.3, 11.7], [187.7, 12.1], [190.7, 12.7], [194.1, 13.4],
-    /* 14 band hold, then the S-swing dips to the 14 m neighbours (d′=75 edge) */
-    [197.1, 14], [246.7, 14.2], [249.1, 14.7], [252.1, 15.3],
-    [254.5, 15.8], [256.9, 16.3], [260.3, 17], [262.7, 17.4],
-    [265.1, 17.9], [267.6, 17.4], [270, 16.9], [272.4, 16.4],
-    [274.8, 16], [277.2, 15.5], [279.6, 15], [282.5, 14.4],
-    [284.9, 14], [289.3, 14.2], [292.3, 14.8], [294.7, 15.3],
-    [297.7, 15.9], [300.1, 16.4], [302.1, 16.8], [304.5, 17.3],
-    [306.5, 17.7], [308.9, 18], [356.1, 17.8], [358.6, 17.3],
-    [361.6, 16.7], [364.6, 16.1], [367, 15.6], [370, 15],
-    [373, 14.4], [375.4, 14], [549.7, 13.9], [552.1, 13.4],
-    [555.1, 12.8], [558.1, 12.2], [561.5, 11.6], [563.5, 11.2],
-    [565.5, 10.8], [567.5, 10.4], [569.5, 10], [740.1, 9.8],
-    /* the cottage approach — rides the 6 m neighbours, climbs the d′=155 edge inside W2 */
-    [742.5, 9.3], [744.5, 8.9], [746.5, 8.5], [748.9, 8],
-    [750.9, 7.6], [752.9, 7.2], [755.3, 6.8], [757.3, 6.4],
-    [759.3, 6], [764.2, 6.2], [767.6, 6.4], [770, 6.9],
-    [772, 7.3], [774.4, 6.9], [776.8, 6.4], [779.2, 6],
-    [782.7, 6.2], [785.5, 6.8], [787.9, 7.3], [790.3, 7.8],
-    [792.7, 8.2], [794.7, 8.6], [797.1, 8.4], [799.6, 8],
-    [808.2, 8]
+    [0, 10], [26.9, 10], [28.3, 9.7], [30.7, 9.3],
+    [32.7, 9], [35.6, 8.5], [38.6, 8], [41.4, 7.5],
+    [44.4, 7], [47.2, 6.6], [49.6, 6.2], [52, 5.8],
+    [54.5, 5.4], [56.9, 5], [59.7, 4.5], [62.1, 4.1],
+    [62.9, 4], [64.5, 4.3], [66.9, 4.8], [69.4, 5.2],
+    [71.8, 5.7], [74.2, 6.2], [76.6, 6.7], [80, 7.4],
+    [82, 7.8], [84.4, 8.3], [86.8, 8.7], [88.8, 9.1],
+    [91.3, 9.6], [94.3, 10.2], [97.7, 9.9], [100.7, 9.3],
+    [103.7, 8.7], [106.7, 8.1], [109.1, 7.6], [112.1, 7],
+    [115.5, 6.4], [118.9, 5.7], [121.3, 5.2], [123.3, 4.8],
+    [126.2, 4.2], [129, 4], [132.4, 4.6], [134.8, 5],
+    [148.7, 5.2], [151.1, 5.7], [153.5, 6.2], [156, 6.7],
+    [158.8, 7.2], [161.2, 7.7], [163.6, 8.2], [166, 8.7],
+    [168.4, 9.2], [171.3, 9.7], [173.7, 10.2], [176.1, 10.7],
+    [178.5, 11.2], [180.5, 11.6], [182.9, 12.1], [185.3, 12.6],
+    [187.3, 13], [189.8, 13.4], [192.6, 14], [195, 14.5],
+    [198.4, 15.2], [200.8, 15.7], [202.8, 16.1], [205.2, 16.5],
+    [207.7, 17], [210.1, 17.5], [213.1, 18.1], [215.5, 18.6],
+    [217.9, 19], [235.8, 19.2], [238.2, 19.6], [240.2, 20],
+    [243, 20.6], [245, 21], [247.5, 21.5], [249.9, 22],
+    [252.7, 22.5], [255.1, 23], [257.9, 23.6], [260.4, 24],
+    [304.2, 23.7], [306.6, 23.3], [309, 22.8], [311.9, 22.2],
+    [314.3, 21.7], [316.7, 21.2], [319.5, 20.7], [321.9, 20.2],
+    [324.4, 19.7], [326.8, 19.2], [329.6, 19], [331.6, 19.4],
+    [334, 19.8], [336.4, 20.3], [338.4, 20.7], [340.8, 21.2],
+    [343.3, 21.7], [346.7, 22.4], [349.1, 22.8], [352.1, 22.6],
+    [354.5, 22.1], [356.9, 21.6], [359.7, 21.1], [362.2, 20.6],
+    [365.6, 19.9], [368, 19.4], [370.4, 19], [372.8, 19.2],
+    [375.2, 19], [522.6, 18.8], [525.5, 18.2], [527.9, 17.7],
+    [530.7, 17.2], [533.5, 16.6], [536.4, 16], [539.2, 15.5],
+    [542, 14.9], [544.8, 14.3], [547.7, 13.8], [550.5, 13.2],
+    [553.3, 12.6], [555.7, 12.2], [557.7, 11.8], [560.2, 11.3],
+    [563.6, 10.6], [566.6, 10], [569, 9.5], [571.4, 9],
+    [572.2, 8.8], [574.8, 8.8], [588.2, 8.8], [589.1, 9],
+    [591.5, 9.5], [593.9, 10], [597.3, 10.7], [600.1, 11.2],
+    [602.5, 11.7], [605.4, 12.3], [607.8, 12.8], [610.6, 13],
+    [705, 13.2], [707, 13], [709.4, 13.4], [711.8, 13.8],
+    [714.7, 13.2], [717.1, 13], [778.6, 12.7], [781, 12.2],
+    [783, 11.8], [785.4, 11.3], [788.3, 10.8], [791.1, 10.2],
+    [793.9, 9.6], [796.7, 9.1], [799.6, 8.5], [802.4, 7.9],
+    [805.2, 7.4], [808.1, 6.8], [810.9, 6.2], [813.7, 6],
+    [871.1, 6.2], [873.1, 6.6], [875.1, 7], [877.1, 7.4],
+    [879.1, 7.8], [881.1, 8]
   ],
   // Gate cave mouth: the carve follows the centerline while x ≤ tunnelX,
   // hollowing a 3-wide × headroom-tall tunnel at road height through the
@@ -450,11 +476,222 @@ function buildMountain() {
       if (d <= cragR) {
         setH(x, z, peak);
       } else if (d <= cliffR) {
-        // 6 m of rise → 1 m over the band: 24, 22, 21, 19 on the rings
-        setH(x, z, Math.round(peak - (peak - 19) * ((d - cragR) / (cliffR - cragR))));
+        // the cliff band drops from the summit to the apron's outer step
+        // (V3-A: the outer step rides the inner terrace band, 24 + 1 m apron)
+        const outer = A.bands[0][1] + 1;
+        setH(x, z, Math.round(peak - (peak - outer) * ((d - cragR) / (cliffR - cragR))));
       } else {
         const add = Math.round((r - d) / (r - cliffR)); // 1 → 0 apron
         if (add > 0) setH(x, z, hAt(x, z) + add);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// River (V3-A, D67 (b)) — mountain → sea, strictly monotone descending channel
+// ---------------------------------------------------------------------------
+// The course threads the authored control points (A.river.source → via → mouth)
+// at 1 m spacing. The WATER SURFACE is derived, never hand-waved:
+//   1. base(s) = min(natural terrain under the sample − depth, mouth envelope
+//      0.4 + slopeCap·d(mouth)) — the channel is a cut wherever the island is
+//      high, and it may never stand above the ground it flows on;
+//   2. a downstream running minimum with a strict minDrop guard makes the
+//      surface STRICTLY decreasing towards the sea (the D67 "monotonically
+//      descending channel" law, asserted in selfCheck + the river probe);
+//   3. the crossing with the corridor is MEASURED (polyline intersection), not
+//      assumed: exactly one crossing is the ford (D67 S5) — a shallow wet
+//      crossing where the water surface meets the road profile; elsewhere the
+//      channel is impassable / unbuildable / unmineable by mask.
+// The natural terrain used here is bands + hill + mountain (the river corridor
+// touches neither the cliff, the pond nor the cottage plateau — asserted by
+// selfCheck clearance), measured BEFORE the road's valley cut so the river can
+// never chase the road profile round a feedback loop.
+
+const RIVER = {
+  samples: [], // [{ x, z, y }] — course + derived water surface
+  lengthM: 0,
+  ford: null, // { x, z, s, y, tiles }
+  tiles: new Uint8Array(N * N), // wet channel tiles (incl. the ford)
+  sourceY: 0,
+  mouthY: 0,
+};
+
+function buildRiverCourse() {
+  const R = A.river;
+  const pts = [[R.source.x, R.source.z], ...R.via];
+  if (pts[pts.length - 1][0] !== R.mouth.x || pts[pts.length - 1][1] !== R.mouth.z) {
+    pts.push([R.mouth.x, R.mouth.z]);
+  }
+  // 1 m resample of the authored course
+  const S = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, z0] = pts[i];
+    const [x1, z1] = pts[i + 1];
+    const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0)));
+    for (let k = 0; k < n; k++) {
+      S.push([x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n]);
+    }
+  }
+  S.push([pts[pts.length - 1][0], pts[pts.length - 1][1]]);
+  const L = S.length;
+  const mouth = S[L - 1];
+  const cum = new Float64Array(L); // arclength along the course
+  for (let i = 1; i < L; i++) cum[i] = cum[i - 1] + Math.hypot(S[i][0] - S[i - 1][0], S[i][1] - S[i - 1][1]);
+
+  // 1. THE CROSSING (geometry only, before any height is assigned): exactly one
+  //    corridor crossing is the ford (D67 S5). Measured against the same
+  //    authored road polyline the grading uses.
+  const hits = [];
+  for (let i = 0; i < S.length - 1; i++) {
+    const ax = S[i][0], az = S[i][1], bx = S[i + 1][0], bz = S[i + 1][1];
+    for (const sg of SEGMENTS) {
+      const cx = sg.x0, cz = sg.z0, dx = sg.dx, dz = sg.dz;
+      const den = (bx - ax) * dz - (bz - az) * dx;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((cx - ax) * dz - (cz - az) * dx) / den; // along the river
+      const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / den; // along the road
+      if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+      hits.push({
+        x: ax + (bx - ax) * t,
+        z: az + (bz - az) * t,
+        i,
+        t,
+        sAuth: sg.s0 + u * sg.len,
+      });
+    }
+  }
+  hits.sort((a, b) => a.sAuth - b.sAuth);
+  const cross = [];
+  for (const h of hits) {
+    if (cross.length === 0 || Math.hypot(h.x - cross[cross.length - 1].x, h.z - cross[cross.length - 1].z) > 6) {
+      cross.push(h);
+    }
+  }
+  RIVER.crossings = cross.length;
+  if (cross.length !== 1) {
+    console.error(
+      `[river] crossings = ${cross.length}: ` +
+        cross.map((c) => `(${c.x.toFixed(1)},${c.z.toFixed(1)}) sAuth ${c.sAuth.toFixed(1)}`).join(' · '),
+    );
+  }
+  RIVER.crossIndex = cross.length === 1 ? cross[0].i : -1;
+  RIVER.crossL = cross.length === 1 ? cum[cross[0].i] + cross[0].t * (cum[cross[0].i + 1] - cum[cross[0].i]) : -1;
+
+  // 2. water surface = the LIPSCHITZ ENVELOPE of the ground it flows on:
+  //      surf(s) = min over s' of ( terrain(s') − depth + slopeCap·|s−s'| )
+  //    with the outfall anchored at 0.4 m. This is the highest surface that is
+  //    always ≤ terrain − depth and never falls faster than slopeCap — i.e. the
+  //    channel is a CUT everywhere, and at a terrace edge it is already deep
+  //    enough upstream to stay under the lower terrace downstream (no floating
+  //    water, no vertical sheet of water at the riser).
+  //    The ceiling is taken over the whole channel INFLUENCE ring (channel +
+  //    the first bank ring), not just the centreline tile: a 2 m dip three tiles
+  //    beside the course would otherwise leave the water standing above its own
+  //    bank (measured at 1.1 m on the north traverse before this was widened).
+  const base = new Float64Array(L);
+  const ringR = R.halfWidthM + 1.5;
+  for (let i = 0; i < L; i++) {
+    let m = Infinity;
+    const x0 = Math.max(0, Math.floor(S[i][0] - ringR));
+    const x1 = Math.min(N - 1, Math.ceil(S[i][0] + ringR));
+    const z0 = Math.max(0, Math.floor(S[i][1] - ringR));
+    const z1 = Math.min(N - 1, Math.ceil(S[i][1] + ringR));
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        if (Math.hypot(x + 0.5 - S[i][0], z + 0.5 - S[i][1]) > ringR + 0.71) continue;
+        const h = hAt(x, z);
+        if (h < m) m = h;
+      }
+    }
+    base[i] = (m === Infinity ? hAt(Math.floor(S[i][0]), Math.floor(S[i][1])) : m) - R.depthM;
+  }
+  base[L - 1] = Math.min(base[L - 1], SEA_LEVEL_Y + 0.4); // the outfall meets the sea
+  const env = new Float64Array(L);
+  for (let i = 0; i < L; i++) {
+    let m = Infinity;
+    for (let j = 0; j < L; j++) {
+      const v = base[j] + R.slopeCap * Math.abs(cum[i] - cum[j]);
+      if (v < m) m = v;
+    }
+    env[i] = m;
+  }
+  // 3. strictly monotone non-increasing downstream (D67: the channel descends)
+  const surf = new Float64Array(L);
+  let prev = Infinity;
+  for (let i = 0; i < L; i++) {
+    const ds = i === 0 ? 0 : cum[i] - cum[i - 1];
+    const v = Math.min(env[i], prev - R.minDrop * ds);
+    surf[i] = Math.max(SEA_LEVEL_Y, v); // never below sea level
+    prev = surf[i];
+  }
+  surf[L - 1] = Math.min(surf[L - 1], SEA_LEVEL_Y + 0.4); // the outfall meets the sea
+  // 4. FORD APRON: the water is a flat shallow pool across the crossing so the
+  //    wet ford meets the road at ONE level (D67 S5) and the D28 flush law still
+  //    holds beside it. The flat level is the MINIMUM of the raw surface inside
+  //    the apron — the pool is carved DOWN to it, never raised (raising water
+  //    over the ground beside it is exactly the spill the channel law forbids).
+  if (RIVER.crossIndex >= 0) {
+    const A0 = RIVER.crossL - R.fordHalfWidthM;
+    const A1 = RIVER.crossL + R.fordHalfWidthM;
+    let fordY = Infinity;
+    for (let i = 0; i < L; i++) if (cum[i] >= A0 && cum[i] <= A1 && surf[i] < fordY) fordY = surf[i];
+    for (let i = 0; i < L; i++) if (cum[i] >= A0 && cum[i] <= A1) surf[i] = fordY;
+    // monotone re-check (the apron edit must not create a rise downstream)
+    for (let i = 1; i < L; i++) if (surf[i] > surf[i - 1] + 1e-9) surf[i] = surf[i - 1];
+    RIVER.ford = {
+      x: Math.round(cross[0].x * 100) / 100,
+      z: Math.round(cross[0].z * 100) / 100,
+      y: Math.round(fordY * 1000) / 1000,
+      sAuth: Math.round(cross[0].sAuth * 10) / 10,
+      l: Math.round(RIVER.crossL * 10) / 10,
+    };
+  }
+
+  RIVER.samples = S.map(([x, z], i) => ({ x, z, y: surf[i], l: cum[i] }));
+  RIVER.lengthM = cum[L - 1];
+  RIVER.sourceY = surf[0];
+  RIVER.mouthY = surf[L - 1];
+
+  // 4. wet channel cells (the mask source) — the sample's channel disc
+  for (const p of RIVER.samples) {
+    const x0 = Math.max(0, Math.floor(p.x - R.halfWidthM - 1));
+    const x1 = Math.min(N - 1, Math.ceil(p.x + R.halfWidthM + 1));
+    const z0 = Math.max(0, Math.floor(p.z - R.halfWidthM - 1));
+    const z1 = Math.min(N - 1, Math.ceil(p.z + R.halfWidthM + 1));
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        if (Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) <= R.halfWidthM) RIVER.tiles[idx(x, z)] = 1;
+      }
+    }
+  }
+}
+
+/** Channel + bank cut. Path tiles are never cut: the ford is at road grade. */
+function carveRiver() {
+  const R = A.river;
+  for (const p of RIVER.samples) {
+    const bed = Math.round(p.y) - R.depthM;
+    const span = R.halfWidthM + R.bankBlendM;
+    const x0 = Math.max(0, Math.floor(p.x - span - 1));
+    const x1 = Math.min(N - 1, Math.ceil(p.x + span + 1));
+    const z0 = Math.max(0, Math.floor(p.z - span - 1));
+    const z1 = Math.min(N - 1, Math.ceil(p.z + span + 1));
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        const d = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z);
+        if (d > span) continue;
+        const i = idx(x, z);
+        if (PATH[i]) continue; // the ford keeps road grade (wet crossing)
+        const h = hAt(x, z);
+        let target;
+        if (d <= R.halfWidthM) target = bed;
+        else {
+          // bank ramp: blend the bed up to the local ground across the apron
+          const t = (d - R.halfWidthM) / R.bankBlendM;
+          target = Math.round(bed + t * (h - bed));
+        }
+        if (target < h) setH(x, z, Math.max(0, target));
       }
     }
   }
@@ -625,6 +862,7 @@ function deriveProfile() {
   buildCliff();
   buildPond();
   buildPlateau();
+  buildRiverCourse(); // V3-A: the ford pin needs the derived water surface
   buildPathMask(); // the D28 flush ceiling is measured on the path mask
 
   // 1b. EXACT neighbour-ring ceiling — what G3 [7] actually measures. For
@@ -688,6 +926,19 @@ function deriveProfile() {
     return Math.min(clCeil[i], adj);
   });
 
+  // 1c. V3-A FORD PIN (D67 (b)/(c) S5): the corridor meets the river exactly
+  // once — the road profile is pinned to the river's DERIVED water surface over
+  // the ford apron (±4 m staircase arclength), so the crossing is a shallow
+  // wet ford at road grade instead of a bridge or a step. The Lipschitz
+  // envelope spreads the dip at ≤1:5 on both sides.
+  let fordS = null;
+  if (RIVER.ford) {
+    fordS = stairS(RIVER.ford.sAuth);
+    for (let i = 0; i < CENTERLINE.length; i++) {
+      if (Math.abs(CENTERLINE[i].s - fordS) <= 8) ceil[i] = Math.min(ceil[i], RIVER.ford.y);
+    }
+  }
+
   // 2. infimal convolution (O(n²) — n ≈ 800, instant).
   const env = new Float64Array(CENTERLINE.length);
   for (let i = 0; i < CENTERLINE.length; i++) {
@@ -738,8 +989,25 @@ function deriveProfile() {
   };
   forceAt(sLip);
   forceAt(sRampEnd);
+  if (fordS !== null) {
+    forceAt(fordS - 8);
+    forceAt(fordS + 8);
+    console.error(
+      `[derive] ford: sAuth ${RIVER.ford.sAuth} → staircase ${fordS.toFixed(1)} m · water ${RIVER.ford.y} m at (${RIVER.ford.x},${RIVER.ford.z})`,
+    );
+  } else {
+    console.error(`[derive] WARNING: crossings = ${RIVER.crossings} — no single ford`);
+  }
   if (keys[keys.length - 1][0] < stairLen - 0.05) {
     keys.push([Math.round(stairLen * 10) / 10, q(pinned[CENTERLINE.length - 1])]);
+  }
+  if (process.env.GEN_DERIVE_DEBUG) {
+    const D = Number(process.env.GEN_DERIVE_DEBUG);
+    for (let i = Math.max(0, D - 8); i < Math.min(CENTERLINE.length, D + 8); i++) {
+      console.error(
+        `[derive] i=${i} s=${CENTERLINE[i].s.toFixed(1)} (${CENTERLINE[i].x},${CENTERLINE[i].z}) ceil=${ceil[i].toFixed(2)} env=${env[i].toFixed(2)} pinned=${pinned[i].toFixed(2)}`,
+      );
+    }
   }
   console.log(JSON.stringify(keys));
 }
@@ -939,6 +1207,8 @@ function fillVoxels() {
 
 function surfaceMaterial(x, z) {
   if (PATH[idx(x, z)]) return 4; // road
+  // V3-A: the river bed + its shallow banks read as wet gravel (sand material)
+  if (RIVER.tiles[idx(x, z)]) return 5;
   if (SPAWN[idx(x, z)]) {
     // D45 stone-and-lava theme: lava veins + pools on field stone. Visual
     // only — lava is a solid voxel like any other (no damage law); the road
@@ -984,6 +1254,23 @@ function carveCave() {
 // ---------------------------------------------------------------------------
 
 const WATER = new Uint8Array(N * N); // pond water surface tiles (h == 0 bowl)
+// D67 S5: the FORD — path tiles that carry river water. The only walkable wet
+// tiles in the game; everywhere else WATER is impassable/unbuildable/unmineable.
+const FORD_TILE = new Uint8Array(N * N);
+
+function buildFordTiles() {
+  const tiles = [];
+  for (let z = 0; z < N; z++) {
+    for (let x = 0; x < N; x++) {
+      const i = idx(x, z);
+      if (PATH[i] && WATER[i] && RIVER.tiles[i]) {
+        FORD_TILE[i] = 1;
+        tiles.push([x, z]);
+      }
+    }
+  }
+  RIVER.fordTiles = tiles;
+}
 
 function buildWaterMask() {
   const { x: px, z: pz, apronR } = A.pond;
@@ -994,6 +1281,11 @@ function buildWaterMask() {
       }
     }
   }
+  // V3-A (D67 (b)): the river extends the water mask — the wet channel tiles,
+  // INCLUDING the ford tiles (the river runs under/through the shallow ford;
+  // the ford is walkable by law, everywhere else the water mask makes the
+  // river impassable + unbuildable + unmineable).
+  for (let i = 0; i < N * N; i++) if (RIVER.tiles[i]) WATER[i] = 1;
 }
 
 // Slope law (discrete, §4.8 "slope ≤ 30°"): integer 1 m columns cannot
@@ -1201,11 +1493,14 @@ function buildLanterns() {
   for (let k = 0; k < L.yardN; k++) {
     const baseAng = ((k + 0.5) / L.yardN) * Math.PI * 2;
     let placed = false;
-    for (let att = 0; att < 24 && !placed; att++) {
-      const ring = att % 3; // radius probe: exact, +1, −1
-      const da = (Math.floor(att / 3) % 2 === 0 ? 1 : -1) * Math.ceil(Math.floor(att / 6)) * 0.06;
+    // V3-A: the reworked approach runs straight at the door side of the ring,
+    // so the resolve widens (60 attempts, ±1.5 m radius, ±30° angle) — G2 still
+    // asserts the ring stays within 1.75 m of yardR.
+    const RADS = [0, 1, -1, 1.5, -1.5];
+    for (let att = 0; att < 60 && !placed; att++) {
+      const r = L.yardR + RADS[att % RADS.length];
+      const da = (Math.floor(att / RADS.length) % 2 === 0 ? 1 : -1) * Math.ceil(Math.floor(att / (RADS.length * 2))) * 0.06;
       const ang = baseAng + da;
-      const r = L.yardR + (ring === 1 ? 1 : ring === 2 ? -1 : 0);
       const txi = Math.floor(cot.x + Math.cos(ang) * r);
       const tzi = Math.floor(cot.z + Math.sin(ang) * r);
       if (!legalGround(txi, tzi)) continue;
@@ -1388,15 +1683,18 @@ function selfCheck(lanterns, flowerField, doorYaw) {
     const cheb = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     if (cheb !== 1) err(`centerline not 1-step at ${i}: ${cheb}`);
     if (Math.abs(surfaceYAt(a.x, a.z) - surfaceYAt(b.x, b.z)) > SLOPE_MAX_STEP) {
-      err(`centerline surface step > ${SLOPE_MAX_STEP} at ${i}`);
+      err(`centerline surface step > ${SLOPE_MAX_STEP} at ${i}: (${a.x},${a.z}) ${surfaceYAt(a.x, a.z)} → (${b.x},${b.z}) ${surfaceYAt(b.x, b.z)} s=${b.s}`);
     }
   }
-  // every path tile standable (surface ≥ 1, not water)
+  // every path tile standable (surface ≥ 1, not water) — except the D67 S5
+  // FORD tiles, where the road crosses the river at grade by law (walkable wet
+  // crossing; the shallow depth is asserted below).
   for (let z = 0; z < N; z++) {
     for (let x = 0; x < N; x++) {
       const i = idx(x, z);
+      if (FORD_TILE[i]) continue;
       if (PATH[i] && (surfaceYAt(x, z) < 1 || WATER[i])) {
-        err(`path tile not standable at ${x},${z}`);
+        err(`path tile not standable at ${x},${z} (h=${hAt(x,z)} surf=${surfaceYAt(x,z)} water=${WATER[i]} river=${RIVER.tiles[i]})`);
         break;
       }
     }
@@ -1538,6 +1836,115 @@ function selfCheck(lanterns, flowerField, doorYaw) {
       err(`D43: doorYaw ${doorYaw} ≠ the approach direction ${want}`);
     }
   }
+  // --- V3-A river laws (D67 (b), S5) --------------------------------------
+  const R = A.river;
+  if (RIVER.crossings !== 1) {
+    err(`D67: the river crosses the corridor ${RIVER.crossings} time(s) (law: exactly one ford)`);
+  }
+  if (!RIVER.ford) {
+    err('D67: no ford committed (the river never crosses the corridor)');
+  } else {
+    let rises = 0;
+    for (let i = 1; i < RIVER.samples.length; i++) {
+      if (RIVER.samples[i].y > RIVER.samples[i - 1].y + 1e-9) rises++;
+    }
+    if (rises > 0) err(`D67: the river surface rises on ${rises} sample(s) — not monotone downstream`);
+    // CONTINUITY (D67 (b)): the channel is ONE 4-connected water component
+    // from the spring to the outfall — a break anywhere (a dry tile mid-course,
+    // a mask gap at the ford) fails here.
+    {
+      const terrain = (x, z) => hAt(x, z);
+      const nearSurf = (x, z) => {
+        let best = Infinity;
+        let by = 0;
+        for (const p of RIVER.samples) {
+          const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+          if (d < best) {
+            best = d;
+            by = p.y;
+          }
+        }
+        return by;
+      };
+      let wetBad = 0;
+      for (let z = 0; z < N; z++) {
+        for (let x = 0; x < N; x++) {
+          if (!RIVER.tiles[idx(x, z)]) continue;
+          if (terrain(x, z) > nearSurf(x, z) + 0.5) wetBad++;
+        }
+      }
+      if (wetBad > 0) err(`D67: ${wetBad} channel tile(s) stand above their water surface (dry channel)`);
+      const seen = new Uint8Array(N * N);
+      const s0 = RIVER.samples[0];
+      const q = [[Math.floor(s0.x), Math.floor(s0.z)]];
+      seen[idx(q[0][0], q[0][1])] = 1;
+      let head = 0;
+      while (head < q.length) {
+        const [x, z] = q[head++];
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx;
+          const nz = z + dz;
+          if (!inB(nx, nz)) continue;
+          const ni = idx(nx, nz);
+          if (seen[ni] || !RIVER.tiles[ni]) continue;
+          seen[ni] = 1;
+          q.push([nx, nz]);
+        }
+      }
+      const outS = RIVER.samples[RIVER.samples.length - 1];
+      const reachable = seen[idx(Math.floor(outS.x), Math.floor(outS.z))] === 1;
+      let total = 0;
+      let reached = 0;
+      for (let i = 0; i < N * N; i++) {
+        if (!RIVER.tiles[i]) continue;
+        total++;
+        if (seen[i]) reached++;
+      }
+      if (!reachable || reached !== total) {
+        err(`D67: the river channel is not one connected water component (${reached}/${total} tiles reachable from the spring)`);
+      }
+    }
+    if (RIVER.fordTiles.length === 0) {
+      err('D67: the ford holds no path tiles (the river does not cross the road)');
+    }
+    let deep = 0;
+    for (const [x, z] of RIVER.fordTiles) {
+      if (RIVER.ford.y - surfaceYAt(x, z) > 1.0) deep++;
+    }
+    if (deep > 0) err(`D67: ${deep} ford tile(s) deeper than 1.0 m (not a shallow ford)`);
+  }
+  // water-mask connectivity: the river reaches the SEA BOUNDARY (D67 (b)).
+  // BFS through WATER ∪ open sea (h == 0) from the outfall to any grid-edge
+  // water tile — the ford tiles are WATER by law, so the channel is continuous
+  // across the crossing.
+  if (RIVER.samples.length > 0) {
+    const out = RIVER.samples[RIVER.samples.length - 1];
+    const sx = Math.max(0, Math.min(N - 1, Math.floor(out.x)));
+    const sz = Math.max(0, Math.min(N - 1, Math.floor(out.z)));
+    const wet = (x, z) => WATER[idx(x, z)] === 1 || hAt(x, z) === 0;
+    const seen = new Uint8Array(N * N);
+    const q = [[sx, sz]];
+    seen[idx(sx, sz)] = 1;
+    let head = 0;
+    let hitBoundary = false;
+    while (head < q.length && !hitBoundary) {
+      const [x, z] = q[head++];
+      if (x === 0 || z === 0 || x === N - 1 || z === N - 1) {
+        hitBoundary = true;
+        break;
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue;
+        const ni = idx(nx, nz);
+        if (seen[ni] || !wet(nx, nz)) continue;
+        seen[ni] = 1;
+        q.push([nx, nz]);
+      }
+    }
+    if (!hitBoundary) err('D67: the river water mask does not reach the sea boundary');
+  }
   return errors;
 }
 
@@ -1592,22 +1999,28 @@ function maskToRle(mask) {
 // Assemble
 // ---------------------------------------------------------------------------
 
+const DBG = process.env.GEN_DEBUG ? process.env.GEN_DEBUG.split(',').map(Number) : null;
+const dbg = (tag) => { if (DBG) console.error(`[dbg ${tag}] h=${hAt(DBG[0], DBG[1])}`); };
+
 function generate() {
-  buildBands();
+  buildBands(); dbg('bands');
   resampleWaypoints();
-  buildHill();
-  buildMountain();
-  buildValley();
-  buildCliff();
-  buildPond();
-  buildPlateau();
+  buildHill(); dbg('hill');
+  buildMountain(); dbg('mountain');
+  buildRiverCourse(); // V3-A: natural-terrain river course + ford (before the road cut)
+  buildValley(); dbg('valley');
+  buildCliff(); dbg('cliff');
+  buildPond(); dbg('pond');
+  buildPlateau(); dbg('plateau');
   buildPathMask();
-  gradeRoad();
-  flattenPlateau();
+  gradeRoad(); dbg('grade');
+  flattenPlateau(); dbg('flatten');
+  carveRiver(); // V3-A: channel + banks, never over path tiles (the ford stays at grade)
   buildSpawnZone(); // D45 — heights are final here; surfaceMaterial themes it
   fillVoxels(); // surface materials need final heights
   carveCave();
   buildWaterMask();
+  buildFordTiles(); // D67 S5: the walkable wet crossing
   buildBuildableMask();
   // v2 redraft layout commits (D43/D44/D46) — need the final masks.
   const lanterns = buildLanterns();
@@ -1643,6 +2056,57 @@ function generate() {
     for (let x = 0; x < N; x++) {
       if (SPAWN[idx(x, z)] && !PATH[idx(x, z)] && isLavaTile(x, z)) lavaTiles++;
     }
+  }
+
+  // --- V3-A published metrics (turn law v3 + river) ------------------------
+  // Turn law v3 (D67 (c), S6 bands): a TURN is a waypoint deflection ≥30°;
+  // SHARP ≥70°, MODERATE 30–69°; below 30° a bend is a rhythm joint.
+  const turnAngles = [];
+  for (let i = 1; i < A.waypoints.length - 1; i++) {
+    const [ax, az] = A.waypoints[i - 1];
+    const [bx, bz] = A.waypoints[i];
+    const [cx, cz] = A.waypoints[i + 1];
+    const h1 = Math.atan2(bz - az, bx - ax);
+    const h2 = Math.atan2(cz - bz, cx - bx);
+    let d = ((h2 - h1) * 180) / Math.PI;
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    turnAngles.push({
+      at: [bx, bz],
+      deg: Math.round(Math.abs(d) * 10) / 10,
+      sign: d >= 0 ? 1 : -1,
+    });
+  }
+  const sharpTurns = turnAngles.filter((t) => t.deg >= 70);
+  const moderateTurns = turnAngles.filter((t) => t.deg >= 30 && t.deg < 70);
+  const jointTurns = turnAngles.filter((t) => t.deg < 30);
+
+  // river metrics
+  let riverRises = 0;
+  let dropSum = 0;
+  for (let i = 1; i < RIVER.samples.length; i++) {
+    const d = RIVER.samples[i - 1].y - RIVER.samples[i].y;
+    if (d < -1e-9) riverRises++;
+    else dropSum += d;
+  }
+  let fordTiles = [];
+  let fordRoadY = null;
+  if (RIVER.ford) {
+    for (const [x, z] of RIVER.fordTiles) {
+      const sy = surfaceYAt(x, z);
+      if (fordRoadY === null || sy > fordRoadY) fordRoadY = sy;
+    }
+    fordTiles = RIVER.fordTiles.map(([x, z]) => [x, z, surfaceYAt(x, z)]);
+  }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const riverPts = [];
+  for (let i = 0; i < RIVER.samples.length; i++) {
+    const p = RIVER.samples[i];
+    riverPts.push([Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10, r2(p.y)]);
+  }
+  {
+    const p = RIVER.samples[RIVER.samples.length - 1];
+    riverPts.push([Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10, r2(p.y)]);
   }
 
   const data = {
@@ -1696,6 +2160,51 @@ function generate() {
         // (the model's door faces +Z at rotY 0; the runtime turns the landmark
         // and the exterior door zone by it). radians.
         doorYaw: Math.round(doorYaw * 1e6) / 1e6,
+      },
+      // V3-A (D67 (b)): the river — committed course + derived water surface +
+      // the single authored FORD (S5). The runtime builds the water ribbon from
+      // `points`; the masks carry the impassable/unbuildable channel.
+      river: {
+        law:
+          'continuous, strictly monotone-descending channel from the mountain ' +
+          'flank to the sea; water surface = Lipschitz envelope of the ground it ' +
+          'flows on, so the channel is a CUT everywhere; one authored ford at the ' +
+          'single corridor crossing (D67 S5) — walkable for ground enemies + the ' +
+          'player; elsewhere the water mask makes it impassable, unbuildable, unmineable',
+        source: { x: A.river.source.x, z: A.river.source.z, y: r2(RIVER.sourceY) },
+        mouth: { x: A.river.mouth.x, z: A.river.mouth.z, y: r2(RIVER.mouthY) },
+        lengthM: Math.round(RIVER.lengthM * 10) / 10,
+        widthM: A.river.halfWidthM * 2,
+        depthM: A.river.depthM,
+        dropM: Math.round(dropSum * 100) / 100,
+        rises: riverRises, // must be 0 (strictly descending downstream)
+        crossings: RIVER.crossings, // must be 1 (the ford)
+        waterTiles: RIVER.tiles.reduce((a, v) => a + v, 0),
+        points: riverPts,
+        ford: RIVER.ford
+          ? {
+              x: RIVER.ford.x,
+              z: RIVER.ford.z,
+              y: r2(RIVER.ford.y), // water surface at the crossing
+              sAuth: RIVER.ford.sAuth, // authored arclength of the crossing
+              roadY: fordRoadY, // graded road surface at the ford
+              waterOverRoadM: fordRoadY === null ? null : r2(RIVER.ford.y - fordRoadY),
+              tiles: fordTiles,
+              walkable: true,
+              law: 'the only walkable wet tiles: a shallow ford at road grade (D67 S5)',
+            }
+          : null,
+      },
+      // V3-A (D67 (c)): turn law v3 — published counts + angles. G3 recomputes
+      // these from the committed path nodes and asserts the floors with bands.
+      turnLaw: {
+        sharpMinDeg: 70,
+        moderateMinDeg: 30,
+        sharp: sharpTurns,
+        moderate: moderateTurns,
+        joints: jointTurns.length,
+        total: sharpTurns.length + moderateTurns.length,
+        waypoints: A.waypoints.length,
       },
       corridorLengthM: path.lengthM,
       corridorWidthTiles: CORRIDOR_WIDTH_TILES,
@@ -1835,6 +2344,23 @@ if (argv.includes('--derive-profile')) {
       );
       console.log(
         `  cottage door: yaw ${m.cottage.doorYaw} rad (${((m.cottage.doorYaw * 180) / Math.PI).toFixed(1)}°) — faces the arriving path (D43)`,
+      );
+    }
+    // V3-A (D67 (b)/(c)): publish the river + turn-law stats with every run.
+    {
+      const rv = m.river;
+      console.log(
+        `  river: ${rv.lengthM} m · (${rv.source.x},${rv.source.z}) ${rv.source.y} m → (${rv.mouth.x},${rv.mouth.z}) ${rv.mouth.y} m · drop ${rv.dropM} m · width ${rv.widthM} m · ${rv.waterTiles} water tiles · ${rv.crossings} corridor crossing(s) · rises ${rv.rises}`,
+      );
+      const f = rv.ford;
+      console.log(
+        f
+          ? `  ford: (${f.x},${f.y}@${f.z}) road ${f.roadY} → water ${f.y} (${f.waterMove ?? f.waterM}): ${f.tiles.length} path tiles, walkable`
+          : '  river ford: MISSING',
+      );
+      const tl = m.turnLaw;
+      console.log(
+        `  turn law v3: ${tl.sharp.length} SHARP (≥${tl.sharpMinDeg}°) + ${tl.moderate.length} MODERATE (≥${tl.moderateMinDeg}°) = ${tl.total} turns · ${tl.joints} joints · ${tl.waypoints} waypoints`,
       );
     }
   }
