@@ -65,7 +65,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <body>
 <nav id="nav">
   <div class="brand">GERANIUM</div>
-  <div class="sub">Voxel Siege — SPEC v2.0 · owner-approved<br>2026-12-10 · owner rulings D1–D62 recorded</div>
+  <div class="sub">Voxel Siege — SPEC v2.0 · owner-approved<br>2026-12-10 · owner rulings D1–D63 recorded</div>
   <h2>Part I — User guide</h2>
   <a href="#run">1.1 Running the game</a>
   <a href="#controls">1.2 Controls</a>
@@ -115,7 +115,7 @@ hr{border:none;border-top:1px solid var(--line);margin:2em 0}
 <main>
 <h1><span class="accent">GERANIUM</span> — Voxel Siege</h1>
 <div class="badges">
-  <span class="badge b-new">SPEC v2.0 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D34 ratified 2026-12-12 · D35–D40 ratified 2026-12-13 · D42–D62 ratified 2026-12-14 (v2.0 owner-feedback batch)</span>
+  <span class="badge b-new">SPEC v2.0 — owner-approved 2026-12-10 (D21) · D23–D27 ratified 2026-12-11 · D28–D34 ratified 2026-12-12 · D35–D40 ratified 2026-12-13 · D42–D62 ratified 2026-12-14 (v2.0 owner-feedback batch) · D63 ratified 2026-12-15 (V2-A layout approval + turny-path verdict)</span>
   <span class="badge b-lock">D1–D20 owner rulings, 2026-12-10</span>
   <span class="badge b-prop">amber values adopted as baseline per D21 — revisable by ruling</span>
 </div>
@@ -1222,6 +1222,7 @@ bell 2, scout 1 — §1.12).</li>
 <tr><td><strong>D60</strong></td><td>Flower→turret (the Flower Power legendary): F-interact on a glow flower converts it into ONE RANDOM tower type at HALF the money needed (owner ruling verbatim). Boss-drafted details (proposed, owner may revise): pool = the nine off-road tower types uniformly; cost = 50 % of the drawn tower’s L1 cost; the flower tile is consumed; the converted tower levels/repairs normally.</td><td>Owner ruling verbatim: “one gives the player ability to change flowers into turrets (flower upgrade)”; the random-type + half-cost mechanics were ruled in cluster 5.</td><td>§1.2, §1.16, §4.12, G13</td><td>G13 conversion block.</td></tr>
 <tr><td><strong>D61</strong></td><td>Cosmetics: a bloom post stack (EffectComposer + UnrealBloomPass) on emissive materials + light sources, measured against the G10 budgets with AUTO-DISABLE on budget break (the measured delta is published); AA verified — MSAA is already on at the renderer level; SMAA is added only if owner-visible jaggies remain.</td><td>Owner: “lights effects allowed by threeJs is underused, you should add it to most light sources. There should be antialiasing.”</td><td>§4.9, §3.3, §4.1, G10/G14</td><td>G10 measured with the stack; G14 AA state.</td></tr>
 <tr><td><strong>D62</strong></td><td>The v1 FINAL acceptance card is closed as superseded; the v2 terminal acceptance card (all v2 gates green + owner playtest sign-off) replaces it. Process recorded: the v2.0 intake raised 21 open points as a full list, ruled one-by-one through six clarify clusters (2026-12-14); the spec is authored by the boss in one pass (owner: “you can write all the spec in one pass at first”).</td><td>Owner ruling on the v1 card; owner instruction on the spec pass.</td><td>whole process, board geranium</td><td>The decision-log rows above; the kanban board graph.</td></tr>
+<tr><td><strong>D63</strong></td><td>The V2-A layout gate is CLOSED: the owner approved the redrafted island as published — spawn-zone shape (D45), lantern lines replacing campfire lines (D44/D46), flower law, cottage door-only entry facing the path — on the owner-review renders plus published stats (owner: “approved”, 2026-12-15). Path-character verdict, superseding the interim gentle-curves guidance (kanban comment 84 — guidance only, never a spec ruling): “I would like the path more turny, but irregular, it should have rounded parts and sharp edes, at least 8 turns”. Implemented and gate-verified: 22-waypoint route, 13 countable turns (4 SHARP at 118/75/73/72° + 9 rounded at 30–56°), 752.1 m = sinuosity 2.416× (D26 floor ≥ 2.0 holds), coverage 25.6 % (D29 floor ≥ 25 % holds), varied angles, spacing and radii, no repeating pattern. Invalidated: the gentle-curves interim target only; D26/D29 numeric laws unchanged. Also recorded: the wave-stacking diagnosis card (V2-L) is CANCELLED by owner instruction (“night does not stop bug is not important after all, forget it”); D32 wave-stacking laws are unaffected.</td><td>Owner verbatim: “approved” (layout, 2026-12-15); “I would like the path more turny, but irregular, it should have rounded parts and sharp edes, at least 8 turns” (2026-12-14, comment 85); “night does not stop bug is not important after all, forget it”.</td><td>§5.1 decision log; D26 (guidance superseded, floor intact); D42–D46 (gate closed); V2-A card; board geranium</td><td>G2+G3 re-run GREEN by boss on the turny path (commit 2ab5180); 2e08747 re-captures the owner-review renders on the same geometry; published stats in the 2ab5180 commit message.</td></tr>
 </table>
 
 <h2 id="risks">5.2 Risk register</h2>
@@ -1283,7 +1284,7 @@ from the ruled constants.</p>
 <p class="small">Process (historical): the clusters listed here were raised as open points during drafting, then ruled in batch as D21 on 2026-12-10; D22 closed the residual open-point wording on the boss's own authority. Future rulings bump the spec version, land in the same commit as any dependent change, and re-run the affected gates.</p>
 
 <hr>
-<p class="small">GERANIUM — Voxel Siege · SPEC v2.0 · owner-approved 2026-12-10 · owner rulings D1–D62
+<p class="small">GERANIUM — Voxel Siege · SPEC v2.0 · owner-approved 2026-12-10 · owner rulings D1–D63
 recorded in §5.1 · §5.4 clusters adopted per D21 · house style follows the void-cartel /
 kube3d spec lineage, extended with the Blender manifest contract (§4.10) and the endless wave law
 (§4.2).</p>
