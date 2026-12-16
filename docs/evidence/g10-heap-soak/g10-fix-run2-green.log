@@ -1,0 +1,48 @@
+g10: budgets p99 ≤ 16.7 ms · draws ≤ 260 · night lights ≤ 13 · heap band ±1 MB over 600s
+g10: p99 criteria: 0 dropped frames (> 33.4 ms) · p99 ≤ harness floor + 1.5 ms · p99 ≤ 20.9 ms absolute ceiling · max 2 attempts per scene (retry-once, D73)
+ok   day scene: 0 night lights (one directional + hemisphere, §3.3)
+g10: [ambient attempt 1/2] harness floor (blank page): p50=16.70 p99=16.90 max=17.30 drops=0 [host] load1m=1.08 lane_workers=1 lanes=t_49892b58
+g10: [ambient attempt 1/2] floor p99=16.90 → floorLimit=18.40 · sample p50=16.70 p95=17.30 p99=18.20 max=18.50 drops=0 → PASS [host] load1m=1.05 lane_workers=1 lanes=t_49892b58
+ok   ambient: 0 dropped frames (no vsync misses > 33.4 ms)  max=18.50 ms · attempt 1/2
+ok   ambient: p99 within harness floor + 1.5 ms and ≤ 20.9 ms ceiling  p99=18.20 ≤ floor+slack=18.40 (floor 16.90) · attempt 1/2
+info ambient: spec-literal rAF-delta p99 vs 16.7 ms  18.20 ms (harness floor 16.90 — above it; p50=16.70 p95=17.30 = vsync-locked)
+ok   ambient draws ≤ 260  max=162
+ok   stress scene: 10/10 tower kit placed (?setup=wave15, real APIs)
+g10: [stress attempt 1/2] harness floor (blank page): p50=16.70 p99=17.00 max=17.50 drops=0 [host] load1m=0.88 lane_workers=1 lanes=t_49892b58
+g10: [stress attempt 1/2] floor p99=17.00 → floorLimit=18.50 · sample p50=16.60 p95=18.40 p99=18.90 max=20.10 drops=0 → FAIL (soft: p99 +0.40 ms vs floor+slack) [host] load1m=0.83 lane_workers=1 lanes=t_49892b58
+g10: [stress attempt 1/2] floor+slack miss only (0 drops, under the 20.9 ms ceiling) — retrying ONCE with a fresh floor in its own load window (D73 c)
+g10: [stress attempt 2/2] re-loading the scene for the retry (fresh state, same protocol as attempt 1) [host] load1m=0.83 lane_workers=1 lanes=t_49892b58
+g10: [stress attempt 2/2] harness floor (blank page): p50=16.70 p99=17.40 max=17.70 drops=0 [host] load1m=0.80 lane_workers=1 lanes=t_49892b58
+g10: [stress attempt 2/2] floor p99=17.40 → floorLimit=18.90 · sample p50=16.70 p95=18.50 p99=19.10 max=21.50 drops=0 → FAIL (soft: p99 +0.20 ms vs floor+slack) [host] load1m=0.85 lane_workers=1 lanes=t_49892b58
+ok   stress: 0 dropped frames (no vsync misses > 33.4 ms)  max=21.50 ms · attempt 2/2
+FAIL stress: p99 within floor+slack and ceiling  p99=19.10 vs floorLimit=18.90 ceiling=20.9 — 2/2 attempt(s) [host] load1m=0.85 lane_workers=1 lanes=t_49892b58
+info stress: spec-literal rAF-delta p99 vs 16.7 ms  19.10 ms (harness floor 17.40 — above it; p50=16.70 p95=18.50 = vsync-locked)
+ok   stress draws ≤ 260  max=198
+info bloom delta (D61): p99 on−off = -0.90 ms · draws on−off = 14 · shipping=ON  p99 on=19.10 off=20.00 · floor+slack=18.90
+ok   night lights ≥ 1 and ≤ 13 [radv]  2 dynamic night lights (pool + player lantern, D47) at night
+g10: heap soak 600s — GC-forced sample every 30s, re-arming the wave each tick [host] load1m=1.23 lane_workers=1 lanes=t_49892b58
+  t=  30s  heap=16.1 MB  rearm=false  lights=2
+  t=  60s  heap=16.209 MB  rearm=false  lights=2
+  t=  90s  heap=16.28 MB  rearm=false  lights=2
+  t= 120s  heap=16.281 MB  rearm=false  lights=2
+  t= 150s  heap=16.321 MB  rearm=false  lights=2
+  t= 180s  heap=16.331 MB  rearm=false  lights=2
+  t= 210s  heap=16.422 MB  rearm=false  lights=2
+  t= 240s  heap=16.433 MB  rearm=false  lights=2
+  t= 270s  heap=16.351 MB  rearm=false  lights=2
+  t= 300s  heap=16.414 MB  rearm=false  lights=2
+  t= 330s  heap=16.419 MB  rearm=false  lights=2
+  t= 360s  heap=16.346 MB  rearm=false  lights=2
+  t= 390s  heap=16.267 MB  rearm=false  lights=2
+  t= 420s  heap=16.363 MB  rearm=false  lights=2
+  t= 450s  heap=16.361 MB  rearm=false  lights=2
+  t= 480s  heap=16.33 MB  rearm=false  lights=2
+  t= 510s  heap=16.403 MB  rearm=false  lights=2
+  t= 540s  heap=16.438 MB  rearm=false  lights=2
+  t= 570s  heap=16.438 MB  rearm=false  lights=2
+  t= 600s  heap=16.447 MB  rearm=false  lights=2
+ok   heap growth ≤ 1 MB over 600s (GC-forced, 21 samples)  band=0.359 MB growth=0.359 MB range=[16.088, 16.447]
+ok   night lights ≤ 13 through the whole soak  max seen=2
+ok   zero pageerrors/console-errors across both scenes + soak
+CSV: {"gpu":"radv-vulkan","viewport":"1920x1080","warm":120,"sample":600,"p99_budget_ms":16.7,"floor_slack_ms":1.5,"abs_ceiling_ms":20.9,"max_attempts":2,"slow_fixture":false,"harness_floor_p99_ms":16.9,"ambient_floor_p99_ms":16.9,"stress_floor_p99_ms":17.4,"ambient_attempts":1,"stress_attempts":2,"host":"[host] load1m=0.66 lane_workers=1 lanes=t_49892b58","scenes":[{"scene":"ambient","attempts":1,"floor_p99_ms":16.9,"p50_ms":16.7,"p95_ms":17.3,"p99_ms":18.2,"max_ms":18.5,"drops":0,"floor_limit_ms":18.4,"pass":true},{"scene":"stress","attempts":2,"floor_p99_ms":17.4,"p50_ms":16.7,"p95_ms":18.5,"p99_ms":19.1,"max_ms":21.5,"drops":0,"floor_limit_ms":18.9,"pass":false}],"rows":[{"scene":"ambient_attempt1","attempt":1,"host":"[host] load1m=1.05 lane_workers=1 lanes=t_49892b58","floor_p99_ms":16.9,"floor_limit_ms":18.4,"p50_ms":16.7,"p95_ms":17.3,"p99_ms":18.2,"max_ms":18.5,"drops":0,"over_budget_ms":265,"max_draw_calls":162,"ceiling_ms":20.9,"pass":true},{"scene":"stress_attempt1","attempt":1,"host":"[host] load1m=0.83 lane_workers=1 lanes=t_49892b58","floor_p99_ms":17,"floor_limit_ms":18.5,"p50_ms":16.6,"p95_ms":18.4,"p99_ms":18.9,"max_ms":20.1,"drops":0,"over_budget_ms":260,"max_draw_calls":198,"ceiling_ms":20.9,"pass":false},{"scene":"stress_attempt2","attempt":2,"host":"[host] load1m=0.85 lane_workers=1 lanes=t_49892b58","floor_p99_ms":17.4,"floor_limit_ms":18.9,"p50_ms":16.7,"p95_ms":18.5,"p99_ms":19.1,"max_ms":21.5,"drops":0,"over_budget_ms":288,"max_draw_calls":198,"ceiling_ms":20.9,"pass":false},{"scene":"bloom_delta","shipping":"on","p99_on_ms":19.1,"p99_off_ms":20,"draws_on":198,"draws_off":184},{"scene":"night_lights","count":2,"budget":13},{"scene":"heap_soak","seconds":600,"band_mb":0.359,"growth_mb":0.359,"samples":21}]}
+g10: RED (1): stress: p99 within floor+slack and ceiling

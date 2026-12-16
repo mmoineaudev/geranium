@@ -1,0 +1,58 @@
+  [page] [warm] day|out: 183 materials prepared (1 warm pass(es) this page)
+  [page] [warm] day|out: 223 materials prepared (1 warm pass(es) this page)
+  [page] [warm] dusk|out: 223 materials prepared (2 warm pass(es) this page)
+  [page] [warm] night|out: 210 materials prepared (3 warm pass(es) this page)
+[cap520] t=    0s heap=  15.864 geo=179 mats=210 meshes=449 draws=171 wave=15/running enemies=3 fx=1
+[cap520] t= 10.1s heap=  16.214 geo=179 mats=210 meshes=449 draws=182 wave=15/running enemies=6 fx=1
+[cap520] t= 20.1s heap=  16.309 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=10 fx=1
+[cap520] t= 30.1s heap=  16.309 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=14 fx=1
+[cap520] t= 40.1s heap=  16.317 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=17 fx=1
+[cap520] t= 50.1s heap=  16.312 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t= 60.2s heap=  16.324 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t= 70.2s heap=  16.299 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t= 80.2s heap=  16.294 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t= 90.2s heap=  16.366 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t=100.2s heap=  16.364 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t=110.3s heap=  16.301 geo=179 mats=210 meshes=449 draws=194 wave=15/running enemies=19 fx=1
+[cap520] t=120.3s heap=  16.269 geo=180 mats=210 meshes=449 draws=194 wave=15/running enemies=17 fx=1
+[cap520] t=130.3s heap=  16.429 geo=180 mats=210 meshes=449 draws=194 wave=15/running enemies=17 fx=1
+[cap520] t=140.3s heap=  16.429 geo=180 mats=210 meshes=449 draws=190 wave=15/running enemies=16 fx=1
+[cap520] t=150.3s heap=  16.436 geo=180 mats=210 meshes=449 draws=190 wave=15/running enemies=15 fx=1
+[cap520] t=160.4s heap=  16.417 geo=180 mats=210 meshes=449 draws=190 wave=15/running enemies=15 fx=1
+[cap520] t=170.4s heap=  16.455 geo=180 mats=210 meshes=449 draws=186 wave=15/running enemies=14 fx=1
+[cap520] t=180.4s heap=  16.461 geo=180 mats=210 meshes=449 draws=186 wave=15/running enemies=14 fx=1
+[cap520] t=190.4s heap=  16.462 geo=180 mats=210 meshes=449 draws=186 wave=15/running enemies=13 fx=1
+[cap520] t=200.4s heap=   16.47 geo=180 mats=210 meshes=449 draws=186 wave=15/running enemies=12 fx=1
+[cap520] t=210.5s heap=  16.466 geo=180 mats=210 meshes=449 draws=186 wave=15/running enemies=11 fx=1
+[cap520] t=220.5s heap=  16.468 geo=180 mats=212 meshes=451 draws=187 wave=15/running enemies=11 fx=3
+[cap520] t=230.5s heap=  16.482 geo=181 mats=217 meshes=456 draws=182 wave=15/running enemies=9 fx=8
+[cap520] t=240.5s heap=  16.541 geo=181 mats=211 meshes=450 draws=179 wave=15/running enemies=8 fx=2
+[cap520] t=250.5s heap=  16.558 geo=181 mats=210 meshes=449 draws=174 wave=15/running enemies=6 fx=1
+[cap520] t=260.6s heap=  16.556 geo=181 mats=210 meshes=449 draws=174 wave=15/running enemies=6 fx=1
+[cap520] t=270.6s heap=   16.54 geo=181 mats=211 meshes=450 draws=170 wave=15/running enemies=5 fx=2
+[cap520] t=280.6s heap=  16.507 geo=181 mats=210 meshes=449 draws=170 wave=15/running enemies=4 fx=1
+[cap520] t=290.6s heap=   16.57 geo=181 mats=211 meshes=450 draws=170 wave=15/running enemies=4 fx=2
+[cap520] t=300.7s heap=  16.554 geo=181 mats=217 meshes=456 draws=173 wave=15/running enemies=3 fx=8
+[cap520] t=310.7s heap=   16.51 geo=181 mats=210 meshes=449 draws=166 wave=15/running enemies=2 fx=1
+[cap520] t=320.7s heap=  16.569 geo=181 mats=210 meshes=449 draws=166 wave=15/running enemies=2 fx=1
+[cap520] t=330.7s heap=  16.569 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=340.8s heap=  16.574 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=350.8s heap=  16.574 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=360.8s heap=   16.58 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=370.8s heap=  16.579 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=380.9s heap=  16.585 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=390.9s heap=  16.585 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=400.9s heap=  16.533 geo=181 mats=210 meshes=449 draws=163 wave=15/running enemies=1 fx=1
+[cap520] t=410.9s heap=  16.585 geo=181 mats=211 meshes=450 draws=164 wave=15/running enemies=1 fx=2
+[cap520] t=420.9s heap=  16.549 geo=181 mats=211 meshes=450 draws=163 wave=15/running enemies=1 fx=2
+[cap520] t=  431s heap=   16.47 geo=181 mats=218 meshes=457 draws=167 wave=15/running enemies=2 fx=9
+[cap520] t=  441s heap=  16.473 geo=181 mats=221 meshes=460 draws=167 wave=15/running enemies=4 fx=12
+[cap520] t=  451s heap=  16.559 geo=181 mats=217 meshes=456 draws=163 wave=15/running enemies=1 fx=8
+[cap520] t=  461s heap=  16.566 geo=181 mats=210 meshes=449 draws=167 wave=15/running enemies=4 fx=1
+[cap520] t=471.1s heap=  16.501 geo=181 mats=212 meshes=451 draws=168 wave=15/running enemies=4 fx=3
+[cap520] t=481.1s heap=  16.561 geo=181 mats=210 meshes=449 draws=167 wave=15/running enemies=4 fx=1
+[cap520] t=491.1s heap=  16.512 geo=181 mats=210 meshes=449 draws=167 wave=15/running enemies=4 fx=1
+[cap520] t=501.1s heap=  16.569 geo=181 mats=210 meshes=449 draws=167 wave=15/running enemies=4 fx=1
+[cap520] t=511.2s heap=  16.589 geo=181 mats=210 meshes=449 draws=167 wave=15/running enemies=4 fx=1
+
+[cap520] band=0.725 MB over 520s · errors=0
