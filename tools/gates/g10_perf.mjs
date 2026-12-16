@@ -384,9 +384,24 @@ try {
     await waitReady({ setup: true });
   };
   await loadStress();
-  const towers = await page.evaluate(() => window.GERANIUM.setupScene.towersPlaced.length);
-  if (towers === 7) ok('stress scene: 7/7 tower kit placed (?setup=wave15, real APIs)');
-  else bad('stress scene: 7/7 tower kit', `${towers}/7`);
+  // V2-H took the roster to ten (D54/D55). The stress scene places one tower
+  // per TOWER_ORDER family, so the law is "the whole published roster" — a
+  // frozen 7 made every run RED the moment the roster grew (gate drift, not a
+  // scene failure). Read the expected kit from the same constant the scene uses.
+  const towerKit = await page.evaluate(() => ({
+    placed: window.GERANIUM.setupScene.towersPlaced.map((t) => t.family),
+    failed: window.GERANIUM.setupScene.towersFailed,
+  }));
+  const wanted = C.TOWER_ORDER;
+  const missing = wanted.filter((f) => !towerKit.placed.includes(f));
+  if (missing.length === 0 && towerKit.failed.length === 0) {
+    ok(`stress scene: ${wanted.length}/${wanted.length} tower kit placed (?setup=wave15, real APIs)`);
+  } else {
+    bad(
+      `stress scene: ${wanted.length}/${wanted.length} tower kit placed`,
+      `${towerKit.placed.length}/${wanted.length} (missing ${missing.join(', ') || '—'}; failed ${towerKit.failed.join(', ') || '—'})`,
+    );
+  }
 
   const stress = await runScene('stress', loadStress);
   if (stress.s.maxCalls <= C.DRAW_CALL_BUDGET) ok(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.s.maxCalls}`);
