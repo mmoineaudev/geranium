@@ -1758,6 +1758,24 @@ async function bootIsland() {
       .filter((e) => e.id.startsWith('prop_flower_glow'))
       .map((e) => e.id);
     for (const id of d35FlowerKinds) wanted.push(id);
+    // D44/D46 (V2-K): the B5 ground-cover batch — the flower field kinds and
+    // the two lantern silhouettes, DERIVED from the manifest batch (never a
+    // hardcoded file list, same law as every block above). The grass tuft and
+    // campfire rows stay in the manifest as retired lineage and are NOT
+    // requested (D44/D46: grass tufts retired, campfires retired).
+    const b5FlowerKinds = assetManifest.entities
+      .filter((e) => e.batch === 'B5' && e.id.startsWith('prop_flower_') && !e.id.startsWith('prop_flower_glow'))
+      .map((e) => e.id);
+    const b5LanternKinds = assetManifest.entities
+      .filter((e) => e.batch === 'B5' && e.id.startsWith('prop_lantern'))
+      .map((e) => e.id);
+    for (const id of b5FlowerKinds) wanted.push(id);
+    for (const id of b5LanternKinds) wanted.push(id);
+    // the tall corridor post + the small cottage-yard lamp (both owner-approved)
+    const lanternKind = b5LanternKinds.includes('prop_lantern') ? 'prop_lantern' : b5LanternKinds[0];
+    const yardLanternKind = b5LanternKinds.includes('prop_lantern_yard')
+      ? 'prop_lantern_yard'
+      : lanternKind;
     const loaded = await Promise.allSettled(wanted.map((id) => modelLoader.load(id)));
     for (let i = 0; i < loaded.length; i++) {
       if (loaded[i].status === 'rejected') {
@@ -1854,7 +1872,10 @@ async function bootIsland() {
       scene,
       island,
       modelLoader,
-      flowerKinds: d35FlowerKinds,
+      glowFlowerKinds: d35FlowerKinds, // D35: 1/1 200 night lights (unchanged)
+      flowerFieldKinds: b5FlowerKinds, // D44: the B5 flowers replace the grass tufts
+      lanternKind, // D46: the B5 corridor post
+      yardLanternKind, // D46: the B5 cottage-yard lamp
       propAt: props ? props.propAt : null,
     });
     // D69 (V3-C): the factory dressing in the D45 spawn zone. Island-level
@@ -2893,9 +2914,13 @@ window.GERANIUM = {
     if (!scatter) return null;
     return {
       // v2 redraft (D44/D46): campfires retired — lanterns + the committed
-      // flower field + the D35 glow flowers (unchanged law).
+      // flower field + the D35 glow flowers (unchanged law). B5 meshes from
+      // V2-C; the corridor/yard split is the committed < 9 m law (G2 [2b]).
       lanterns: scatter.lanterns,
+      corridorLanterns: scatter.corridorLanterns,
+      yardLanterns: scatter.yardLanterns,
       flowers: scatter.flowers,
+      flowerByKind: scatter.flowerByKind(),
       glowFlowers: scatter.glowFlowers,
       dryLandTiles: scatter.dryLandTiles,
       targetGlowFlowers: scatter.targetGlowFlowers,

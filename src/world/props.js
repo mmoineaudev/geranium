@@ -1,10 +1,16 @@
 // GERANIUM — the B2 prop kit on the island (SPEC §2.3 P8, §4.10, D19).
 //
-// data/island.json ships 137 propZones (5 kinds × 64×64-tile quadrants,
-// 2 624 instances total). This module scatters them deterministically and
+// v2.0 redraft (D44): the B2 ground-cover props are RETIRED — the grass tufts
+// are gone from the island data (propZones now carry the three tree kinds only)
+// and the B5 flower field replaces them as the ground-cover accent
+// (world/scatter.js, 1 per 80 dry non-path tiles). Lineage: prop_grass_tuft +
+// prop_flower stay in the manifest as retired rows, never requested at boot.
+//
+// data/island.json ships the committed propZones for the three tree kinds
+// (620 instances). This module scatters them deterministically and
 // draws them as ONE InstancedMesh per (kind × material group) — the same
 // merge-per-material trick as the enemy skin (§4.9 perf law): the whole kit
-// costs ≤ 10 draw calls no matter how many tufts are on screen.
+// costs ≤ 10 draw calls no matter how many trees are on screen.
 //
 // Determinism is a contract, not a nicety: a fixed seed (PROPS_SEED) +
 // file-order zones + rejection sampling produce the SAME layout on every
@@ -13,8 +19,8 @@
 // cycles see a flat geometry count by construction.
 //
 // Occupancy (§1.5/D8): trees block building on their tile — the builder's
-// propAt hook (reserved since P4) becomes the real predicate here. Grass
-// tufts and flowers are walkable decoration and never block.
+// propAt hook (reserved since P4) becomes the real predicate here. Any
+// non-blocking kind the data might carry stays walkable decoration.
 //
 // Missing-model behaviour (§4.10/D16): a kind whose B2 row failed to load
 // is skipped with a loud console.error — the rest of the kit still places.
@@ -43,10 +49,11 @@ function mulberry32(seed) {
 
 // D69: pads owned by the spawn-zone factory dressing (see clearPads above).
 // `margin` is the PLACED FOOTPRINT radius, not a tolerance: a tree's canopy is
-// up to 1.75 m wide (B2 dims × the 1.15 scale cap), so a tuft-sized clearance
-// would still let a tree crown poke through a wall.
+// up to 1.75 m wide (B2 dims × the 1.15 scale cap), so a small clearance would
+// still let a tree crown poke through a wall. DECOR_MARGIN is the
+// clearance for any non-blocking (walkable) kind the data might carry.
 const CANOPY_MARGIN = 1.8;
-const TUFT_MARGIN = 0.25;
+const DECOR_MARGIN = 0.25;
 function insidePad(x, z, pad, margin) {
   const cx = x + 0.5;
   const cz = z + 0.5;
@@ -64,7 +71,7 @@ function hitsAnyPad(x, z, pads, margin) {
   return false;
 }
 
-// Kinds that block building on their tile; grass/flowers are decoration.
+// Kinds that block building on their tile; anything else is decoration.
 const BLOCKING_KINDS = new Set(['prop_tree_pine', 'prop_tree_round', 'prop_tree_palm']);
 
 /**
@@ -118,7 +125,7 @@ export function createProps({ scene, island, modelLoader, clearPads = null }) {
       if (island.heightAt(x, z) <= 0) continue; // sea void
       if (nearLandmark(x, z)) continue; // keep the yard + gate clear
       const blocking = BLOCKING_KINDS.has(kind);
-      if (clearPads && hitsAnyPad(x, z, clearPads, blocking ? CANOPY_MARGIN : TUFT_MARGIN)) continue; // D69 factory floor
+      if (clearPads && hitsAnyPad(x, z, clearPads, blocking ? CANOPY_MARGIN : DECOR_MARGIN)) continue; // D69 factory floor
       if (blocking && treeNear(x, z)) continue; // trees breathe
       taken.add(key);
       if (blocking) treeCells.add(key);
@@ -173,7 +180,7 @@ export function createProps({ scene, island, modelLoader, clearPads = null }) {
       });
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere(); // instance-aware → frustum culling works
-      im.castShadow = blocking; // trees cast; grass/flowers never (G10 budget)
+      im.castShadow = blocking; // trees cast; walkable decoration never (G10 budget)
       im.receiveShadow = false;
       scene.add(im);
       meshes.push(im);

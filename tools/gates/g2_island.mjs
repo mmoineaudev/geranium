@@ -13,9 +13,11 @@
 //     2b. v2.0 redraft layout laws (D42–D46): the committed spawn-zone mask
 //        (D45 — gate + path origin inside, buildable-excluded, solid lava),
 //        the committed lantern anchors (D46 — legal ground, corridor 6 m min
-//        spacing, 8/8 yard ring; campfires retired), the committed flower
-//        field (D44 — 1/80 eligible, all positions legal), and the committed
-//        cottage door yaw (D43 — faces the arriving path)
+//        spacing, 8/8 yard ring), the committed flower field (D44 — 1/80
+//        eligible, all positions legal), the committed cottage door yaw (D43 —
+//        faces the arriving path), and the D44/D46 RETIREMENT: no grass-tuft /
+//        campfire kind in the propZones, no retired prop id and no placeholder
+//        geometry left in the world scatter/prop source (V2-K)
 //     3. the committed surfaces mask equals the voxel-derived walker surface
 //        on every tile (mask ↔ voxels cannot drift)
 //     4. chunk meshing (chunk-mesher.js, three-free): exactly 144 chunks,
@@ -32,9 +34,13 @@
 //        the TD rig at 120 m, whose ground footprint covers ≈ 60 chunks; the
 //        [5] pixel-variety check is the blank-scene guard)
 //     7. v2 redraft scatter (D44/D46, D35 unchanged): the committed lantern
-//        anchors + flower field render (campfires retired), glow flowers =
-//        floor(dry/1200), the light census is 15 — 1 hemi + 1 sun + the
-//        unchanged 12-light pool + the player lantern PointLight (D47)
+//        anchors render as the two owner-approved B5 silhouettes (corridor 68 +
+//        yard 8), the committed flower field renders as the four B5 flower
+//        kinds (uniform split), glow flowers = floor(dry/1200), every scattered
+//        kind is a manifest id drawing as 1–2 vertex-coloured InstancedMeshes
+//        (no placeholder geometry; ≤ 20 scatter draws), and the light census is
+//        15 — 1 hemi + 1 sun + the unchanged 12-light pool + the player lantern
+//        PointLight (D47)
 //
 // Playwright resolves from this repo's node_modules or the sibling
 // void-cartel repo (this box's established pattern — the gate must fail
@@ -60,6 +66,9 @@ const check = (cond, msg) => {
   if (!cond) fail(msg);
   return cond;
 };
+// |value − mean| ≤ tol · mean — the uniformity band used by the D44 census
+const fractionOk = (value, mean, tol) =>
+  Number.isFinite(value) && mean > 0 && Math.abs(value - mean) <= tol * mean;
 
 const sha256 = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
@@ -294,6 +303,30 @@ if (mountain) {
   check(
     cotLm && Math.abs(cotLm.rotY - doorYaw) < 1e-9,
     `D43: landmark rotY ${cotLm?.rotY} ≠ committed doorYaw ${doorYaw}`,
+  );
+  // --- D44/D46 retirement (V2-K) -----------------------------------------------
+  // Zero CURRENT-STATE grass-tuft / campfire references. The island data carries
+  // the three tree kinds only (the ground cover is the committed flower field),
+  // and the world scatter/prop source carries neither a retired prop id nor a
+  // placeholder geometry builder — the B5 meshes ARE the scatter models.
+  // Lineage comments are exempt by law (they name what was retired).
+  const treeKinds = new Set(['prop_tree_pine', 'prop_tree_round', 'prop_tree_palm']);
+  const zoneKinds = [...new Set((island.propZones ?? []).map((z) => z.kind))];
+  const strayZones = zoneKinds.filter((k) => !treeKinds.has(k));
+  check(
+    strayZones.length === 0,
+    `D44: propZones carry retired/unknown kind(s) ${strayZones.join(', ')} — the island ground cover is the committed flower field only`,
+  );
+  const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const scatSrc = stripComments(readFileSync(path.join(ROOT, 'src', 'world', 'scatter.js'), 'utf8'));
+  const propSrc = stripComments(readFileSync(path.join(ROOT, 'src', 'world', 'props.js'), 'utf8'));
+  check(
+    !/prop_grass_tuft|prop_campfire/.test(scatSrc + propSrc),
+    'D44/D46: a retired prop id (grass tuft / campfire) is still referenced in current-state world code',
+  );
+  check(
+    !/new THREE\.(Box|Cylinder|Cone|Sphere)Geometry/.test(scatSrc),
+    'D44/D46: scatter.js still builds placeholder geometry — the owner-approved B5 meshes must be the scatter models',
   );
 }
 console.log(
@@ -670,8 +703,19 @@ try {
       }
     }
     let scatterMeshes = 0;
+    const scatterMeshes_detail = [];
     G.scene.traverse((o) => {
-      if (o.isInstancedMesh && o.userData.isScatter) scatterMeshes++;
+      if (!o.isInstancedMesh || !o.userData.isScatter) return;
+      scatterMeshes++;
+      scatterMeshes_detail.push({
+        kind: o.userData.scatterKind,
+        group: o.userData.scatterGroup,
+        colorClass: o.userData.scatterClass ?? null,
+        vertexColors: o.material?.vertexColors === true,
+        colorAttr: o.geometry?.getAttribute('color') != null,
+        count: o.count,
+        material: o.material?.type ?? null,
+      });
     });
     return {
       lights,
@@ -679,6 +723,8 @@ try {
       dry,
       scatter: G.scatter,
       scatterMeshes,
+      scatterMeshes_detail,
+      loadedModels: G.loadedModels,
     };
   });
   check(
@@ -692,12 +738,31 @@ try {
   check(
     d35.scatter != null &&
       d35.scatter.lanterns === island.meta.lanterns.count &&
-      d35.scatter.campfires === undefined,
-    `D46 lanterns: ${d35.scatter ? d35.scatter.lanterns : 'no scatter'} — expected the committed ${island.meta.lanterns.count} anchors; campfires retired (field must be gone)`,
+      d35.scatter.lanterns === d35.scatter.corridorLanterns + d35.scatter.yardLanterns &&
+      d35.scatter.yardLanterns === island.meta.lanterns.yardN,
+    `D46 lanterns: ${d35.scatter ? `${d35.scatter.lanterns} (corridor ${d35.scatter.corridorLanterns} + yard ${d35.scatter.yardLanterns})` : 'no scatter'} — expected the committed ${island.meta.lanterns.count} anchors split ${island.meta.lanterns.count - island.meta.lanterns.yardN} + ${island.meta.lanterns.yardN} yard`,
   );
   check(
     d35.scatter != null && d35.scatter.flowers === island.meta.flowerField.count,
     `D44 flower field: ${d35.scatter ? d35.scatter.flowers : 'no scatter'} — expected the committed ${island.meta.flowerField.count} positions`,
+  );
+  // D44: the committed flower field is split uniformly over the owner-approved
+  // B5 flower kinds (daisy / tulip / clover / allium) — every kind present, each
+  // within 20 % of the uniform mean (a uniform draw over 1 411 positions has a
+  // sd of ~17, so 20 % is a wide, flake-proof band that still catches a
+  // degenerate split — one kind taking everything).
+  const flowerSplit = d35.scatter?.flowerByKind ?? {};
+  const flowerKindIds = Object.keys(flowerSplit);
+  const flowerMean = island.meta.flowerField.count / Math.max(1, flowerKindIds.length);
+  check(
+    flowerKindIds.length === 4 && flowerKindIds.every((k) => k.startsWith('prop_flower_')),
+    `D44 flower kinds: ${JSON.stringify(flowerSplit)} — expected the 4 owner-approved B5 flower ids`,
+  );
+  check(
+    flowerKindIds.length > 0 &&
+      flowerKindIds.every((k) => fractionOk(flowerSplit[k], flowerMean, 0.2)) &&
+      flowerKindIds.reduce((a, k) => a + flowerSplit[k], 0) === island.meta.flowerField.count,
+    `D44 flower split not uniform: ${JSON.stringify(flowerSplit)} (mean ${flowerMean.toFixed(0)} ±20 %)`,
   );
   const wantGlow = Math.floor(d35.dry / 1200);
   check(
@@ -706,16 +771,41 @@ try {
       d35.scatter.glowFlowers === d35.scatter.targetGlowFlowers,
     `D35 glow flowers: ${d35.scatter ? `${d35.scatter.glowFlowers} placed / target ${d35.scatter.targetGlowFlowers}` : 'no scatter'} — expected ${wantGlow} (1 per 1 200 dry non-path land tiles; dry = ${d35.dry})`,
   );
-  // instanced-mesh law: lantern pole + lantern head + flower field (3
-  // placeholder meshes) + one mesh per glow-flower material group (the B3
-  // merge-per-material trick — 4 groups per kind while the B3 kit ships).
-  const glowKinds = Object.keys(d35.scatter?.byKind ?? {}).filter(
-    (k) => k !== 'lantern' && k !== 'flower_field',
-  ).length;
-  const wantMeshes = 3 + glowKinds * 4;
+  // B5 consumption + the draw floor: every scatter kind is a MANIFEST id (the
+  // 'lantern'/'flower_field' placeholder tags are gone), every kind draws as
+  // 1–2 vertex-coloured InstancedMeshes (merge.js mergeGroupVertexColored: lit +
+  // emissive), each mesh carries exactly its kind's instance count, and the
+  // total stays inside the scatter draw budget the G2 [6] chunk law leaves.
+  const kindIds = Object.keys(d35.scatter?.byKind ?? {});
+  const retiredIds = ['prop_grass_tuft', 'prop_campfire', 'prop_campfire_pit', 'prop_flower'];
+  const notManifest = kindIds.filter((k) => !d35.loadedModels.includes(k));
   check(
-    d35.scatterMeshes === wantMeshes,
-    `D44/D46 scatter instanced meshes: ${d35.scatterMeshes} — expected ${wantMeshes} (lantern pole + head + flower field + ${glowKinds} glow kinds × 4 material groups; draw budget §4.9)`,
+    notManifest.length === 0 && kindIds.length >= 8,
+    `D44/D46 scatter kinds: ${JSON.stringify(kindIds)} — expected the B5 flower/lantern ids + the B3 glow kinds, all manifest-loaded (unloaded: ${notManifest.join(', ') || 'none'})`,
+  );
+  check(
+    kindIds.every((k) => !retiredIds.includes(k)),
+    `D44/D46: retired prop id still scattered (${kindIds.filter((k) => retiredIds.includes(k)).join(', ')})`,
+  );
+  const meshKinds = d35.scatterMeshes_detail.map((m) => m.kind);
+  const badMesh =
+    d35.scatterMeshes_detail.find(
+      (m) => !m.vertexColors || m.colorAttr === false || m.count !== (d35.scatter.byKind[m.kind] ?? -1),
+    ) ?? null;
+  check(
+    badMesh === null,
+    `D44/D46 scatter meshes: ${JSON.stringify(badMesh)} — every mesh must be vertex-coloured (B5 materials baked, no placeholder Lambert) and carry its kind's instance count`,
+  );
+  const perKind = {};
+  for (const m of d35.scatterMeshes_detail) perKind[m.kind] = (perKind[m.kind] ?? 0) + 1;
+  check(
+    Object.values(perKind).every((n) => n >= 1 && n <= 2) &&
+      [...new Set(meshKinds)].sort().join() === [...kindIds].sort().join(),
+    `D44/D46 scatter draw floor: ${JSON.stringify(perKind)} — expected ≤ 2 meshes per kind (lit + emissive) and one entry per scattered kind (draw budget §4.9)`,
+  );
+  check(
+    d35.scatterMeshes <= 20,
+    `D44/D46 scatter draws: ${d35.scatterMeshes} instanced meshes — expected ≤ 20 (4 flower kinds × 1 + 2 lantern kinds × 2 + 3 glow kinds × 2 = 14; the G2 [6] ≤ ${CHUNK_COUNT}+3 draw budget is the binding law)`,
   );
 
   console.log(
@@ -729,10 +819,10 @@ try {
       ` (≤ 1 per visible chunk, budget ≤ ${CHUNK_COUNT}+3)`,
   );
   console.log(
-    `  [7] D44/D46: ${d35.scatter.lanterns} lanterns (committed anchors, campfires retired) + ` +
-      `${d35.scatter.flowers} flower-field flowers (committed, 1/${island.meta.flowerField.densityDiv}) + ` +
+    `  [7] D44/D46: ${d35.scatter.lanterns} B5 lanterns (committed anchors: ${d35.scatter.corridorLanterns} corridor + ${d35.scatter.yardLanterns} yard, campfires retired) + ` +
+      `${d35.scatter.flowers} B5 flower-field flowers (committed, 1/${island.meta.flowerField.densityDiv} = ${JSON.stringify(flowerSplit)}) + ` +
       `${d35.scatter.glowFlowers} glow flowers (1/${1200} dry land = ${d35.dry} tiles), ` +
-      `${d35.scatterMeshes} instanced meshes · ` +
+      `${d35.scatterMeshes} vertex-coloured instanced meshes (${kindIds.length} kinds, grass tufts retired) · ` +
       `light census (D47): ${d35.lights.total} lights (1 hemi + 1 sun + ${d35.lights.point - 1} pool + 1 player lantern), interior ${d35.interiorLights} — scatter emissive-only`,
   );
 } catch (err) {
