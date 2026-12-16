@@ -66,6 +66,9 @@ import {
   WEAPON_ORDER,
   UPG_DMG_PER_LEVEL,
   WEAPON_HITBOX,
+  PICKAXE_DMG,
+  PICKAXE_RATE,
+  PICKAXE_REACH_M,
 } from '../../src/constants.js';
 import {
   createEnemy,
@@ -1582,6 +1585,9 @@ if (failures > 0) {
     let dpsBad = 0;
     for (const id of WEAPON_ORDER) {
       const w = WEAPONS[id];
+      // D64 (V3-D): the pickaxe is a TOOL with no §4.4 catalog column (that
+      // row lands after the S1 ruling — D64). Its own law is [10l].
+      if (w.tool) continue;
       const core = createWeaponCore({ terrainY: () => 0 });
       core.own(id);
       core.select(id);
@@ -1623,7 +1629,55 @@ if (failures > 0) {
         ok(`§4.4 ${id}: DPS ${dps.toFixed(1)} ≈ ${w.dps} (±5 %), rate ${(shots / T).toFixed(2)}/s ≈ ${w.rate}, ${shots} shots / ${T} s${splashExpected ? ' (+ splash on top)' : ''}`);
       }
     }
-    if (dpsBad === 0) ok('weapon DPS law: all 5 weapons measured within ±5 % of the §4.4 column, point-blank all-pellets-land');
+    if (dpsBad === 0) ok('weapon DPS law: all 5 firearms measured within ±5 % of the §4.4 column, point-blank all-pellets-land (the pickaxe tool: [10l])');
+  }
+
+  // --- [10l] D64/S1: the pickaxe tool — published shape, swing, no knock ---
+  // No §4.4 row exists yet (D64 defers it until S1 is ruled), so the tool's
+  // numbers are asserted against the S1 constants they are built from: the
+  // owner's veto is one line (PICKAXE_DMG = 0) and nothing else moves.
+  {
+    let toolBad = 0;
+    const w = WEAPONS.pickaxe;
+    const bad = (m) => { toolBad++; fail(m); };
+    if (!w) bad('S1: WEAPONS.pickaxe missing (D64 sixth owned slot)');
+    else {
+      if (WEAPON_ORDER[WEAPON_ORDER.length - 1] !== 'pickaxe') bad(`D64: pickaxe is not the last Q slot (order ${WEAPON_ORDER.join(' → ')})`);
+      if (w.price !== 0) bad(`D64: pickaxe price ${w.price} ≠ 0 — a slot, not a purchase`);
+      if (w.mag !== Infinity) bad(`D64: pickaxe mag ${w.mag} ≠ ∞ — nothing to reload`);
+      if (w.reserveCap !== Infinity) bad(`D64: pickaxe reserveCap ${w.reserveCap} ≠ ∞ — no ammo`);
+      if (w.reloadS !== 0) bad(`D64: pickaxe reloadS ${w.reloadS} ≠ 0`);
+      if (w.ammoCPerRound != null) bad('D64: pickaxe carries a per-round price');
+      if (w.upgCosts != null) bad('D64: pickaxe carries upgrade costs (§4.4 "—" columns)');
+      if (w.tool !== true) bad('D64: WEAPONS.pickaxe.tool is not true — the shop/reload law keys on it');
+      if (w.dmg !== PICKAXE_DMG) bad(`S1: pickaxe.dmg ${w.dmg} ≠ PICKAXE_DMG ${PICKAXE_DMG} (single-source veto)`);
+      if (!near(w.rate, PICKAXE_RATE, 1e-9)) bad(`S1: pickaxe.rate ${w.rate} ≠ PICKAXE_RATE ${PICKAXE_RATE}`);
+      if (!near(w.dps, PICKAXE_DMG * PICKAXE_RATE, 1e-9)) bad(`S1: pickaxe.dps ${w.dps} ≠ dmg × rate ${PICKAXE_DMG * PICKAXE_RATE}`);
+      if (!near(w.reachM, PICKAXE_REACH_M, 1e-9)) bad(`S1: pickaxe.reachM ${w.reachM} ≠ PICKAXE_REACH_M ${PICKAXE_REACH_M}`);
+    }
+    if (toolBad === 0) {
+      // Behaviour: one swing inside the reach lands exactly PICKAXE_DMG on one
+      // body, with no knockback and no splash (a tool never shoves — D10).
+      const core = createWeaponCore({ terrainY: () => 0 });
+      core.own('pickaxe');
+      core.select('pickaxe');
+      const dummy = createEnemy('creepling', 1, { hpOverride: 1e9 });
+      dummy.x = 20; dummy.z = 20; dummy.dist = 0; dummy.lateral = 0;
+      const hp0 = dummy.hp;
+      const hit = core.fire({ origin: { x: 18, y: 1.0, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [dummy] });
+      core.update(1 / PICKAXE_RATE); // clear the rate gate for the next swing
+      const miss = core.fire({ origin: { x: 20 - PICKAXE_REACH_M - 1.5, y: 1.0, z: 20 }, dir: { x: 1, y: 0, z: 0 }, enemies: [dummy] });
+      const hpLoss = hp0 - dummy.hp;
+      if (!hit.ok) fail(`S1 swing: refused (${hit.reason})`);
+      else if (hit.event.kind !== 'fps_swing') fail(`S1: event kind ${hit.event.kind} ≠ fps_swing`);
+      else if (!near(hit.event.directDamage, PICKAXE_DMG, 1e-9)) fail(`S1: swing landed ${hit.event.directDamage} ≠ ${PICKAXE_DMG}`);
+      else if ((hit.event.knockbacks ?? []).length !== 0) fail('S1: the swing shoved the body (a tool never knocks back — D10)');
+      else if (hit.event.splash) fail('S1: the swing splashed (tools have no splash)');
+      else if (!near(hpLoss, PICKAXE_DMG, 1e-9)) fail(`S1: hp loss ${hpLoss} ≠ ${PICKAXE_DMG}`);
+      else if (!miss.ok) fail(`S1 reach: out-of-reach swing refused (${miss.reason}) — the world target law needs the swing to land`);
+      else if (miss.event.directDamage !== 0) fail(`S1 reach: out-of-reach swing dealt ${miss.event.directDamage} (reach ${PICKAXE_REACH_M} m)`);
+      else ok(`S1 pickaxe: owned slot ${WEAPON_ORDER.length}, price 0 / ammo ∞ / no upgrades; one swing inside ${PICKAXE_REACH_M} m deals ${PICKAXE_DMG} (${PICKAXE_DMG * PICKAXE_RATE}/s), no knockback, no splash; a swing beyond the reach deals 0 and still resolves`);
+    }
   }
 
   // --- [10c] Spread cones: golden-angle pellets tile the published cone ----
@@ -1857,7 +1911,7 @@ if (failures > 0) {
     // Pip has no upgrade row (§4.4 "—") — the shop refuses it (G9 asserts the
     // refusal end-to-end); here the catalog shape is pinned.
     if (WEAPONS.pip.upgCosts) { upgBad++; fail('upgrade: Pip carries an upgCosts row (§4.4 "—")'); }
-    if (upgBad === 0) ok('upgrade law: +50 %/level additive (L2 ×1.50, L3 ×2.00 — D57) on all 5 weapons, clamped at L3, Pip has no row');
+    if (upgBad === 0) ok('upgrade law: +50 %/level additive (L2 ×1.50, L3 ×2.00 — D57) on the five catalog weapons (the pickaxe tool has no row — D64), clamped at L3, Pip has no row');
   }
 
   // --- [10i] Petals: weapons fire sourceKind 'fps' → 100 % on the boss -----

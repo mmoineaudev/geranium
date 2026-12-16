@@ -13,6 +13,9 @@
 // [3] D65 voxel mining: 3 swings break one 1 m ground cube — the live voxel
 //     goes air, the walker surface drops 1 m, the cube lands in the inventory,
 //     and the COMMITTED data/island.json hash is byte-identical afterwards.
+// [3b] S2/S3: a PATH tile mines in 3 swings (the OOB ruling bars BUILDING on
+//      the path, not mining — the obstruction the reroute card consumes) and a
+//      water/riverbed column is refused.
 // [4] D66 placement legality on the real island: path (owner OOB), water,
 //     spawn zone and prop tiles rejected; ground accepted; stacking accepted.
 // [5] RMB context through the real mousedown path: pickaxe RMB places a cube;
@@ -242,6 +245,71 @@ try {
       );
     // The committed-file hash is verified on disk by the caller (run line).
     globalThis.__islandHash = res.hash;
+  }
+
+  // -------------------------------------------------------------------------
+  // [3b] S2/S3 laws: a PATH tile is mineable (the OOB ruling bans building on
+  // it, not mining — this is how the path is obstructed for the reroute card)
+  // and a water/riverbed voxel is refused.
+  // -------------------------------------------------------------------------
+  {
+    const laws = await page.evaluate(() => {
+      const G = window.GERANIUM;
+      const island = G.island;
+      const find = (pred) => {
+        for (let z = 2; z < island.grid - 2; z++) {
+          for (let x = 2; x < island.grid - 2; x++) if (pred(x, z)) return [x, z];
+        }
+        return null;
+      };
+      // A dry path tile with at least 2 m of soil under it (mineable, above water).
+      const path = find(
+        (x, z) => island.isPath(x, z) && !island.isWater(x, z) && island.heightAt(x, z) >= 2 && !G.propAt(x, z),
+      );
+      let pathRes = null;
+      if (path) {
+        const surf = island.surfaceY(path[0], path[1]);
+        const origin = { x: path[0] + 0.5, y: surf + 2.0, z: path[1] + 0.5 };
+        const dir = { x: 0, y: -1, z: 0 };
+        const s = [0, 1, 2].map(() => G.pickaxeCore.swing({ origin, dir }));
+        pathRes = {
+          tile: path,
+          surf,
+          surfAfter: island.surfaceY(path[0], path[1]),
+          broke: s.map((r) => [r.ok, r.kind, r.hits, Boolean(r.broke), r.reason ?? null]),
+          obstructed: !island.isPath(path[0], path[1]) || island.surfaceY(path[0], path[1]) < surf,
+        };
+      }
+      // A water column: the bed voxel must refuse with reason 'water' (S3).
+      const water = find((x, z) => island.isWater(x, z));
+      let waterRes = null;
+      if (water) {
+        const bed = Math.max(0, island.heightAt(water[0], water[1]));
+        // the highest solid voxel in the column
+        let y = bed;
+        while (y > 0 && island.matAt(water[0], y, water[1]) === 0) y -= 1;
+        const law = G.pickaxeCore.mineable(water[0], y, water[1]);
+        // a real swing from just above the bed (the 2.6 m reach must reach it)
+        const origin = { x: water[0] + 0.5, y: y + 2.0, z: water[1] + 0.5 };
+        const dir = { x: 0, y: -1, z: 0 };
+        const r = G.pickaxeCore.swing({ origin, dir });
+        waterRes = { tile: water, bed, y, law, ok: r.ok, kind: r.kind, reason: r.reason ?? null, hits: r.hits };
+      }
+      return { pathRes, waterRes };
+    });
+    const p = laws.pathRes;
+    const w = laws.waterRes;
+    if (!p) fail('[3b] S2: no dry path tile with 2 m of soil found to mine');
+    else if (!p.broke[2][3]) fail(`[3b] S2: mining a PATH tile was refused (${JSON.stringify(p.broke)}) — the OOB ruling bans BUILDING on the path, not mining`);
+    else if (p.surfAfter !== p.surf - 1) fail(`[3b] S2: path tile surface ${p.surf} → ${p.surfAfter} (want −1 m — the path is now obstructed)`);
+    else if (!laws.waterRes) fail('[3b] S3: no water column found to test');
+    else if (w.law.reason !== 'water') fail(`[3b] S3: mineable(${w.tile[0]},${w.y},${w.tile[1]}) answered "${w.law.reason}" (want 'water' — riverbed is unmineable)`);
+    else if (w.y >= 1 && (w.reason !== 'water' || w.hits !== 0)) fail(`[3b] S3: a swing into the water column answered "${w.reason}" / hits ${w.hits} (want reason 'water', 0 hits)`);
+    else
+      ok(
+        `[3b] S2/S3: a PATH tile at (${p.tile[0]},${p.tile[1]}) mines in 3 swings (surface ${p.surf} → ${p.surfAfter} m — the obstruction the reroute card consumes; the OOB ruling bars BUILDING on the path), ` +
+          `a water column at (${w.tile[0]},${w.tile[1]}) is unmineable — mineable() answers "${w.law.reason}" at the bed voxel y=${w.y}` + (w.y >= 1 ? `, swing "${w.reason}" with ${w.hits} hits` : ', the bed sits below the water line (y < 1) so the swing never reaches it'),
+      );
   }
 
   // -------------------------------------------------------------------------

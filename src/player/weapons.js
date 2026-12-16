@@ -401,7 +401,7 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
    * The event keeps the same shape as a shot so the FX layer and G8 read one
    * contract; `kind: 'fps_swing'` tells the renderer it is a swing.
    */
-  function toolSwing({ origin, dir }) {
+  function toolSwing({ origin, dir, enemies }) {
     const w = WEAPONS[current];
     const s = loadout.get(current);
     const d = norm3(dir);

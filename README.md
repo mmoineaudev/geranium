@@ -22,8 +22,26 @@ pacing is unchanged (one wave per night, field-empty gate).
 **Viewmodel orientation (D33):** all five weapon viewmodels were authored muzzle-forward in
 Blender space but attached to the camera without the matching yaw — every gun pointed at the
 player (the owner's "first weapon has its handle reversed"). The view layer now yaws the holder
-180°, and G5 [9] proves the grip→muzzle axis of all five weapons against the camera look under
-the real scene graph (dot = 1.000).
+180°, and G5 [9] proves the grip→muzzle axis of all **six** owned slots — the five guns plus the
+D64 pickaxe — against the camera look under the real scene graph (dot = 1.000).
+
+**The pickaxe cluster (D64/D65/D66):** the owner's "player should have a pickaxe as additional
+weapon, allowing for cutting a tree in 5 steps, this gives the player 50 coins" ships as a
+**sixth owned slot** in the Q cycle — no price, no ammo, no upgrades. **Felling (D64):** five
+swings fell a scattered tree; the instance leaves its tile (the D8 build-block frees with it) and
+the run ledger pays **+50 coins exactly once** per tree, session-scoped. **Mining (D65):** three
+swings break one 1 m ground cube into a **cube inventory** (HUD chip beside the weapon chip);
+every land voxel above the water line is mineable, path tiles included (the OOB ruling bars
+BUILDING on the path, not mining), water/riverbed refused. The edit is **runtime-only** — the
+committed `data/island.json` is byte-identical before and after (the probe hashes it). **Building
+cubes (D66):** right-click with the pickaxe in FPS view places one aimed cube, 1 m grid snap,
+ghost preview reused from §1.5; legal only where supported (**stacking allowed** — stairs and
+shortcuts are the point) and never on the path (owner OOB: "the path should be non buildable"),
+water, the spawn zone or a prop/tower tile; mining a placed cube gives it back. Purple and
+self-lit by an emissive material + bloom only — **zero real PointLights**, so the G14 census stays
+at 13 (S4). RMB stays contextual: cancel ghost/hammer → pickaxe place → Longlook scope → TD orbit.
+S1 (flagged default) gives the tool a modest 14-dmg melee swing, one line to veto
+(`PICKAXE_DMG = 0`). Probe `tools/probes/v3d_pickaxe.mjs`: 12/12 GREEN in headless chromium.
 
 **Central mountain (D34):** the missing middle landmark is in — a 24 m peak at (202, 204), the
 island's visual maximum (the terrain-law ceiling; the hill's 22 m is no longer the top). Rocky
