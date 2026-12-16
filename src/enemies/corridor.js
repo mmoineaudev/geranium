@@ -1,10 +1,17 @@
-// GERANIUM — the fixed corridor (SPEC §4.8/D8, §2.3 P5).
+// GERANIUM — the corridor (SPEC §4.8/D8 as amended by D68, §2.3 P5; V3-E).
 //
-// The single drawn road: gate → cottage, 3 tiles wide (D8). Enemies NEVER
-// reroute — the corridor is the committed centerline polyline and nothing
-// else (D8: "corridor followers on the FIXED path"). There is deliberately
-// no pathfinding, no reroute API, no alternative graph: G7 scans the source
-// for one.
+// The single drawn road: gate → cottage, 3 tiles wide (D8). It IS the
+// committed centerline polyline — and (D68, the owner's obstruction ruling)
+// it is the DEFAULT ground route, not the exclusive one: when the road
+// breaks (mined voxels per D65, altered elevation, river conditions) the
+// enemy core asks src/enemies/pathfind.js for the shortest walkable detour
+// on the LIVE voxel map and rejoins here. With nothing obstructed the trace
+// is this polyline, byte for byte — G7 [2] asserts that invariant.
+//
+// This module owns the geometry of the road, never the routing decision:
+// positionAt / projectToCorridor are the committed data, and the D68 router
+// reads the same polyline (centerlineTiles / distAt / indexAtDistance) so a
+// detour rejoins on the exact arc it left.
 //
 // Three-free: the gates run this exact code headless against the committed
 // island.json.
@@ -33,6 +40,7 @@ export function createCorridor(island) {
     throw new Error('createCorridor: island.path.centerline missing or too short');
   }
   // Tile coords → world points at tile centres.
+  const tiles = path.centerline.map(([x, z]) => [x, z]);
   const pts = path.centerline.map(([x, z]) => ({ x: x + 0.5, z: z + 0.5 }));
   const cum = [0];
   for (let i = 1; i < pts.length; i++) {
@@ -110,5 +118,33 @@ export function createCorridor(island) {
     end,
     positionAt,
     projectToCorridor,
+    // D68 (V3-E): the polyline the router reads. Same committed data, exposed
+    // so a detour starts and rejoins ON the arc the unit left.
+    /** Centerline tile coords in walk order (gate → cottage). */
+    centerlineTiles: () => tiles,
+    /** Arc length (m) of centerline vertex i. */
+    distAt(i) {
+      if (!Number.isFinite(i)) return 0;
+      const k = Math.max(0, Math.min(cum.length - 1, i | 0));
+      return cum[k];
+    },
+    /** Index of the centerline vertex at or before arc length d. */
+    indexAtDistance(d) {
+      if (!(d > 0)) return 0;
+      let lo = 0;
+      let hi = cum.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (cum[mid] <= d) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo;
+    },
+    /** Vertex count of the committed centreline. */
+    get pointCount() {
+      return pts.length;
+    },
+    /** The decoded map this corridor was built from (D68 live voxel map). */
+    island,
   };
 }

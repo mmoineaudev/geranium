@@ -44,6 +44,7 @@ import {
   spawnWindow,
 } from '../constants.js';
 import { createEnemy, createBoss, stepEnemy, blobSplits } from './types.js';
+import { createNavigator } from './pathfind.js';
 
 /** Round half-up of num/den for positive integers (the table's rounding). */
 function roundDiv(num, den) {
@@ -142,6 +143,16 @@ export function createWaveDirector(opts) {
   const { corridor, world } = opts;
   if (!corridor) throw new Error('createWaveDirector: corridor required');
   if (!world) throw new Error('createWaveDirector: world adapter required');
+  // D68 (V3-E): the ground reroute router. Built from the corridor's own
+  // live island (createCorridor attaches it), so every caller — main.js and
+  // the gates — gets one navigator with no second wiring point. The walk grid
+  // inside is lazy: nothing is built until the first query, and it is rebuilt
+  // only when island.revision moves (a mined voxel).
+  let nav = opts.nav ?? null;
+  if (nav === null) {
+    const island = opts.island ?? corridor.island ?? null;
+    if (island) nav = createNavigator({ island, corridor });
+  }
   const on = (name) => (typeof opts[name] === 'function' ? opts[name] : () => {});
   const onWaveStart = on('onWaveStart');
   const onWaveEnd = on('onWaveEnd');
@@ -286,7 +297,7 @@ export function createWaveDirector(opts) {
     while (queue.length > 0 && queue[0].t <= clock) {
       spawnEntry(queue.shift());
     }
-    const ctx = { corridor, world, enemies };
+    const ctx = { corridor, world, enemies, nav };
     for (const e of enemies) stepEnemy(e, dt, ctx);
     resolve();
     // D32: stacked waves resolve individually — every wave rung counts once
@@ -328,6 +339,10 @@ export function createWaveDirector(opts) {
     },
     get cleared() {
       return cleared;
+    },
+    /** D68 router (probes read its cache stats; null when the corridor has no island). */
+    get nav() {
+      return nav;
     },
     get coinLedger() {
       return coinLedger;

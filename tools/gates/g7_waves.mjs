@@ -8,9 +8,15 @@
 // main.js runs) against the COMMITTED island.json and the published document:
 //   [1] contract: the enemy core stays three-free; the §4.1 wave-law exports
 //       exist and match the gate-local transcription
-//   [2] corridor (D8): the fixed path IS the committed centerline — gate →
-//       cottage, walking length inside the generator's ±10 % band of the
-//       adopted 1062.7 m (D29), no reroute/pathfinding API anywhere in the source
+//   [2] corridor (D8) + the D68 reroute law (V3-E, retires the old "no
+//       pathfinding API anywhere in the source" assertion): the fixed path IS
+//       the committed centerline — gate → cottage, walking length inside the
+//       generator's ±10 % band of the adopted 1062.7 m (D29) — the router must
+//       EXIST (src/enemies/pathfind.js: cached walk grid, A*, three-free) and
+//       be USED on obstruction (a mined road hole → shortest detour, proven
+//       against an independent Dijkstra oracle), the unobstructed trace must
+//       equal the centerline byte for byte, flyers/underground types must not
+//       reroute, and a sealed map must hold at the impassable edge (S8)
 //   [3] behaviours: ONE assertion per §4.5 enemy type against its row —
 //       headless sim, no renderer (the §2.3 P5 gate contract)
 //   [4] §4.2 table: recomputed for n = 1..60 from constants.js and diffed
@@ -78,6 +84,7 @@ import {
   spawnWindow,
 } from '../../src/constants.js';
 import { createCorridor } from '../../src/enemies/corridor.js';
+import { createNavigator } from '../../src/enemies/pathfind.js';
 import {
   BEHAVIORS,
   createEnemy,
@@ -188,9 +195,21 @@ const corridor = createCorridor(island);
 }
 
 // ---------------------------------------------------------------------------
-// [2] Corridor (D8): the fixed path IS the committed centerline.
+// [2] Corridor + the D68 reroute law (V3-E). The old "no reroute/pathfinding
+//     API anywhere in the source" assertion is RETIRED (D68): the route is the
+//     committed centerline BY DEFAULT, and the router exists for obstruction.
+//     [2a] geometry: the committed centerline IS the road (D8, unchanged)
+//     [2b] the router EXISTS, is three-free and is wired into the stepper
+//     [2c] INVARIANT: an unobstructed trace == the centerline, byte for byte
+//     [2d] USED ON OBSTRUCTION: a mined road hole → detour in the live sim,
+//          optimal against an independent Dijkstra oracle, rejoin + leak
+//     [2e] UNAFFECTED (D68 (c)): Moth (flyer) and Mole (burrow) never reroute
+//     [2f] S8 sealed fallback: NO walkable route → the unit HOLDS at the
+//          impassable edge (no wall-breaking in v3) and resumes when the map
+//          opens again
 // ---------------------------------------------------------------------------
 {
+  // ---- [2a] the committed road geometry (unchanged D8 assertions) ---------
   const bad = [];
   // Ends: gate → cottage (§4.8: gate (8,192), cottage (300,300)).
   const gate = island.meta.gate;
@@ -229,16 +248,299 @@ const corridor = createCorridor(island);
     if (Math.hypot(back.x - (tx + 0.5), back.z - (tz + 0.5)) > 1e-6) projBad++;
   }
   if (projBad) bad.push(`projection round-trip: ${projBad} failures`);
-  // D8 static half: no reroute/pathfinding API in the corridor source.
-  // Substring match (no trailing \b) so rerouteEnemy/reroutePath etc. trip it.
-  const code = stripComments(readFileSync(join(ROOT, 'src', 'enemies', 'corridor.js'), 'utf8'));
-  const reroute = code.match(/(reroute|pathfind|astar|navmesh|steer|avoid)/i);
-  if (reroute) bad.push(`corridor.js contains reroute logic: ${reroute[0]}`);
   check(bad.length === 0, bad.length === 0
     ? `corridor (D8): fixed centerline gate(${gate.x},${gate.z}) → cottage(${cottage.x},${cottage.z}), ` +
       `authored ${corridor.authoredLengthM} m = meta, walk ${corridor.lengthM.toFixed(1)} m inside ±10 % band, ` +
-      `3 tiles wide, projection round-trips, zero reroute/pathfinding API`
+      `3 tiles wide, projection round-trips`
     : `corridor: ${bad.join('; ')}`);
+
+  // ---- [2b] the router exists and is wired (D68 replaces the ban) ---------
+  {
+    const routerSrc = readFileSync(join(ROOT, 'src', 'enemies', 'pathfind.js'), 'utf8');
+    const code = stripComments(routerSrc);
+    const problems = [];
+    if (/from\s+['"][^'"]*three|import\s+['"][^'"]*three/.test(routerSrc)) problems.push('three import');
+    // A real search: the A* open list + an admissible octile heuristic.
+    if (!/heap\.push\(/.test(code)) problems.push('no open list');
+    if (!/SQRT2/.test(code) || !/heuristic\(/.test(code)) problems.push('no octile heuristic');
+    if (!/Math\.abs\(surface\[ni\] - surface\[i\]\) > 1/.test(code)) problems.push('no slope law');
+    if (!/isWater/.test(code)) problems.push('no water law');
+    if (!/revision/.test(code)) problems.push('no live-map cache key');
+    // USED: types.js drives it on the ground walkers, the Sapper road run and
+    // bosses — and waves.js hands it to the stepper context.
+    const typeSrc = stripComments(readFileSync(join(ROOT, 'src', 'enemies', 'types.js'), 'utf8'));
+    if (!/ctx\.nav && REROUTABLE\.has\(e\.type\) && ctx\.nav\.drive\(/.test(typeSrc)) problems.push('stepWalker does not drive the router');
+    if ((typeSrc.match(/ctx\.nav\.drive\(/g) || []).length < 3) problems.push('router not driven from boss + sapper paths');
+    const waveSrc = stripComments(readFileSync(join(ROOT, 'src', 'enemies', 'waves.js'), 'utf8'));
+    if (!/createNavigator/.test(waveSrc) || !/enemies, nav/.test(waveSrc)) problems.push('waves.js does not wire the navigator');
+    check(problems.length === 0, problems.length === 0
+      ? 'D68 router: src/enemies/pathfind.js is three-free, holds an A* (octile heuristic, slope + water laws, revision-keyed cache) and is driven by the ground walkers, the Sapper road run and bosses through the director context'
+      : `D68 router: ${problems.join('; ')}`);
+  }
+
+  // ---- the fixtures the three live-sim sub-checks share -------------------
+  /** A pristine live map + road + router (the gate's own copy: never the
+   *  module-level island, so [3]+ still see the committed map). */
+  function freshSim() {
+    const isl = decodeIslandData(JSON.parse(readFileSync(join(ROOT, 'data', 'island.json'), 'utf8')));
+    const corr = createCorridor(isl);
+    const nav = createNavigator({ island: isl, corridor: corr });
+    const world = {
+      cottagePos: { x: corr.end.x, z: corr.end.z },
+      barricadeAhead: () => null,
+      damageBarricade() {},
+      destroyBarricade() {},
+      nearestTower: () => null,
+      damageTower() {},
+    };
+    return { isl, corr, nav, world };
+  }
+
+  /** Dig `depth` voxels out of the top of centerline tile `bi`. */
+  function digRoad(isl, bi, depth) {
+    const [bx, bz] = isl.path.centerline[bi];
+    let removed = 0;
+    for (let y = isl.surfaceY(bx, bz) - 1; y >= 0 && removed < depth; y--) {
+      if (isl.matAt(bx, y, bz) !== 0) {
+        isl.removeVoxel(bx, y, bz);
+        removed++;
+      }
+    }
+    return { removed, tile: [bx, bz], surface: isl.surfaceY(bx, bz) };
+  }
+
+  /** Independent Dijkstra over the LIVE map — the optimality oracle. Own walk
+   *  scan, own heap, own law transcription: no shared code with the router. */
+  function oracleDistance(isl, sx, sz, gx, gz) {
+    const grid = isl.grid;
+    const cells = grid * grid;
+    const fordMeta = isl.meta.river && isl.meta.river.ford;
+    const fordSet = new Set((fordMeta && fordMeta.tiles ? fordMeta.tiles : []).map(([x, z]) => x + ',' + z));
+    const walk = new Uint8Array(cells);
+    const surf = new Int16Array(cells);
+    for (let z = 0; z < grid; z++) {
+      for (let x = 0; x < grid; x++) {
+        const i = z * grid + x;
+        const y = isl.surfaceY(x, z);
+        surf[i] = y;
+        if (y < 1) continue;
+        if (isl.isWater(x, z) && !fordSet.has(x + ',' + z)) continue;
+        if (isl.matAt(x, y, z) !== 0 || isl.matAt(x, y + 1, z) !== 0) continue;
+        walk[i] = 1;
+      }
+    }
+    const s = sz * grid + sx;
+    const g = gz * grid + gx;
+    if (!walk[s] || !walk[g]) return Infinity;
+    const dist = new Float64Array(cells).fill(Infinity);
+    const heap = []; // [cost, index] — small and local on purpose
+    const push = (c, i) => {
+      heap.push([c, i]);
+      let k = heap.length - 1;
+      while (k > 0) {
+        const p = (k - 1) >> 1;
+        if (heap[p][0] <= heap[k][0]) break;
+        [heap[p], heap[k]] = [heap[k], heap[p]];
+        k = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let k = 0;
+        for (;;) {
+          const l = 2 * k + 1;
+          if (l >= heap.length) break;
+          const r = l + 1;
+          const m = r < heap.length && heap[r][0] < heap[l][0] ? r : l;
+          if (heap[k][0] <= heap[m][0]) break;
+          [heap[k], heap[m]] = [heap[m], heap[k]];
+          k = m;
+        }
+      }
+      return top;
+    };
+    dist[s] = 0;
+    push(0, s);
+    const D = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+    while (heap.length) {
+      const [d, i] = pop();
+      if (d > dist[i]) continue;
+      if (i === g) return d;
+      const x = i % grid;
+      const z = (i / grid) | 0;
+      for (const [dx, dz, w] of D) {
+        const nx = x + dx;
+        const nz = z + dz;
+        if (nx < 0 || nz < 0 || nx >= grid || nz >= grid) continue;
+        const ni = nz * grid + nx;
+        if (!walk[ni]) continue;
+        if (Math.abs(surf[ni] - surf[i]) > 1) continue;
+        if (dx !== 0 && dz !== 0) {
+          const a = z * grid + (x + dx);
+          const b = nz * grid + x;
+          if (!walk[a] || !walk[b]) continue;
+          if (Math.abs(surf[a] - surf[i]) > 1 || Math.abs(surf[b] - surf[i]) > 1) continue;
+        }
+        const nd = d + w;
+        if (nd < dist[ni]) {
+          dist[ni] = nd;
+          push(nd, ni);
+        }
+      }
+    }
+    return Infinity;
+  }
+
+  // ---- [2c] INVARIANT: unobstructed trace == the committed centerline ------
+  {
+    const { corr, nav, world } = freshSim();
+    const trace = (withNav) => {
+      const e = createEnemy('creepling', 1);
+      const ctx = withNav ? { corridor: corr, world, enemies: [e], nav } : { corridor: corr, world, enemies: [e] };
+      const rows = [];
+      let detours = 0;
+      for (let f = 0; f < 26000 && !e.leaked; f++) {
+        stepEnemy(e, 1 / 60, ctx);
+        if (e.route || e.hold) detours++;
+        rows.push(`${e.x}|${e.z}|${e.dist}`);
+      }
+      return { rows, detours, leaked: e.leaked };
+    };
+    const bare = trace(false);
+    const routed = trace(true);
+    const identical = bare.rows.length === routed.rows.length &&
+      bare.rows.every((r, i) => r === routed.rows[i]);
+    const problems = [];
+    if (!identical) problems.push('the navigator changed the unobstructed trace');
+    if (routed.detours !== 0) problems.push(`${routed.detours} detour/hold frames without an obstruction`);
+    if (nav.stats.plans !== 0 || nav.stats.searches !== 0) problems.push(`planner ran with an open road (${nav.stats.plans} plans)`);
+    if (!bare.leaked || !routed.leaked) problems.push('the unit did not reach the cottage');
+    check(problems.length === 0, problems.length === 0
+      ? `D68 invariant: unobstructed walk == the committed centerline BYTE FOR BYTE (${routed.rows.length} frames × (x,z,dist) identical with and without the router; 0 plans, 0 detours) and the unit leaks at ${corr.lengthM.toFixed(1)} m`
+      : `D68 invariant: ${problems.join('; ')}`);
+  }
+
+  // ---- [2d] USED ON OBSTRUCTION: mined hole → optimal detour → rejoin ------
+  {
+    const { isl, corr, nav, world } = freshSim();
+    const hole = digRoad(isl, 200, 2); // 2 m drop: breaks the maxdh ≤ 1 road edge
+    const e = createEnemy('creepling', 1);
+    const ctx = { corridor: corr, world, enemies: [e], nav };
+    let plan = null;
+    let offRoad = 0;
+    let frames = 0;
+    for (; frames < 200000 && !e.leaked; frames++) {
+      stepEnemy(e, 1 / 60, ctx);
+      if (e.route && !plan) {
+        plan = {
+          kind: e.route.kind,
+          start: e.route.start,
+          tiles: e.route.tiles.map((t) => [t[0], t[1]]),
+          cost: e.route.cost,
+          targetDist: e.route.targetDist,
+        };
+      }
+      const p = corr.positionAt(e.dist);
+      if (Math.hypot(e.x - p.x, e.z - p.z) > 0.75) offRoad++;
+    }
+    const problems = [];
+    if (!plan) problems.push('no route was planned');
+    if (plan) {
+      if (plan.kind !== 'detour') problems.push(`planned a ${plan.kind} route, want the shortest detour`);
+      if (!(plan.tiles.length >= 2)) problems.push(`detour too short (${plan.tiles.length} tiles)`);
+      const last = plan.tiles[plan.tiles.length - 1];
+      const best = oracleDistance(isl, plan.start[0], plan.start[1], last[0], last[1]);
+      if (!Number.isFinite(best)) problems.push('oracle found no route at all (fixture is wrong)');
+      else if (Math.abs(best - plan.cost) > 1e-9) {
+        problems.push(`detour ${plan.cost.toFixed(6)} m ≠ Dijkstra optimum ${best.toFixed(6)} m`);
+      }
+      // Rejoin: the route ends ON the road, past the hole, and the unit walks on.
+      if (Math.abs(e.dist - corr.lengthM) > 0.01) problems.push(`unit did not reach the cottage (dist ${e.dist.toFixed(2)})`);
+      if (!e.leaked) problems.push('unit never leaked at the cottage');
+      if (offRoad < 3) problems.push(`unit never actually left the road (${offRoad} frames)`);
+    }
+    check(problems.length === 0, problems.length === 0
+      ? `D68 obstruction: mined (${hole.tile[0]},${hole.tile[1]}) road column ${hole.surface + 2} → ${hole.surface} m (slope law broken) → ` +
+        `creepling planned a ${plan.tiles.length}-tile detour from (${plan.start[0]},${plan.start[1]}) rejoining at ${plan.targetDist.toFixed(1)} m: ` +
+        `${JSON.stringify(plan.tiles)} = ${plan.cost.toFixed(6)} m — Dijkstra optimum on the same live map ` +
+        `${oracleDistance(isl, plan.start[0], plan.start[1], plan.tiles[plan.tiles.length - 1][0], plan.tiles[plan.tiles.length - 1][1]).toFixed(6)} m; ` +
+        `${offRoad} off-road frames, leaks at the cottage after ${frames} frames (${nav.stats.searches} A* searches, grid built ${nav.stats.gridBuilds}×)`
+      : `D68 obstruction: ${problems.join('; ')}`);
+  }
+
+  // ---- [2e] UNAFFECTED: flyers and underground types ----------------------
+  {
+    const run = (type) => {
+      const { isl, corr, nav, world } = freshSim();
+      digRoad(isl, 200, 2);
+      const e = createEnemy(type, 1);
+      const ctx = { corridor: corr, world, enemies: [e], nav };
+      let detours = 0;
+      let frames = 0;
+      for (; frames < 120000 && !e.leaked && !e.dead; frames++) {
+        stepEnemy(e, 1 / 60, ctx);
+        if (e.route || e.hold) detours++;
+      }
+      return { detours, plans: nav.stats.plans, searches: nav.stats.searches, leaked: e.leaked, dist: e.dist, lengthM: corr.lengthM, frames };
+    };
+    const moth = run('moth');
+    const mole = run('mole');
+    const problems = [];
+    if (moth.detours) problems.push(`Moth took ${moth.detours} reroute frames`);
+    if (mole.detours) problems.push(`Mole took ${mole.detours} reroute frames`);
+    if (moth.plans || mole.plans || moth.searches || mole.searches) problems.push('a flyer/underground unit consulted the planner');
+    if (!moth.leaked) problems.push('Moth did not reach the cottage');
+    if (Math.abs(mole.dist - mole.lengthM) > 0.01) problems.push(`Mole stuck at ${mole.dist.toFixed(1)} m`);
+    check(problems.length === 0, problems.length === 0
+      ? `D68 (c) unaffected: with the same road hole, Moth (flyer, ${moth.frames} frames) and Mole (burrows under it) never reroute — 0 detour frames, 0 planner calls, both reach the cottage`
+      : `D68 (c): ${problems.join('; ')}`);
+  }
+
+  // ---- [2f] S8: sealed map → HOLD at the edge, resume when it opens -------
+  {
+    const { isl, corr, nav, world } = freshSim();
+    digRoad(isl, 200, 2);
+    const e = createEnemy('creepling', 1);
+    const ctx = { corridor: corr, world, enemies: [e], nav };
+    // Walk it up to the break, then ring the unit in: nothing walkable out.
+    for (let f = 0; f < 20000 && !e.route && !e.leaked; f++) stepEnemy(e, 1 / 60, ctx);
+    const cx = Math.floor(e.x);
+    const cz = Math.floor(e.z);
+    const ring = [];
+    for (let dz = -4; dz <= 4; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
+        if (nav.walkableAt(cx + dx, cz + dz)) ring.push([cx + dx, cz + dz]);
+      }
+    }
+    nav.setBlocked(ring);
+    e.route = null; // the seal lands mid-detour: the router must re-plan
+    // One frame arms the hold (it snaps the unit the ≤ HOLD_BACK_M up to the
+    // impassable edge); the drift is measured from THAT point.
+    stepEnemy(e, 1 / 60, ctx);
+    const armed = Boolean(e.hold);
+    const held = { x: e.x, z: e.z, dist: e.dist };
+    for (let f = 0; f < 900; f++) stepEnemy(e, 1 / 60, ctx);
+    const driftM = Math.hypot(e.x - held.x, e.z - held.z);
+    const stillHeld = Boolean(e.hold) && driftM < 1e-6 && Math.abs(e.dist - held.dist) < 1e-6;
+    // Open it again — the same unit must pick the road back up.
+    nav.clearBlocked();
+    let replanned = false;
+    for (let f = 0; f < 900 && !e.leaked; f++) {
+      stepEnemy(e, 1 / 60, ctx);
+      if (e.route) { replanned = true; break; }
+    }
+    const problems = [];
+    if (!armed) problems.push('no hold armed on a sealed map');
+    if (!stillHeld) problems.push(`held unit drifted ${driftM.toFixed(6)} m / ${(e.dist - held.dist).toFixed(6)} m of road progress (hold ${e.hold ? 'armed' : 'lost'})`);
+    if (!replanned) problems.push('the unit did not resume when the map opened');
+    check(problems.length === 0, problems.length === 0
+      ? `S8 sealed fallback: ringed in (${ring.length} tiles blocked, no wall-breaking in v3) the creepling HOLDS at the impassable edge — ${driftM.toFixed(6)} m drift over 15 s, 0 road progress at ${held.dist.toFixed(2)} m of ${corr.lengthM.toFixed(0)} — and resumes with a ${e.route ? e.route.tiles.length : 0}-tile route the moment the seal lifts`
+      : `S8 sealed: ${problems.join('; ')}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1766,7 +2068,7 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  '\nG7 WAVES: GREEN — three-free enemy core, fixed D8 corridor, 10/10 §4.5 behaviour assertions, ' +
+  '\nG7 WAVES: GREEN — three-free enemy core, D8 corridor as the DEFAULT route (D68 reroute law: router exists + used on obstruction, detour optimal vs a Dijkstra oracle, unobstructed trace == centerline byte for byte, flyers/underground unaffected, S8 hold on a sealed map), 10/10 §4.5 behaviour assertions, ' +
   '§4.2 table exact for all published rows + full 1..60 sweep, count cap 60 at wave 27, ' +
   'boss cycle order/multipliers exact, published boss stats 3/6/9/12/15, ' +
   'siege cap 40/enemy (wave-60 Geranium 121 → 40), bounty ledger conserved, dawn hook exact, ' +

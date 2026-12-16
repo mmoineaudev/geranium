@@ -19,6 +19,15 @@
 //   phantom    phases through Barricades; invisible in FPS at night outside
 //              light (Beacon r8 / tower light r5); always visible in TD
 //
+// D68 (V3-E, amends D8): the table above describes the DEFAULT route — the
+// committed centerline. When that road breaks on the LIVE voxel map (mined
+// voxels per D65, altered elevation, river conditions) every GROUND type asks
+// src/enemies/pathfind.js for the shortest walkable detour and rejoins the
+// road at the first walkable corridor tile past the break (S8: no walkable
+// route at all → it HOLDS at the nearest impassable edge, no wall-breaking in
+// v3). Flyers (Moth) and underground units (Mole, in its burrow state) never
+// consult the router — ruling (c).
+//
 // Boss entities (§4.6) are created here too, with the PUBLISHED §4.2 stats.
 // The §4.6 mechanics (Warden smash, Brood Mother Moth release, Tunnel King
 // burrow, Frost Revenant aura, Geranium petals/root-grab/bloom) are tower
@@ -73,6 +82,15 @@ export const ENEMY_TYPES = Object.freeze([...ENEMY_ORDER]);
 // enemies stop & chew"). Skitter climbs, Mole/Phantom pass, Moth flies,
 // Sapper leaves the road — none of those stop.
 const WALKER_BLOCKERS = new Set(['creepling', 'boulder', 'carapace', 'spore', 'blob']);
+
+// D68 (V3-E): which units consult the reroute router when the ground route
+// breaks. Every GROUND type — the walkers, the Skitter, the Phantom (its
+// phasing is a §4.5 Barricade law; terrain still binds it) and the Sapper's
+// road run. UNAFFECTED by ruling: Moth (flies over everything) and Mole (its
+// burrow state passes under everything), both handled by their own steppers.
+const REROUTABLE = new Set([
+  'creepling', 'boulder', 'carapace', 'spore', 'blob', 'skitter', 'phantom', 'sapper',
+]);
 
 let nextUid = 1;
 
@@ -147,6 +165,11 @@ export function createEnemy(typeId, wave, opts = {}) {
     seekTarget: null,
     divedTowers: new Set(),
     generation: opts.generation ?? 0, // Blob fragments: 1
+    // D68 (V3-E): the reroute state, null on the committed centerline.
+    //   route — { kind:'detour'|'goal', start, tiles, i, cost, targetDist }
+    //   hold  — { generation, revision, atIndex } (S8 sealed fallback)
+    route: null,
+    hold: null,
   };
 }
 
@@ -202,6 +225,8 @@ export function createBoss(bossId, wave, opts = {}) {
     seekTarget: null,
     divedTowers: new Set(),
     generation: 0,
+    route: null, // D68 reroute state (see createEnemy)
+    hold: null,
   };
 }
 
@@ -462,6 +487,16 @@ function stepWalker(e, dt, ctx) {
   }
 
   // state === 'walk'
+  // D68 (V3-E): the committed centerline is the DEFAULT — unless the route
+  // ahead is broken on the live voxel map, in which case the router (a cached
+  // walk grid invalidated by island.revision + A* to the rejoin tile) owns the
+  // frame. With nothing obstructed this branch is one Set lookup and the
+  // trace below is byte-identical to the pre-D68 walk.
+  if (ctx.nav && REROUTABLE.has(e.type) && ctx.nav.drive(e, dt, ctx, effectiveSpeed(e))) {
+    checkLeak(e, corridor);
+    return;
+  }
+
   e.dist += effectiveSpeed(e) * dt;
   updateWorldPos(e, corridor);
 
@@ -556,6 +591,12 @@ function stepSapper(e, dt, ctx) {
   }
 
   // Walk the road, scanning for the nearest structure within the seek radius.
+  // D68: the road run reroutes like every other ground unit (the off-road
+  // 'seek' above is the Sapper's own signature and stays straight-line).
+  if (ctx.nav && ctx.nav.drive(e, dt, ctx, effectiveSpeed(e))) {
+    checkLeak(e, corridor);
+    return;
+  }
   e.dist += effectiveSpeed(e) * dt;
   updateWorldPos(e, corridor);
   const tower = world.nearestTower(e.x, e.z, beh.seekRadiusM);
@@ -572,6 +613,11 @@ function stepSapper(e, dt, ctx) {
  *  would freeze the wave-end law, so in P5 bosses pass Barricades. */
 function stepBoss(e, dt, ctx) {
   const { corridor } = ctx;
+  // D68 (V3-E): bosses are ground units too — a blocked road detours them.
+  if (ctx.nav && ctx.nav.drive(e, dt, ctx, effectiveSpeed(e))) {
+    checkLeak(e, corridor);
+    return;
+  }
   e.dist += effectiveSpeed(e) * dt;
   updateWorldPos(e, corridor);
   checkLeak(e, corridor);
