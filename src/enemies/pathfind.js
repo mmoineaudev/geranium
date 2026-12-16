@@ -364,6 +364,26 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
   }
 
   /**
+   * The tile a plan may start from. Normally the unit's own tile; when the
+   * unit is standing on a tile that is no longer standable (a second mine
+   * opened under it) the search starts from the nearest walkable neighbour,
+   * so a unit can always walk OUT of a hole it just made (DIRS order keeps
+   * the choice deterministic).
+   */
+  function startTileFor(sx, sz) {
+    const c = ensureCache();
+    if (sx < 0 || sz < 0 || sx >= grid || sz >= grid) return [sx, sz];
+    if (c.walk[idx(sx, sz)]) return [sx, sz];
+    for (const [dx, dz] of DIRS) {
+      const nx = sx + dx;
+      const nz = sz + dz;
+      if (nx < 0 || nz < 0 || nx >= grid || nz >= grid) continue;
+      if (c.walk[idx(nx, nz)]) return [nx, nz];
+    }
+    return [sx, sz];
+  }
+
+  /**
    * Index of the first broken road edge at or after the unit's own position,
    * or `n` when the road ahead is open. ALLOCATION-FREE on the warm road
    * cache: this is the per-frame query (60 units × 60 fps), so it returns a
@@ -412,8 +432,7 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
     const bi = brokenIndex(e);
     if (bi >= n) return null;
     const block = { index: bi };
-    const sx = Math.floor(e.x);
-    const sz = Math.floor(e.z);
+    const [sx, sz] = startTileFor(Math.floor(e.x), Math.floor(e.z));
     const rejoin = rejoinAfter(block.index);
     if (rejoin >= 0) {
       const [tx, tz] = cl[rejoin];
@@ -569,13 +588,21 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
       // A route that is itself re-obstructed (a second hole, a placed cube)
       // falls back to a fresh plan — the same law on the live grid.
       const c = ensureCache();
+      // Stale = the route no longer satisfies the walk law: a waypoint is
+      // unwalkable, or the step onto it broke maxdh <= 1 (a second mine can
+      // drop a waypoint 2 m without making the tile itself unstandable).
       let stale = false;
+      let px = Math.floor(e.x);
+      let pz = Math.floor(e.z);
+      let ps = c.surface[idx(Math.min(grid - 1, Math.max(0, px)), Math.min(grid - 1, Math.max(0, pz)))];
       for (let k = e.route.i; k < e.route.tiles.length; k++) {
         const [tx, tz] = e.route.tiles[k];
-        if (!c.walk[idx(tx, tz)]) {
+        const ci = idx(tx, tz);
+        if (!c.walk[ci] || Math.abs(c.surface[ci] - ps) > 1) {
           stale = true;
           break;
         }
+        ps = c.surface[ci];
       }
       if (stale) {
         e.route = null;
