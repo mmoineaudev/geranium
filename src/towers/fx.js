@@ -93,6 +93,22 @@ export function createTowerFx({ scene, island, structures }) {
   let fieldTime = 0;
   let trailLive = 0; // D70d: live decay-trail puffs (the MORTAR_TRAIL.cap gate)
 
+  // ---------------------------------------------------------------- pool budget
+  // §3.3 heap contract (G10 soak, 2026-12-16): the pool used to grow on demand
+  // and keep EVERY mesh it ever needed at a peak concurrency — a one-time cost
+  // that landed minutes into a soak as a single +0.7 MB step (heap-snapshot
+  // diff across the step: +341 THREE.Mesh, +341 MeshBasicMaterial, +1024
+  // Vector3, +682 Euler, +1023 Matrix4, +341 Quaternion — i.e. the pooled FX
+  // meshes themselves, invisible to the draw-call count because idle pool
+  // meshes sit off-scene). They are a legitimate one-time cache, so they are
+  // now allocated EAGERLY when the run's FX layer is built, and the free list
+  // is hard-capped: a release beyond the budget disposes the mesh's material
+  // and drops the mesh (geometry is module-level and shared — never disposed),
+  // so the pool can never grow inside a graded window again.
+  const POOL_BUDGET = 24; // free meshes kept per kind (the observed 600 s peak was ≤ 24/kind)
+  const BUDGETS = Object.freeze({ trail: MORTAR_TRAIL.cap, charge: 8, dome: 4 });
+  const budgetOf = (kind) => BUDGETS[kind] ?? POOL_BUDGET;
+
   // Pooled geometry per FX kind (the D54 kinds ride the same shared geos).
   const GEO_KIND = Object.freeze({
     tracer: 'box', beam: 'box', slug: 'box', dart: 'box', chain: 'box',
@@ -109,19 +125,45 @@ export function createTowerFx({ scene, island, structures }) {
     let m = bucket.pop();
     if (!m) {
       const geo = GEO[GEO_KIND[kind] ?? 'plane'];
-      m = new THREE.Mesh(geo, null);
+      // Material created with the mesh (setMat only recolours an existing one),
+      // so the prewarm below also banks the per-kind material + its program.
+      m = new THREE.Mesh(geo, emissiveMat(0xffffff, 1));
       m.userData.isTowerFx = true; // probe/gate counting
       m.userData.fxKind = kind;
     }
     return m;
   }
 
+  /** Allocate the pool's budget eagerly — the one-time cache belongs to run start. */
+  function prewarm() {
+    for (const kind of Object.keys(GEO_KIND)) {
+      let bucket = pool.get(kind);
+      if (!bucket) { bucket = []; pool.set(kind, bucket); }
+      while (bucket.length < budgetOf(kind)) {
+        const geo = GEO[GEO_KIND[kind] ?? 'plane'];
+        const m = new THREE.Mesh(geo, emissiveMat(0xffffff, 1));
+        m.userData.isTowerFx = true;
+        m.userData.fxKind = kind;
+        m.visible = false;
+        bucket.push(m);
+      }
+    }
+  }
+  prewarm();
+
   function release(a) {
     a.mesh.visible = false;
     scene.remove(a.mesh);
     if (a.kind === 'trail') trailLive--; // D70d: the cap tracks live puffs
-    if (!pool.has(a.kind)) pool.set(a.kind, []);
-    pool.get(a.kind).push(a.mesh);
+    let bucket = pool.get(a.kind);
+    if (!bucket) { bucket = []; pool.set(a.kind, bucket); }
+    if (bucket.length >= budgetOf(a.kind)) {
+      // Over budget (a heavier volley than any measured soak): drop it rather
+      // than hoard it. The per-mesh material goes; the geometry is shared.
+      if (a.mesh.material) { a.mesh.material.dispose(); a.mesh.material = null; }
+      return;
+    }
+    bucket.push(a.mesh);
   }
 
   function setMat(mesh, kind, hue, opacity, emission = 1) {
@@ -487,7 +529,10 @@ export function createTowerFx({ scene, island, structures }) {
     }
     fields.clear();
     for (const bucket of pool.values()) {
-      for (const m of bucket) scene.remove(m); // pooled meshes sit off-scene; belt-and-braces
+      for (const m of bucket) {
+        scene.remove(m); // pooled meshes sit off-scene; belt-and-braces
+        if (m.material) m.material.dispose(); // per-mesh material (geometry is shared)
+      }
     }
     pool.clear();
   }

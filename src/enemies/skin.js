@@ -194,6 +194,58 @@ export function createEnemySkin({ scene, island, lightsProvider = null, modelLoa
   buildInstanced('phantom', enemyModelId('phantom')); // geometry cache; drawn per-entity
   for (const bossId of Object.keys(BOSSES)) buildInstanced(`boss:${bossId}`, bossModelId(bossId));
 
+  // ---------------------------------------------------------------- warm-up
+  // §3.3 heap contract (G10 soak, 2026-12-16): a type's geometry upload, its
+  // VAO binding state and its SHADOW (MeshDepthMaterial) program variant are
+  // all created the first time that type is DRAWN — and the wave spawns its
+  // roster one type at a time, so on the wave-15 soak those first-draw costs
+  // arrived inside the graded window as step growth (measured: +4 geometries
+  // and +0.06…0.13 MB live heap per new type, 0.6 MB total). They are one-time
+  // page costs, so they belong to boot: `warm()` draws ONE instance of every
+  // catalogued type (and one of each phantom material variant) for the next
+  // few frames, `unwarm()` puts the skin back to its empty state. The visible
+  // side effect is nothing (the warm instance is hidden at the run origin for
+  // <3 frames before the player sees a settled scene) and the real win is that
+  // a new enemy type no longer hitches the frame it first appears.
+  const warmM = new THREE.Matrix4(); // identity at the island origin, scaled to nothing
+  let warmNodes = [];
+  function warm() {
+    warmM.compose(_pos.set(0, 0, 0), _quat.identity(), _scl.setScalar(0.0001));
+    for (const [key, rec] of instanced) {
+      if (key === 'phantom') continue;
+      for (const mesh of rec.meshes) {
+        mesh.setMatrixAt(0, warmM);
+        mesh.count = 1;
+        mesh.visible = true;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    // Phantom draws per-entity meshes (one per material group per variant):
+    // materialise one of each variant so its program + geometry upload land here.
+    if (warmNodes.length === 0) {
+      const rec = instanced.get('phantom');
+      if (rec) {
+        for (const [matKey, opacity] of [['phantom', PHANTOM_OPACITY], ['phantomFaint', PHANTOM_FAINT_OPACITY]]) {
+          const mats = phantomMaterials(matKey, opacity);
+          rec.groups.forEach(({ geometry }, gi) => {
+            const mesh = new THREE.Mesh(geometry, mats[gi]);
+            mesh.position.set(0, 0, 0);
+            mesh.scale.setScalar(0.0001);
+            scene.add(mesh);
+            warmNodes.push(mesh);
+          });
+        }
+      }
+    }
+  }
+  function unwarm() {
+    for (const rec of instanced.values()) {
+      for (const mesh of rec.meshes) { mesh.count = 0; mesh.visible = false; }
+    }
+    for (const mesh of warmNodes) scene.remove(mesh);
+    warmNodes = [];
+  }
+
   // Phantom material variants: the §4.5 spectral baseline + the §1.12 faint
   // shimmer. Cloned from the template materials so the shared instanced/
   // fallback materials stay opaque.
@@ -410,6 +462,11 @@ export function createEnemySkin({ scene, island, lightsProvider = null, modelLoa
   return {
     sync,
     renderYOf,
+    // §3.3 G10 soak: one-time first-draw costs (geometry upload, VAO binding
+    // state, shadow depth-program variants) are warmed at boot instead of on
+    // the frame a new type first appears.
+    warm,
+    unwarm,
     /**
      * Tear down for a run restart (P8 §2.3): every instanced/phantom/
      * fallback mesh leaves the scene and the pools clear. The merged

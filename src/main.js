@@ -2394,6 +2394,11 @@ function startRun() {
  * run systems null out. The island-level scene persists.
  */
 function destroyRun() {
+  // §3.3: drop any in-flight warm instance (its meshes are outside the skin's
+  // pools) and re-arm the warm-up for the next run's fresh skin instance.
+  if (enemySkin && enemySkin.unwarm) enemySkin.unwarm();
+  warmFramesLeft = 0;
+  warmKey = '';
   for (const m of towerMeshes.values()) scene.remove(m);
   towerMeshes.clear();
   if (enemySkin) enemySkin.destroy();
@@ -3514,6 +3519,54 @@ function updatePresence() {
   }
 }
 
+// --- §3.3 heap gate: explicit SHADER-PROGRAM WARM-UP (G10 soak) --------------
+// The live-heap band G10 grades (±1.0 MB over the soak) is a LIVE-heap band:
+// anything that becomes permanently live inside the window counts as growth.
+// three compiles a shader program the FIRST time a (material × light-config)
+// combination is drawn — each compile parks a program, its uniform structs,
+// uniform locations and shader-source strings in the live heap for the rest
+// of the page's life. Measured on the wave-15 soak (2026-12-16, 2 s sampling):
+// the first appearance of each enemy type lifted the GC-forced heap in one
+// 4-geometry step (13.74 → 14.43 MB, +0.69 MB, draws 171 → 198) — a one-time
+// cost that landed INSIDE the soak window purely because the wave spawns its
+// types one at a time.
+//
+// The cost is legitimate and one-time, so it belongs to BOOT/run start, not to
+// the soak: this warms every material currently in the scene at the first
+// frame it can (renderer.compile traverses ALL objects, not just visible ones,
+// so the eagerly-built, still-empty InstancedMeshes for every enemy type and
+// boss are covered) and re-warms after each lighting-config change (the
+// program cache key carries the light counts + shadow config, so dusk/night
+// variants are distinct programs). Nothing is allocated per frame: the key
+// short-circuits to one comparison.
+let warmKey = '';
+let warmStats = { count: 0, last: '' };
+let warmFramesLeft = 0; // frames the skin's warm instance stays drawn
+function warmPrograms() {
+  if (!renderer || !scene || !camera) return;
+  // One warm pass per (lighting phase × interior/exterior): the first one waits
+  // for the boot frames to settle so the run's real content (enemy kit, towers)
+  // is in the scene — a warm over a half-built scene would warm the wrong set.
+  if (warmStats.count === 0 && frames <= 90) return;
+  const key = `${dayCycle ? dayCycle.phase : 'nophase'}|${insideCottage ? 'in' : 'out'}`;
+  if (key === warmKey) return;
+  warmKey = key;
+  const mats = renderer.compile(scene, camera);
+  // A program alone is not the whole first-draw cost: the geometry upload, the
+  // VAO binding state and the shadow (MeshDepthMaterial) variant only exist
+  // once the type is actually DRAWN. Draw one hidden instance of every
+  // catalogued enemy type for the next few frames (applied just before the
+  // render, after the skin's own per-frame sync, and retired right after it).
+  warmFramesLeft = 3;
+  warmStats = { count: warmStats.count + 1, last: key };
+  if (typeof console !== 'undefined') console.log(`[warm] ${key}: ${mats ? mats.size : '?'} materials prepared (${warmStats.count} warm pass(es) this page)`);
+}
+/** Retire the warm instance once its frames have been rendered. */
+function endWarmup() {
+  if (warmFramesLeft <= 0) return;
+  if (--warmFramesLeft === 0 && enemySkin && enemySkin.unwarm) enemySkin.unwarm();
+}
+
 // --- main loop ---------------------------------------------------------------
 let lastMs = performance.now();
 let frames = 0;
@@ -3600,6 +3653,7 @@ renderer.setAnimationLoop((nowMs) => {
   updatePalette(); // §1.13 (D27): palette visibility + armed highlight
   updateTowerPanel(); // §1.13 (D27): selected-tower panel (TD click / hammer aim)
   updatePresence(); // V2-F: D50 body + range ring + damage-state HP bars
+  warmPrograms(); // §3.3: one-time shader-program cost lands here (boot / phase change), never inside the soak
 
   // The P5/P6 wave sim (§2.3): structures sync from the builder registry,
   // the tower combat core fires (D20 events → FX meshes), the director
@@ -3710,6 +3764,9 @@ renderer.setAnimationLoop((nowMs) => {
   // camera does not belong to (the pose itself is already live — the active
   // controller wrote it this frame).
   if (renderScene !== scene) camera.updateMatrixWorld(true);
+  // §3.3: the warm instance (if any) is drawn with this frame — applied after
+  // the sim/HUD phase so the skin's own sync cannot zero it first.
+  if (warmFramesLeft > 0 && enemySkin && enemySkin.warm) enemySkin.warm();
   // D61: the bloom stack renders through the composer when enabled — the
   // island↔interior swap rides the same chain (RenderPass.scene swap), so the
   // post effects follow whichever world is on screen.
@@ -3720,6 +3777,7 @@ renderer.setAnimationLoop((nowMs) => {
     renderer.render(renderScene, camera);
   }
   lastDrawCalls = renderer.info.render.calls; // G10 probe — all passes of this frame (autoReset off)
+  endWarmup(); // §3.3: retire the warm instance after its frames were rendered
   if (frames === 1) {
     const overlay = document.getElementById('boot');
     if (overlay && readyFlag) overlay.remove();
