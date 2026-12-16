@@ -364,14 +364,22 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
   }
 
   /**
+   * Index of the first broken road edge at or after the unit's own position,
+   * or `n` when the road ahead is open. ALLOCATION-FREE on the warm road
+   * cache: this is the per-frame query (60 units × 60 fps), so it returns a
+   * number, not an object (G10 grades the heap).
+   */
+  function brokenIndex(e) {
+    const c = ensureRoad();
+    return c.blockedFrom[corridor.indexAtDistance(e.dist)];
+  }
+
+  /**
    * The obstruction ahead of `e` on the committed centerline, or null.
-   * { index, tile, dist } — the first broken road edge at or after the unit's
-   * own position. O(1) on the warm road cache.
+   * { index, tile, dist } — for the plan path, the gates and the probes.
    */
   function blockedAhead(e) {
-    const c = ensureRoad();
-    const i = corridor.indexAtDistance(e.dist);
-    const j = c.blockedFrom[i];
+    const j = brokenIndex(e);
     if (j >= n) return null;
     return { index: j, tile: [cl[j][0], cl[j][1]], dist: corridor.distAt(j) };
   }
@@ -401,8 +409,9 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
    */
   function plan(e) {
     stats.plans++;
-    const block = blockedAhead(e);
-    if (!block) return null;
+    const bi = brokenIndex(e);
+    if (bi >= n) return null;
+    const block = { index: bi };
     const sx = Math.floor(e.x);
     const sz = Math.floor(e.z);
     const rejoin = rejoinAfter(block.index);
@@ -583,9 +592,10 @@ export function createNavigator({ island, corridor, extraBlocked = null } = {}) 
     }
 
     // ---- default road walk: only a nearby break changes anything ----------
-    const block = blockedAhead(e);
-    if (!block) return false;
-    if (block.dist - e.dist > REROUTE.LOOKAHEAD_M) return false;
+    // Allocation-free hot path: one array read per unit per frame.
+    const bi = brokenIndex(e);
+    if (bi >= n) return false;
+    if (corridor.distAt(bi) - e.dist > REROUTE.LOOKAHEAD_M) return false;
     const p = plan(e);
     if (!p) return false;
     if (p.kind === 'hold') {
