@@ -50,6 +50,7 @@ documented per-kind budget with a hard free-list cap.
 |---|---|---|
 | `g10-fix-run2-green.log` | **0.359 MB** | 16.088 → 16.447 |
 | `g10-fix-run4-green.log` | **0.587 MB** | 16.083 → 16.670, includes a run restart |
+| `g10-fix-run5-green.log` | **0.356 MB** | 16.083 → 16.439 — second CONSECUTIVE green |
 | `g10-fix-run3-red-outlier.log` | 1.216 MB | disclosed: soak started 1.5 MB below the other two (t=0 14.787 vs 16.1-16.2) — the eager FX pool was not resident and the wave-16 burst grew it as on the unfixed tree |
 
 `probe4-step480-burst-before-fx-cap.log` and
