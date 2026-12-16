@@ -11,17 +11,22 @@
 //   [1] contract: the combat core stays three-free; §4.3/§4.6 exports exist;
 //       the §4.9 visual vocabulary is complete (meshes ≥ 1 per shot kind)
 //   [2] §4.3 table: parsed live from SPEC.html, diffed cell-by-cell against
-//       constants.js (costs/HP/Dmg/Rate/Range + the Special-column mechanics)
+//       constants.js (costs/HP/Dmg/Rate/Range + the Special-column mechanics
+//       — all TEN towers, D54/D55: the four v2 rows in, the Ember Vent out)
 //   [3] §4.6 table: boss mechanics numbers parsed live, diffed against
 //       BOSS_MECHANICS
 //   [4] D20 visible fire: every shot event carries ≥1 visible mesh; shot
 //       events ≈ rate × window (damage without a visible event = RED)
 //   [5] measured DPS within ±5 % of the §4.3 catalog for each damage tower
-//       at L1–L3 (Frost/Bolt/Mortar/Arc/Ember), incl. Beacon aura and Frost
-//       Revenant fire-rate aura variants
+//       at L1–L3 (Frost/Bolt/Mortar/Arc/Rail/Fire/Doom/Dart — the Fire
+//       Cannon's sustained figure is impact × rate + burn dps), incl. Beacon
+//       aura and Frost Revenant fire-rate aura variants
 //   [6] specials: chill/freeze, traverse, splash/min-range/flyers, chain
-//       counts + falloff, burn/scorch, spiked crown, aura cap, dawn income,
-//       dawn repair
+//       counts + falloff, spiked crown, aura cap, dawn income, dawn repair,
+//       and D54's four new towers — rail charge tell (event order + gap +
+//       cadence), fire-cannon persistent burn (ticks after exit, refresh-only,
+//       no stack) + VISIBLE flames on the target, doom single target, dart
+//       pierce cap 3/4/5 at full damage
 //   [7] D14 destruction: each of the 5 tower-killers (Moth dive, Sapper
 //       detonation, Brood dive-bomb, Warden smash, Tunnel King slam) removes
 //       a tower into a ruin; rebuild = 50 % of base cost
@@ -214,10 +219,18 @@ function fatTarget(type, x, z, wave = 1) {
     if (!v) { vocabBad++; fail(`§4.9 vocabulary: "${kind}" has no visual descriptor`); continue; }
     if (!(v.meshes >= 1)) { vocabBad++; fail(`D20: "${kind}" demands ${v.meshes} meshes (< 1)`); }
   }
+  // Every descriptor (shots AND tells) must demand at least one mesh (D20).
+  for (const [kind, v] of Object.entries(SHOT_VISUALS)) {
+    if (!(v.meshes >= 1)) { vocabBad++; fail(`D20: "${kind}" demands ${v.meshes} meshes (< 1)`); }
+  }
   // §4.9 published windows: tracer 0.15 s, shell arc 1.2 s.
   if (SHOT_VISUALS.bolt_tracer.lifeS !== 0.15) { vocabBad++; fail('§4.9: tracer life ≠ 0.15 s'); }
   if (SHOT_VISUALS.mortar_shell.lifeS !== 1.2) { vocabBad++; fail('§4.9: shell life ≠ 1.2 s'); }
-  check(vocabBad === 0, `contract: §4.9 visual vocabulary complete (${SHOT_KINDS.length} shot kinds, meshes ≥ 1, published windows)`);
+  // D54: the four new towers' shot kinds are all in the vocabulary.
+  for (const kind of ['rail_charge', 'rail_shot', 'fire_shell', 'fire_impact', 'burn_flame', 'doom_shot', 'dart_shot']) {
+    if (!SHOT_VISUALS[kind]) { vocabBad++; fail(`D54: §4.9 vocabulary missing "${kind}"`); }
+  }
+  check(vocabBad === 0, `contract: §4.9 visual vocabulary complete (${SHOT_KINDS.length} shot kinds + tells, every descriptor meshes ≥ 1, published windows)`);
 
   let exportBad = 0;
   for (const id of TOWER_ORDER) {
@@ -262,7 +275,7 @@ function fatTarget(type, x, z, wave = 1) {
         rows.push({ id: currentId, cells }); // rowspan continuation: 7 cells
       }
     }
-    check(rows.length === 21, `§4.3 rows parsed: ${rows.length} (want 21 = 7 towers × 3 levels)`);
+    check(rows.length === 30, `§4.3 rows parsed: ${rows.length} (want 30 = 10 towers × 3 levels)`);
 
     const num = (s) => Number.parseFloat(s.replace(/[^\d.-]/g, ''));
     let rowBad = 0;
@@ -280,10 +293,17 @@ function fatTarget(type, x, z, wave = 1) {
       // Cost / HP columns (the G6 pair, re-checked here so §4.3 lives in one gate)
       if (num(cells[1]) !== t.costs[li]) note(id, lvl, `cost ${cells[1]} ≠ ${t.costs[li]}`);
       if (num(cells[5]) !== t.hp[li]) note(id, lvl, `hp ${cells[5]} ≠ ${t.hp[li]}`);
-      // Dmg column: "6" | "8 dps" | "—"
+      // Dmg column: "6" | "8 dps" | "10 + 6/s burn" (D54 Fire Cannon) | "—"
       const dmgCell = cells[2];
       if (dmgCell === '—') {
         if (c.dmg !== null && c.dmg[li] !== null) note(id, lvl, `dmg — ≠ ${c.dmg[li]}`);
+      } else if (dmgCell.includes('+')) {
+        // Two published numbers: impact damage + burn dps.
+        const [impCell, burnCell] = dmgCell.split('+');
+        const imp = num(impCell);
+        const burn = num(burnCell);
+        if (c.dmg == null || !near(imp, c.dmg[li], 1e-9)) note(id, lvl, `impact ${imp} ≠ ${c.dmg?.[li]}`);
+        if (c.burnDps == null || !near(burn, c.burnDps[li], 1e-9)) note(id, lvl, `burn ${burn}/s ≠ ${c.burnDps?.[li]}`);
       } else if (c.dmg == null || !near(num(dmgCell), c.dmg[li], 1e-9)) {
         note(id, lvl, `dmg ${dmgCell} ≠ ${c.dmg?.[li]}`);
       }
@@ -298,11 +318,6 @@ function fatTarget(type, x, z, wave = 1) {
       const rangeCell = cells[4];
       if (rangeCell === '—') {
         if (c.range != null && c.range !== null) note(id, lvl, `range — ≠ ${c.range}`);
-      } else if (rangeCell === '1 cell') {
-        // Ember: the cell radius is amber (constants), the doc says "1 cell".
-        if (!(typeof c.range === 'number' && c.range > 0 && c.range <= 1)) {
-          note(id, lvl, `range "1 cell" ≠ constants ${c.range}`);
-        }
       } else if (c.range == null || !near(num(rangeCell), Array.isArray(c.range) ? c.range[li] : c.range, 1e-9)) {
         note(id, lvl, `range ${rangeCell} ≠ ${Array.isArray(c.range) ? c.range[li] : c.range}`);
       }
@@ -345,9 +360,31 @@ function fatTarget(type, x, z, wave = 1) {
         want.push([new RegExp(`r${rev[lvl]}`), c.revealR[li] === rev[lvl]]);
         want.push([new RegExp(`light r${lit[lvl]}`), c.lightR[li] === lit[lvl]]);
         if (lvl === 1) want.push([/stacks to \+30 %/, c.auraCap === 0.3]);
-      } else if (id === 'ember_vent') {
-        if (lvl === 1) want.push([/burn 3 s/, c.burnS === 3], [/useless vs flyers/, c.noFlyers === true]);
-        if (lvl === 3) want.push([/1\.5 s/, c.scorchS[2] === 1.5]);
+      } else if (id === 'railgun') {
+        if (lvl === 1) {
+          want.push([/single-target hitscan/, c.hitscan === true]);
+          want.push([/visible charge tell/, c.chargeS > 0]);
+        }
+        if (lvl === 3) want.push([/covers the whole corridor/, c.range[2] === 38]);
+      } else if (id === 'firecannon') {
+        // D54 + the burn-visibility owner law: the published cells insist on
+        // the persistent/refresh-only burn AND on the flames being visible.
+        if (lvl === 1) {
+          want.push([/burn 4 s persistent \(ticks after exit\), refresh-only, no stack/, c.burnS[0] === 4]);
+          want.push([/flames render VISIBLY on the target/, Boolean(SHOT_VISUALS.burn_flame)]);
+          want.push([/burning shell/, c.shellS > 0]);
+        }
+        if (lvl === 2) want.push([/burn 5 s/, c.burnS[1] === 5]);
+        if (lvl === 3) want.push([/successor role/, c.burnS[2] === 6]);
+      } else if (id === 'doomcannon') {
+        if (lvl === 1) want.push([/single target, huge hit, very slow/, c.singleTarget === true]);
+        // "one shot per 5–6.7 s" is the published cadence band: 1/0.20 = 5.0,
+        // 1/0.15 = 6.67 — the rates must bracket it exactly.
+        if (lvl === 3) want.push([/one shot per 5–6\.7 s/, near(1 / c.rate[0], 6.67, 0.05) && near(1 / c.rate[2], 5.0, 0.05)]);
+      } else if (id === 'dartthrower') {
+        if (lvl === 1) want.push([/full damage to 3 lined-up enemies/, c.pierce[0] === 3]);
+        if (lvl === 2) want.push([/pierces 4/, c.pierce[1] === 4]);
+        if (lvl === 3) want.push([/pierces 5/, c.pierce[2] === 5]);
       }
       for (const [re, constOk] of want) {
         if (!re.test(sp)) note(id, lvl, `special "${sp}" lacks /${re}/`);
@@ -355,7 +392,7 @@ function fatTarget(type, x, z, wave = 1) {
       }
     }
     check(rowBad === 0, rowBad === 0
-      ? `§4.3 table: all 21 rows recompute cell-by-cell from constants.js — cost, HP, Dmg, Rate, Range + every Special-column mechanic`
+      ? `§4.3 table: all ${rows.length} rows recompute cell-by-cell from constants.js — cost, HP, Dmg, Rate, Range + every Special-column mechanic`
       : `§4.3 table: ${rowBad} drift(s) — ${firstBad.join(' | ')}`);
   }
 }
@@ -443,13 +480,19 @@ if (failures > 0) {
   for (const [towerId, level] of [
     ['frost_spire', 1], ['bolt_turret', 1], ['mortar', 1], ['arc_coil', 1],
     ['bolt_turret', 3], ['arc_coil', 2],
+    // D54: the four v2 towers fire visibly too (shots are counted per
+    // cadence; rail_charge / burn_flame are tells and counted separately).
+    ['railgun', 1], ['firecannon', 1], ['doomcannon', 1], ['dartthrower', 1],
+    ['railgun', 3], ['firecannon', 3], ['dartthrower', 3],
   ]) {
     const { builder, structWorld, combat } = makeWorld();
     const [tx, tz] = placeAt(builder, towerId, corridor.start.x, corridor.start.z, level);
     structWorld.sync();
     const s = structWorld.structures()[0];
     const c = TOWERS[towerId].combat;
-    const off = towerId === 'mortar' ? 10 : 5;
+    // The target sits inside the tower's own L1 range (the Fire Cannon's is
+    // only 6 m — D54's short-range burn).
+    const off = towerId === 'mortar' ? 10 : Math.min(5, c.range[level - 1] - 1);
     const enemy = fatTarget('creepling', s.x + off, s.z);
     const enemies = [enemy];
     let shots = 0;
@@ -494,7 +537,7 @@ if (failures > 0) {
   const WARMUP_S = 4;
   const WINDOW_S = 56;
   let bad = 0;
-  function measureDps({ towerId, level, beaconLevels = [], emberInCell = false }) {
+  function measureDps({ towerId, level, beaconLevels = [] }) {
     const { builder, structWorld, combat } = makeWorld();
     const [tx, tz] = placeAt(builder, towerId, corridor.start.x, corridor.start.z, level);
     structWorld.sync();
@@ -515,13 +558,10 @@ if (failures > 0) {
       for (let i = 1; i < bl; i++) builder.upgrade(spot[0], spot[1]);
     }
     structWorld.sync();
-    let enemy;
-    if (emberInCell) {
-      enemy = fatTarget('creepling', s.x + 0.4, s.z); // standing in the cell
-    } else {
-      const off = towerId === 'mortar' ? 10 : towerId === 'arc_coil' ? 4 : 5;
-      enemy = fatTarget('creepling', s.x + off, s.z);
-    }
+    const off = towerId === 'mortar' ? 10
+      : towerId === 'arc_coil' ? 4
+      : Math.min(5, TOWERS[towerId].combat.range[level - 1] - 1);
+    const enemy = fatTarget('creepling', s.x + off, s.z);
     const enemies = [enemy];
     const hp0 = enemy.hp;
     const totalTicks = Math.round((WARMUP_S + WINDOW_S) / DT);
@@ -534,11 +574,19 @@ if (failures > 0) {
     return (hpAtWarmup - enemy.hp) / WINDOW_S;
   }
 
-  for (const towerId of ['frost_spire', 'bolt_turret', 'mortar', 'arc_coil', 'ember_vent']) {
+  const DPS_TOWERS = [
+    'frost_spire', 'bolt_turret', 'mortar', 'arc_coil',
+    // D54 v2 rows (D55: the removed tower's row went with it)
+    'railgun', 'firecannon', 'doomcannon', 'dartthrower',
+  ];
+  for (const towerId of DPS_TOWERS) {
     for (let level = 1; level <= 3; level++) {
       const c = TOWERS[towerId].combat;
-      const expected = towerId === 'ember_vent' ? c.dmg[level - 1] : c.dmg[level - 1] * c.rate[level - 1];
-      const measured = measureDps({ towerId, level, emberInCell: towerId === 'ember_vent' });
+      // Sustained DPS: impact × rate, plus the burn dps for the Fire Cannon
+      // (§4.3 Dmg cell "impact + N/s burn" — the burn is refreshed at its own
+      // cadence, so it is a constant addition and never stacks).
+      const expected = c.dmg[level - 1] * c.rate[level - 1] + (c.burnDps?.[level - 1] ?? 0);
+      const measured = measureDps({ towerId, level });
       const tol = expected * 0.05;
       if (!near(measured, expected, tol)) {
         bad++;
@@ -588,7 +636,7 @@ if (failures > 0) {
   }
 
   check(bad === 0, bad === 0
-    ? 'DPS: all 15 tower×level cells + aura variants within ±5 % of the §4.3 catalog'
+    ? `DPS: all ${DPS_TOWERS.length * 3} tower×level cells + aura variants within ±5 % of the §4.3 catalog`
     : `DPS: ${bad} drift(s)`);
 }
 
@@ -777,47 +825,228 @@ if (failures > 0) {
     }
   }
 
-  // --- Ember burn + L3 scorch ---------------------------------------------
+  // --- D54 Rail Gun: VISIBLE charge tell → single-target hitscan ----------
   {
-    // L1: burn ticks in the cell; leaving the cell ends it.
-    const { builder, structWorld, combat } = makeWorld();
-    const [tx, tz] = placeAt(builder, 'ember_vent', corridor.start.x, corridor.start.z, 1);
-    structWorld.sync();
-    const s = structWorld.structures()[0];
-    const e = fatTarget('creepling', s.x + 0.4, s.z);
-    for (let i = 0; i < Math.round(1 / DT); i++) { combat.update(DT, [e]); combat.drainEvents(); }
-    const hpIn = e.hp;
-    if (!(e.burnT > 0 && e.burnDps === 8)) bBad(`ember L1: burn not armed (burnT ${e.burnT}, burnDps ${e.burnDps})`);
-    else if (!near(hpIn, 1e9 - 8, 0.2)) bBad(`ember L1: 1 s in cell cost ${1e9 - hpIn} ≠ ~8 hp`);
-    e.x = s.x + 6; // leave the cell
-    for (let i = 0; i < Math.round(0.5 / DT); i++) { combat.update(DT, [e]); combat.drainEvents(); }
-    const hpAfterLeave = e.hp;
-    for (let i = 0; i < Math.round(1 / DT); i++) { combat.update(DT, [e]); combat.drainEvents(); }
-    if (e.hp !== hpAfterLeave) bBad('ember L1: burn kept ticking after leaving the cell');
-    else ok('ember L1: burn 3 s in cell (8 dps), exiters stop burning');
-    // Flyer: useless vs flyers.
-    const moth = createEnemy('moth', 7, { hpOverride: 1e9 });
-    moth.x = s.x + 0.3;
-    moth.z = s.z;
-    for (let i = 0; i < Math.round(2 / DT); i++) { combat.update(DT, [moth]); combat.drainEvents(); }
-    if (moth.hp < 1e9 || moth.burnT > 0) bBad('ember flyers: Moth in the cell caught fire');
-    else ok('ember: useless vs flyers (Moth in cell untouched)');
-    // L3 scorch: exiters keep burning 1.5 s.
-    const w3 = makeWorld();
-    const [tx3, tz3] = placeAt(w3.builder, 'ember_vent', corridor.start.x, corridor.start.z, 3);
-    w3.structWorld.sync();
-    const s3 = w3.structWorld.structures()[0];
-    const e3 = fatTarget('creepling', s3.x + 0.4, s3.z);
-    for (let i = 0; i < Math.round(1 / DT); i++) { w3.combat.update(DT, [e3]); w3.combat.drainEvents(); }
-    e3.x = s3.x + 6; // leave — scorch tail
-    const hpExit = e3.hp;
-    for (let i = 0; i < Math.round(1.5 / DT); i++) { w3.combat.update(DT, [e3]); w3.combat.drainEvents(); }
-    const tailLost = hpExit - e3.hp; // ≈ 18 × 1.5 = 27 over the full tail
-    const hpTailEnd = e3.hp;
-    for (let i = 0; i < Math.round(1.5 / DT); i++) { w3.combat.update(DT, [e3]); w3.combat.drainEvents(); }
-    if (!(tailLost > 20)) bBad(`ember L3 scorch: exiter lost only ${tailLost.toFixed(1)} hp in the 1.5 s tail (want ~18×1.5 = 27)`);
-    else if (e3.hp !== hpTailEnd) bBad('ember L3 scorch: burn kept ticking past the 1.5 s tail');
-    else ok(`ember L3 scorch: exiters keep burning 1.5 s (${tailLost.toFixed(1)} hp in the tail, then silence)`);
+    const w = makeWorld();
+    const [tx, tz] = placeAt(w.builder, 'railgun', corridor.start.x, corridor.start.z, 1);
+    w.structWorld.sync();
+    const s = w.structWorld.structures()[0];
+    const c = TOWERS.railgun.combat;
+    const e = fatTarget('creepling', s.x + 20, s.z); // inside the 30 m arm
+    const evs = [];
+    let hpAtFirstShot = null;
+    // Two full L1 cycles (period 1/0.35 = 2.857 s) → 2 charges + 2 shots.
+    for (let i = 0; i < Math.round(6.5 / DT); i++) {
+      const hpBeforeTick = e.hp; // damage lands inside update(), before the emit
+      w.combat.update(DT, [e]);
+      for (const ev of w.combat.drainEvents()) {
+        if (ev.kind !== 'rail_charge' && ev.kind !== 'rail_shot') continue;
+        if (ev.kind === 'rail_shot' && hpAtFirstShot === null) hpAtFirstShot = hpBeforeTick;
+        evs.push(ev);
+      }
+    }
+    const charges = evs.filter((ev) => ev.kind === 'rail_charge');
+    const shots = evs.filter((ev) => ev.kind === 'rail_shot');
+    // Alternating charge → shot: the tell comes first, every single time.
+    const alternating = evs.length >= 4 && evs.every((ev, i) => ev.kind === (i % 2 === 0 ? 'rail_charge' : 'rail_shot'));
+    if (!charges.length || !shots.length) {
+      bBad(`railgun: no charge/shot pairing in 6.5 s (charge ${charges.length}, shot ${shots.length})`);
+    } else if (!alternating) {
+      bBad(`railgun: the tell does not precede every shot (order ${evs.map((ev) => ev.kind).join('→')})`);
+    } else {
+      const gap = shots[0].t - charges[0].t;
+      if (!near(gap, c.chargeS, 2 * DT)) {
+        bBad(`railgun: charge→shot gap ${gap.toFixed(3)} s ≠ chargeS ${c.chargeS}`);
+      } else if (!(hpAtFirstShot === 1e9)) {
+        bBad('railgun: the target took damage BEFORE the charge completed (no tell)');
+      } else if (!near(1e9 - e.hp, c.dmg[0] * shots.length, 1e-6)) {
+        bBad(`railgun: ${shots.length} shots dealt ${(1e9 - e.hp).toFixed(2)} hp ≠ ${shots.length}×${c.dmg[0]}`);
+      } else {
+        ok(`railgun: every shot is preceded by the ${c.chargeS} s charge tell (zero damage before it), then a ${c.dmg[0]} dmg hitscan — ${shots.length} shots in 6.5 s`);
+      }
+    }
+    // Cadence: charge + remainder == 1/rate exactly (the tell must not nerf it).
+    const w2 = makeWorld();
+    const [tx2, tz2] = placeAt(w2.builder, 'railgun', corridor.start.x, corridor.start.z, 3);
+    w2.structWorld.sync();
+    const s2 = w2.structWorld.structures()[0];
+    const e2 = fatTarget('creepling', s2.x + 25, s2.z);
+    const shotTimes = [];
+    for (let i = 0; i < Math.round(16 / DT); i++) {
+      w2.combat.update(DT, [e2]);
+      for (const ev of w2.combat.drainEvents()) if (ev.kind === 'rail_shot') shotTimes.push(ev.t);
+    }
+    const period = shotTimes.length > 2 ? (shotTimes[shotTimes.length - 1] - shotTimes[1]) / (shotTimes.length - 2) : NaN;
+    const wantPeriod = 1 / TOWERS.railgun.combat.rate[2];
+    if (!near(period, wantPeriod, 2 * DT)) {
+      bBad(`railgun L3 cadence: ${period.toFixed(3)} s/shot ≠ 1/rate ${wantPeriod.toFixed(3)} (the tell must not slow the published rate)`);
+    } else {
+      ok(`railgun L3: cadence ${period.toFixed(3)} s/shot == the published 1/rate (the charge tell sits INSIDE the cycle)`);
+    }
+  }
+
+  // --- D54 Fire Cannon: persistent + VISIBLE burn, refresh-only, no stack --
+  {
+    const w = makeWorld();
+    const [tx, tz] = placeAt(w.builder, 'firecannon', corridor.start.x, corridor.start.z, 1);
+    w.structWorld.sync();
+    const s = w.structWorld.structures()[0];
+    const c = TOWERS.firecannon.combat;
+    const e = fatTarget('creepling', s.x + 5, s.z); // inside the 6 m range
+    const window = c.shellS + 0.4;
+    let flames = 0;
+    let flamesOnTarget = 0;
+    let maxBurnDps = 0;
+    let maxBurnT = 0;
+    for (let i = 0; i < Math.round(window / DT); i++) {
+      w.combat.update(DT, [e]);
+      for (const ev of w.combat.drainEvents()) {
+        if (ev.kind !== 'burn_flame') continue;
+        flames++;
+        if (near(ev.at.x, e.x, 1e-6) && near(ev.at.z, e.z, 1e-6)) flamesOnTarget++;
+      }
+      maxBurnDps = Math.max(maxBurnDps, e.burnDps);
+      maxBurnT = Math.max(maxBurnT, e.burnT);
+    }
+    if (!(e.burnT > 0)) {
+      bBad('firecannon: the shell impact did not arm the burn');
+    } else if (!near(maxBurnDps, c.burnDps[0], 1e-9)) {
+      bBad(`firecannon L1: burn dps ${maxBurnDps} ≠ ${c.burnDps[0]}`);
+    } else if (!(maxBurnT <= c.burnS[0] + 1e-9)) {
+      bBad(`firecannon L1: burn timer ${maxBurnT} exceeded ${c.burnS[0]} s (stacking?)`);
+    } else if (flames === 0) {
+      bBad('firecannon: NO visible flame event on the burning target (owner law 2026-12-14)');
+    } else if (flamesOnTarget === 0) {
+      bBad('firecannon: flame events do not sit on the target');
+    } else {
+      ok(`firecannon: impact + ${c.burnDps[0]} dps burn armed (timer ≤ ${c.burnS[0]} s), ${flames} VISIBLE flame events anchored on the target in ${window.toFixed(2)} s`);
+    }
+
+    // Persistence: the target leaves the tower's range — the burn keeps ticking.
+    e.x = s.x + 40; // far outside the 6 m range
+    const hpOut = e.hp;
+    for (let i = 0; i < Math.round(1 / DT); i++) { w.combat.update(DT, [e]); w.combat.drainEvents(); }
+    const outLost = hpOut - e.hp;
+    if (!(outLost > c.burnDps[0] * 0.8)) {
+      bBad(`firecannon: the burn stopped when the target left range (${outLost.toFixed(2)} hp in 1 s, want ≈ ${c.burnDps[0]})`);
+    } else {
+      ok(`firecannon: the burn PERSISTS after the target leaves range (${outLost.toFixed(2)} hp in the first second outside)`);
+    }
+
+    // Expiry: it ends at burnS and then goes silent (persistent, not eternal).
+    for (let i = 0; i < Math.round((c.burnS[0] + 0.5) / DT); i++) { w.combat.update(DT, [e]); w.combat.drainEvents(); }
+    if (e.burnT !== 0 || e.burnDps !== 0) {
+      bBad(`firecannon: the burn did not expire (burnT ${e.burnT}, burnDps ${e.burnDps})`);
+    } else {
+      const hpEnd = e.hp;
+      for (let i = 0; i < Math.round(1 / DT); i++) { w.combat.update(DT, [e]); w.combat.drainEvents(); }
+      if (e.hp !== hpEnd) bBad('firecannon: the expired burn kept ticking');
+      else ok(`firecannon: the burn expires ${c.burnS[0]} s after the last impact and goes silent`);
+    }
+  }
+
+  // --- D54 Fire Cannon L2: refresh-REPLACES (no stack) --------------------
+  {
+    const w = makeWorld();
+    const [tx, tz] = placeAt(w.builder, 'firecannon', corridor.start.x, corridor.start.z, 2);
+    w.structWorld.sync();
+    const s = w.structWorld.structures()[0];
+    const c = TOWERS.firecannon.combat;
+    const e = fatTarget('creepling', s.x + 5, s.z);
+    let maxDps = 0;
+    let refreshes = 0;
+    let prevBurnT = 0;
+    for (let i = 0; i < Math.round(4 / DT); i++) {
+      w.combat.update(DT, [e]);
+      w.combat.drainEvents();
+      if (e.burnT > prevBurnT + 0.5) refreshes++; // a fresh impact reset the timer
+      prevBurnT = e.burnT;
+      maxDps = Math.max(maxDps, e.burnDps);
+    }
+    if (!near(maxDps, c.burnDps[1], 1e-9)) {
+      bBad(`firecannon no-stack: burn dps peaked at ${maxDps} (want exactly ${c.burnDps[1]} — a second hit REFRESHES, never adds)`);
+    } else if (refreshes < 1) {
+      bBad('firecannon no-stack: no refresh observed in 4 s at L2 (2 hits expected)');
+    } else {
+      ok(`firecannon L2: ${refreshes} refresh(es) in 4 s and the burn dps stayed ${c.burnDps[1]} — refresh-only, no stack`);
+    }
+  }
+
+  // --- D54 Doom Cannon: single target, huge hit, very slow ----------------
+  {
+    const w = makeWorld();
+    const [tx, tz] = placeAt(w.builder, 'doomcannon', corridor.start.x, corridor.start.z, 1);
+    w.structWorld.sync();
+    const s = w.structWorld.structures()[0];
+    const c = TOWERS.doomcannon.combat;
+    const a = fatTarget('creepling', s.x + 8, s.z); // nearest → the target
+    const b = fatTarget('creepling', s.x + 12, s.z); // also in range, must be ignored
+    for (let i = 0; i < Math.round(8 / DT); i++) { w.combat.update(DT, [a, b]); w.combat.drainEvents(); }
+    const dA = 1e9 - a.hp;
+    const dB = 1e9 - b.hp;
+    if (!(dA > 0)) {
+      bBad('doomcannon: no shot landed in 8 s (rate 0.15/s → one shot by 6.7 s)');
+    } else if (dB !== 0) {
+      bBad(`doomcannon: the second enemy in range took ${dB} hp — it is single-target (§4.3)`);
+    } else if (!near(dA % c.dmg[0], 0, 1e-6) || dA < c.dmg[0] * 0.999) {
+      bBad(`doomcannon: dealt ${dA} hp — not a whole ${c.dmg[0]} dmg hit`);
+    } else {
+      ok(`doomcannon: ${dA / c.dmg[0]} × ${c.dmg[0]} dmg hit(s) in 8 s on the nearest target only (${dA} hp, the second enemy untouched) — single target, very slow`);
+    }
+  }
+
+  // --- D54 Dart Thrower: pierce cap 3/4/5 at FULL damage ------------------
+  {
+    for (const level of [1, 2, 3]) {
+      const w = makeWorld();
+      const [tx, tz] = placeAt(w.builder, 'dartthrower', corridor.start.x, corridor.start.z, level);
+      w.structWorld.sync();
+      const s = w.structWorld.structures()[0];
+      const c = TOWERS.dartthrower.combat;
+      const cap = c.pierce[level - 1];
+      // Six enemies on ONE line (no lateral offset), 1.5 m apart, all in range.
+      const targets = [];
+      for (let i = 0; i < 6; i++) targets.push(fatTarget('creepling', s.x + 3 + i * 1.5, s.z));
+      // ONE dart: a single tick fires immediately (cd 0) — the deltas below
+      // are that one shot's per-enemy damage, not an accumulation.
+      w.combat.update(DT, targets);
+      w.combat.drainEvents();
+      const deltas = targets.map((e) => 1e9 - e.hp);
+      const hitCount = deltas.filter((d) => d > 0).length;
+      const fullDmg = deltas.slice(0, cap).every((d) => near(d, c.dmg[level - 1], 1e-6));
+      const beyond = deltas.slice(cap).every((d) => d === 0);
+      if (hitCount !== cap) {
+        bBad(`dart L${level}: ${hitCount} enemies pierced, want exactly the published cap ${cap} (${deltas.map((d) => (d > 0 ? 'x' : '.')).join('')})`);
+      } else if (!fullDmg) {
+        bBad(`dart L${level}: pierced enemies took ${deltas.slice(0, cap).map((d) => d.toFixed(2)).join(', ')} — want full ${c.dmg[level - 1]} each (no falloff)`);
+      } else if (!beyond) {
+        bBad(`dart L${level}: an enemy beyond the cap took damage (${deltas.slice(cap).join(', ')})`);
+      } else {
+        ok(`dart L${level}: pierces exactly ${cap} lined-up enemies at FULL ${c.dmg[level - 1]} dmg each, nothing beyond the cap`);
+      }
+    }
+  }
+
+  // --- D55: the Beacon keeps ALL FOUR mechanics ---------------------------
+  {
+    const c = TOWERS.amber_beacon.combat;
+    const four = [
+      ['damage aura', Array.isArray(c.auraPct) && c.auraPct.length === 3 && c.auraCap === 0.3],
+      ['dawn income +10/14/19', JSON.stringify(c.dawnCoins) === JSON.stringify([10, 14, 19])],
+      ['Phantom reveal r8/9/10', JSON.stringify(c.revealR) === JSON.stringify([8, 9, 10])],
+      ['night light r5/6/7', JSON.stringify(c.lightR) === JSON.stringify([5, 6, 7])],
+    ];
+    const missing = four.filter(([, held]) => !held).map(([name]) => name);
+    if (missing.length > 0) bBad(`beacon (D55 keeps it whole): missing ${missing.join(', ')}`);
+    else ok('beacon: all four mechanics intact — damage aura (+15/20/25 %, cap +30), dawn income +10/14/19, Phantom reveal r8/9/10, night light r5/6/7');
+    // The reveal radius is the one the Phantom rule reads (structures.lights).
+    const w = makeWorld();
+    const [bx, bz] = placeAt(w.builder, 'amber_beacon', corridor.start.x, corridor.start.z, 3);
+    w.structWorld.sync();
+    const lights = w.structWorld.lights();
+    if (lights.length !== 1 || lights[0].r !== c.lightR[2]) {
+      bBad(`beacon L3: the light the Phantom rule reads is ${JSON.stringify(lights)} ≠ r${c.lightR[2]}`);
+    }
   }
 
   // --- Spiked crown: chewers take 4 dps (L3) ------------------------------
@@ -871,7 +1100,7 @@ if (failures > 0) {
   }
 
   check(bad === 0, bad === 0
-    ? 'specials: chill/slow law, freeze, traverse, mortar laws, chains, burn/scorch, spikes, dawn income + repair all hold'
+    ? 'specials: chill/slow law, freeze, traverse, mortar laws, chains, spikes, dawn income + repair, D54 rail charge tell / persistent VISIBLE burn / doom single target / dart pierce cap, beacon four mechanics — all hold'
     : `specials: ${bad} violation(s)`);
 }
 
@@ -1807,7 +2036,7 @@ if (failures > 0) {
 // ---------------------------------------------------------------------------
 console.log('');
 if (failures === 0) {
-  console.log('G8: GREEN — §4.3/§4.4/§4.6 doc↔code, D20 visible fire, DPS ±5 %, specials, D14 destruction + rebuild, Geranium petals, P7 weapon laws, D36 3D shot endpoints + barrel elevation');
+  console.log('G8: GREEN — §4.3/§4.4/§4.6 doc↔code (ten towers incl. the D54 v2 roster), D20 visible fire, DPS ±5 %, specials (rail charge tell, persistent VISIBLE burn, doom single target, dart pierce 3/4/5, beacon intact), D14 destruction + rebuild, Geranium petals, P7 weapon laws, D36 3D shot endpoints + barrel elevation');
   process.exit(0);
 } else {
   console.log(`G8: RED (${failures} failure${failures === 1 ? '' : 's'})`);

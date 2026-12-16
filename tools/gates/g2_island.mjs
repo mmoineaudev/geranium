@@ -122,12 +122,13 @@ check(
   Math.abs(meta.corridorLengthM - CORRIDOR_LENGTH_M) <= CORRIDOR_LENGTH_M * 0.1,
   `corridor ${meta.corridorLengthM} m outside ±10 % of ${CORRIDOR_LENGTH_M} m`,
 );
+// D55 (V2-H): the road accepts exactly ONE buildable — the Barricade. The
+// arcade pair is gone with its tower; the committed meta field is the law.
 check(
   Array.isArray(meta.roadPlaceable) &&
-    meta.roadPlaceable.length === 2 &&
-    meta.roadPlaceable.includes('barricade') &&
-    meta.roadPlaceable.includes('ember_vent'),
-  `D8 road-placeable law: got ${JSON.stringify(meta.roadPlaceable)}`,
+    meta.roadPlaceable.length === 1 &&
+    meta.roadPlaceable[0] === 'barricade',
+  `D8/D55 road-placeable law: got ${JSON.stringify(meta.roadPlaceable)} (want ["barricade"])`,
 );
 check(island.path.nodes.length >= 2, 'path graph has no nodes');
 check(

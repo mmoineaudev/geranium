@@ -410,7 +410,10 @@ export const WAR_BLOOM_CENTER = 'cottage';
 // ever be exported here or enforced in src/build/; G6 scans for one.
 // --------------------------------------------------------------------------
 
-/** Palette slots 1–7 = §1.6 play order = keys 1–7 (§1.2). */
+/**
+ * Palette slots 1–10 = §1.6 play order = keys 1–0 (§1.2, D54/D55: ten slots —
+ * the Ember Vent is REMOVED, the four v2 towers appended at 7–10).
+ */
 export const TOWER_ORDER = Object.freeze([
   'frost_spire',
   'bolt_turret',
@@ -418,7 +421,10 @@ export const TOWER_ORDER = Object.freeze([
   'arc_coil',
   'barricade',
   'amber_beacon',
-  'ember_vent',
+  'railgun',
+  'firecannon',
+  'doomcannon',
+  'dartthrower',
 ]);
 
 /**
@@ -434,15 +440,19 @@ export const TOWER_MODEL_FAMILY = Object.freeze({
   arc_coil: 'arc',
   barricade: 'barricade',
   amber_beacon: 'beacon',
-  ember_vent: 'ember',
+  railgun: 'railgun',
+  firecannon: 'firecannon',
+  doomcannon: 'doomcannon',
+  dartthrower: 'dartthrower',
 });
 
 /**
  * §4.3 tower catalog: per-level costs, HP and combat stats.
  * costs[0] = placement (L1); costs[1]/costs[2] = the incremental hammer cost
  * of upgrading L1→L2 / L2→L3 (§4.3: ≈1.7× base at L2, ≈2.8× base at L3).
- * road: true = one of the D8 pair placeable on road tiles (exactly these
- * two — meta.roadPlaceable, G3/G6-checked). hp per level (D14: all towers
+ * road: true = placeable on road tiles (D55: exactly ONE — the Barricade;
+ * the Ember Vent is removed, its burn role taken by the Fire Cannon —
+ * meta.roadPlaceable, G3/G6-checked). hp per level (D14: all towers
  * have HP; rebuild = TOWER_REBUILD_FRACTION × base cost — P6/G8).
  * combat = the §4.3 Dmg/Rate/Range columns + the Special-column mechanics,
  * per level (null = the level has no such special). G8 diffs this against
@@ -528,17 +538,62 @@ export const TOWERS = Object.freeze({
       lightR: Object.freeze([5, 6, 7]),        // "light r5/6/7"
     }),
   }),
-  ember_vent: Object.freeze({
-    slot: 7, name: 'Ember Vent', road: true,
-    costs: Object.freeze([70, 120, 200]),
-    hp: Object.freeze([80, 120, 180]),
+  railgun: Object.freeze({
+    slot: 7, name: 'Rail Gun', road: false,
+    costs: Object.freeze([220, 340, 560]),
+    hp: Object.freeze([150, 250, 400]),
     combat: Object.freeze({
-      dmg: Object.freeze([8, 12, 18]),         // §4.3 Dmg column = burn dps
-      rate: null,                              // a field, not a projectile
-      range: 0.75,                             // <amber> "1 cell" = its own 1 m tile
-      burnS: 3,                                // "burn 3 s, refreshes in cell"
-      scorchS: Object.freeze([null, null, 1.5]), // L3 "exiters keep burning 1.5 s"
-      noFlyers: true,                          // "useless vs flyers"
+      dmg: Object.freeze([80, 120, 180]),         // §4.3 Dmg
+      rate: Object.freeze([0.35, 0.40, 0.45]),    // §4.3 Rate (shots/s)
+      range: Object.freeze([30, 34, 38]),         // §4.3 Range (m) — the map's longest arm
+      chargeS: 0.55, // <amber> the visible charge tell; it sits INSIDE the published 1/rate cycle
+      beamS: 0.22,   // <amber> the hitscan beam's visual life (§4.9)
+      hitscan: true, // §4.3 "single-target hitscan"
+    }),
+  }),
+  firecannon: Object.freeze({
+    slot: 8, name: 'Fire Cannon', road: false,
+    costs: Object.freeze([110, 180, 300]),
+    hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: Object.freeze([10, 15, 22]),           // §4.3 Dmg = IMPACT damage
+      // §4.3's Dmg column for this tower is "10 + 6/s burn" (L2 "15 + 9/s
+      // burn", L3 "22 + 13/s burn"): the second term is the burn dps cells.
+      burnDps: Object.freeze([6, 9, 13]),
+      rate: Object.freeze([0.8, 0.9, 1.0]),
+      range: Object.freeze([6, 7, 8]),            // §4.3 short-range burn
+      // §4.3 "burn 4/5/6 s persistent (ticks after exit), refresh-only, no
+      // stack" — the burn is a per-enemy status: a second hit REFRESHES the
+      // timer and REPLACES the dps, it never adds (G8 asserts both).
+      burnS: Object.freeze([4, 5, 6]),
+      shellS: 0.35, // <amber> the lobbed shell's flight (the §4.3 arc is a visual)
+      // BURN VISIBILITY (owner law 2026-12-14: "the burn effect should be
+      // visible"): the combat core emits a burn_flame event per burning
+      // target at this cadence; fx.js renders the flames ON the target.
+      flameIntervalS: 0.15,
+    }),
+  }),
+  doomcannon: Object.freeze({
+    slot: 9, name: 'Doom Cannon', road: false,
+    costs: Object.freeze([260, 400, 650]),
+    hp: Object.freeze([150, 250, 400]),
+    combat: Object.freeze({
+      dmg: Object.freeze([300, 450, 700]),        // §4.3 Dmg — the boss deleter
+      rate: Object.freeze([0.15, 0.18, 0.20]),
+      range: Object.freeze([26, 28, 30]),
+      singleTarget: true, // §4.3 "single target, huge hit, very slow"
+    }),
+  }),
+  dartthrower: Object.freeze({
+    slot: 10, name: 'Dart Thrower', road: false,
+    costs: Object.freeze([90, 150, 260]),
+    hp: Object.freeze([110, 165, 240]),
+    combat: Object.freeze({
+      dmg: Object.freeze([10, 15, 22]),           // §4.3 Dmg (full damage per pierced enemy)
+      rate: Object.freeze([1.4, 1.5, 1.6]),
+      range: Object.freeze([12, 13, 14]),
+      pierce: Object.freeze([3, 4, 5]),           // §4.3 "full-dmg cap 3/4/5"
+      pierceM: 0.9, // <amber> the "lined-up" corridor radius around the dart line
     }),
   }),
 });

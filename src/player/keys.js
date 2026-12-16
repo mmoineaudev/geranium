@@ -7,7 +7,8 @@
 //
 // P2 binds the FPS movement subset; P3 adds the §1.2 view bindings
 // (Tab → toggleView, KeyP → toggleTimeStop); P4 adds the §1.2 build
-// bindings (Digit1–7 → arm1–arm7 palette slots, KeyH → hammer); P5 adds
+// bindings (Digit1–0 → arm1–arm10 palette slots — ten towers, D54/D55 —
+// KeyH → hammer); P5 adds
 // the §1.2 wave call (Enter → callWave, "ring the wave from anywhere");
 // P7 adds the §1.2 weapon/interact bindings (KeyR → reload, KeyQ →
 // cycleWeapon, KeyF → interact — cottage shop / mine rock); P8 adds the
@@ -28,13 +29,16 @@ export const KEY_BINDINGS = Object.freeze({
   Tab: 'toggleView', // §1.2: switch FPS ↔ TD view (0.4 s flight, §1.10)
   KeyP: 'toggleTimeStop', // §1.2: time stop — sim frozen, camera/UI/build live (§1.10)
   KeyV: 'cycleSpeed', // §1.2 (D38/D52): sim speed — x1 → x2 → x3 → x4 → x5 → x1 (fixed-tick substeps, §1.10)
-  Digit1: 'arm1', // §1.2: arm tower ghost for palette slots 1–7 (§1.5)
+  Digit1: 'arm1', // §1.2: arm tower ghost for palette slots 1–0 (§1.5, D54/D55)
   Digit2: 'arm2',
   Digit3: 'arm3',
   Digit4: 'arm4',
   Digit5: 'arm5',
   Digit6: 'arm6',
   Digit7: 'arm7',
+  Digit8: 'arm8', // D54/D55: the four v2 towers took slots 7–10
+  Digit9: 'arm9',
+  Digit0: 'arm10',
   KeyH: 'hammer', // §1.2: hammer mode — aim at a placed tower to upgrade (§1.5)
   Enter: 'callWave', // §1.2: ring the wave from anywhere (P5; dusk flow = P7, D12)
   KeyR: 'reload', // §1.2 (P7): reload (P7 — draws from the reserve, D15)
@@ -63,6 +67,9 @@ export function createKeyState() {
     arm5: false,
     arm6: false,
     arm7: false,
+    arm8: false,
+    arm9: false,
+    arm10: false,
     hammer: false,
     callWave: false,
     reload: false,

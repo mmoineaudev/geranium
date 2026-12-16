@@ -1325,7 +1325,7 @@ function buildBuildableMask() {
       const i = idx(x, z);
       if (hAt(x, z) < 1) continue; // sea / pond bowl: not inside the island
       if (WATER[i]) continue;
-      if (PATH[i]) continue; // road accepts only Barricade + Ember Vent (D8)
+      if (PATH[i]) continue; // road accepts only the Barricade (D8, D55)
       if (SPAWN[i]) continue; // D45: the spawn zone is player-unbuildable
       if (landmarkFootprintExcluded(x, z)) continue;
       if (!slopeOk(x, z)) continue;
@@ -2119,8 +2119,9 @@ function generate() {
       terrainMinY: 1,
       terrainMaxY: TERRAIN_MAX_Y,
       voxelSizeM: 1,
-      // D8 mask law, committed with the data (G3 asserts it):
-      roadPlaceable: ['barricade', 'ember_vent'],
+      // Road-legality law (D8, amended by D55): the ONLY tower placeable on
+      // the road. Committed with the data — G2/G3/G6 assert it.
+      roadPlaceable: ['barricade'],
       slopeLaw: 'maxdh<=1', // discrete form of §4.8 "slope ≤ 30°" (see header)
       hill: { x: A.hill.x, z: A.hill.z, peak: A.hill.peak, r: A.hill.r },
       // D34: the central mountain — the island's visual maximum. r = the

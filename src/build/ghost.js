@@ -2,15 +2,15 @@
 //
 // Three-free: gate G6 runs this module in plain Node; main.js runs the exact
 // same code in the browser. The ghost is the armed-tower preview (§1.5):
-// palette slots 1–7 (§1.2 Digit1–7), 1 m grid snap, green/red validity from
-// the committed island masks, cost tooltip data.
+// palette slots 1–0 (§1.2 Digit1–Digit0), 1 m grid snap, green/red validity
+// from the committed island masks, cost tooltip data.
 //
-// The legality law (D8, §1.5, §4.3):
-//   - path (road) tiles accept EXACTLY two buildables — the Barricade and the
-//     Ember Vent (committed meta.roadPlaceable, G3-checked; the catalog's
-//     `road` flags must match it exactly — G6 diffs them). The D8 pair is a
-//     TYPE exemption from "ground only" — not an exemption from the
-//     one-structure-per-tile law below (CR t_bac04472)
+// The legality law (D8/D55, §1.5, §4.3):
+//   - path (road) tiles accept EXACTLY ONE buildable — the Barricade (D55;
+//     committed meta.roadPlaceable, G3-checked; the catalog's `road` flags
+//     must match it exactly — G6 diffs them). It is a TYPE exemption from
+//     "ground only" — not an exemption from the one-structure-per-tile law
+//     below (CR t_bac04472)
 //   - ONE structure per tile, everywhere: a tile that already holds a placed
 //     structure refuses ANY second placement (reason 'occupied'), road tiles
 //     included — classifyTile checks 'overlap' BEFORE 'path' so the road
@@ -20,8 +20,8 @@
 //     the height field so the ghost never trusts a single array — not water,
 //     no prop instance, slope law maxdh ≤ 1 (the discrete form of §4.8
 //     "slope ≤ 30°", island.json meta.slopeLaw), not already occupied
-//   - the five ground towers never sit on the road; the D8 pair is the only
-//     exception (no mazing, D8)
+//   - the nine ground towers never sit on the road; the Barricade is the only
+//     exception (no mazing, D8/D55)
 //
 // No tower cap (D13): nothing in this module counts towers against a limit.
 // The economy (coins — build/place.js) is the only limit.
@@ -64,8 +64,8 @@ export function tileCenter(x, z) {
 // build_b0.py) — is PERPENDICULAR to the local path tangent: the barricade
 // faces along the path and blocks enemies crossing it. The tangent is the
 // committed corridor route data (island.path.centerline — the 1 m staircase
-// the generator authored). Off-path placement behaviour is unchanged (yaw 0);
-// the Ember Vent is a flat tile and never snaps.
+// the generator authored). Off-path placement behaviour is unchanged (yaw 0),
+// and the Barricade is the only road type (D55).
 // ---------------------------------------------------------------------------
 
 const tangentCache = new WeakMap(); // island → Map(tileKey → tangent | null)
@@ -196,7 +196,7 @@ export function checkPlacement(island, towerId, x, z, ctx = {}) {
     case 'buildable':
       return { valid: true, reason: null, tileClass };
     case 'path':
-      // D8: the road accepts exactly Barricade + Ember Vent.
+      // D55: the road accepts exactly ONE type — the Barricade.
       return tower.road
         ? { valid: true, reason: null, tileClass }
         : { valid: false, reason: 'road_restricted', tileClass };
@@ -219,8 +219,8 @@ export function checkPlacement(island, towerId, x, z, ctx = {}) {
 
 /**
  * Ghost state machine: which palette slot is armed, or hammer mode.
- * §1.2: keys 1–7 arm a ghost, H toggles hammer, right click cancels ghost /
- * cancels hammer. Pure state — the browser owns rendering, G6 owns the laws.
+ * §1.2: keys 1–0 arm a ghost (ten slots, D54/D55), H toggles hammer, right
+ * click cancels ghost / cancels hammer. Pure state — the browser owns rendering, G6 owns the laws.
  */
 export function createGhostState() {
   let armed = null; // towerId | null
@@ -236,7 +236,7 @@ export function createGhostState() {
     get engaged() {
       return armed !== null || hammer;
     },
-    /** Arm a palette tower (§1.2 Digit1–7). False for an unknown id. */
+    /** Arm a palette tower (§1.2 Digit1–0). False for an unknown id. */
     arm(towerId) {
       if (!TOWERS[towerId]) return false;
       armed = towerId;

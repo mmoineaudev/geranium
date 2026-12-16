@@ -6,9 +6,17 @@
 //   frost_pulse  → expanding ice ring around the impact, 0.4 s
 //   mortar_shell → arcing shell + smoke trail over the 1.2 s flight, then blast
 //   arc_chain    → one violet segment mesh per chain jump, 0.2 s
+//   rail_charge  → the Rail Gun's growing charge glow at the muzzle (the tell)
+//   rail_shot    → hitscan beam + muzzle flash, 0.22 s
+//   fire_shell   → lobbed burning shell (arc + flame trail) → fire_impact blast
+//   burn_flame   → the flames ON a burning target (owner law: the burn must
+//                  be visible — a flame + a spark, re-emitted while it burns)
+//   doom_shot    → the Doom Cannon's heavy slug
+//   dart_shot    → one piercing dart trail per pierced enemy
 //   warden/tk/brood/geranium → shock rings / blasts / root flash
-// Persistent fields are registry-driven (not event-driven): Ember ground-fire
-// cells and Beacon domes exist as long as the structure stands.
+// Persistent fields are registry-driven (not event-driven): the Beacon dome
+// exists as long as the structure stands. (D55: the removed ground-fire cell
+// is gone with its tower — the Fire Cannon's burn rides the ENEMY instead.)
 //
 // §4.9 law: every hue is a warning/accent hue — nothing sits in the
 // grass/road/rock families; materials are pure emissive (black base +
@@ -35,11 +43,16 @@ const HUE = Object.freeze({
   shell: 0xff8a2a, // orange
   smoke: 0x4a4a52, // dark chassis grey — reads against grass
   chain: 0xc86aff, // violet (moth/phantom trim family)
-  cell: 0xff6a2a, // ember orange
   dome: 0xffb347, // amber light (§4.9 accent)
   shock: 0xff4838, // red-orange
   blast: 0xffd84a, // yellow flash
   roots: 0xff4fa3, // geranium pink
+  charge: 0x9ff0ff, // rail charge tell — cold electric (never a terrain hue)
+  beam: 0xd8f6ff, // the hitscan beam itself
+  flame: 0xff7a1e, // the burn flames on a target (owner law: VISIBLE)
+  spark: 0xffd24a, // the flame's hot spark
+  slug: 0xff4838, // Doom slug — the red-orange heavy family
+  dart: 0xd8c8ff, // piercing dart — pale violet (grass-safe)
 });
 
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -54,10 +67,10 @@ function emissiveMat(hue, opacity = 1, emission = 1) {
   // regardless of lights). The original 0x000000 base + an inert `emissive`
   // key was a no-op trick (Basic has no emissive channel — three even warns
   // on the unknown key): the shot path masked it because setMat() overwrites
-  // the color at use time, but the persistent FIELD meshes (Beacon domes,
-  // Ember cells — created here and never setMat'd) rendered as translucent
-  // BLACK domes/planes over every beacon — the owner's "shadowed items
-  // appear to black at night", on the visibility carriers themselves.
+  // the color at use time, but the persistent FIELD mesh (the Beacon dome —
+  // created here and never setMat'd) rendered as a translucent BLACK dome
+  // over every beacon — the owner's "shadowed items appear to black at
+  // night", on the visibility carriers themselves.
   //
   // D70d (owner: "Projectiles, especially the mortar, should emit a little
   // more light"): `emission` scales the color ABOVE 1 — the composer's
@@ -80,15 +93,22 @@ export function createTowerFx({ scene, island, structures }) {
   let fieldTime = 0;
   let trailLive = 0; // D70d: live decay-trail puffs (the MORTAR_TRAIL.cap gate)
 
+  // Pooled geometry per FX kind (the D54 kinds ride the same shared geos).
+  const GEO_KIND = Object.freeze({
+    tracer: 'box', beam: 'box', slug: 'box', dart: 'box', chain: 'box',
+    blast: 'sphere', shell: 'sphere', roots: 'sphere', trail: 'sphere',
+    charge: 'sphere', flame: 'sphere', spark: 'sphere', doomflash: 'sphere',
+    pulse: 'ring', shock: 'ring',
+  });
+  const GEO = Object.freeze({
+    box: boxGeo, sphere: sphereGeo, ring: ringGeo, plane: planeGeo,
+  });
+
   function acquire(kind) {
     const bucket = pool.get(kind) ?? [];
     let m = bucket.pop();
     if (!m) {
-      const geo =
-        kind === 'tracer' || kind === 'chain' ? boxGeo
-        : kind === 'blast' || kind === 'shell' || kind === 'roots' || kind === 'trail' ? sphereGeo
-        : kind === 'pulse' || kind === 'shock' ? ringGeo
-        : planeGeo;
+      const geo = GEO[GEO_KIND[kind] ?? 'plane'];
       m = new THREE.Mesh(geo, null);
       m.userData.isTowerFx = true; // probe/gate counting
       m.userData.fxKind = kind;
@@ -116,6 +136,32 @@ export function createTowerFx({ scene, island, structures }) {
   function surfY(x, z) {
     // Integer-indexed loader contract (P5 lesson): floor before surfaceY.
     return island.surfaceY(Math.floor(x), Math.floor(z));
+  }
+
+  /**
+   * One oriented emissive LINE between two 3D points — the shared body of
+   * every straight-shot visual: tracers, the rail beam, the doom slug, the
+   * piercing dart trails, the arc chain's jump segments. §4.9: emissive only,
+   * one mesh per line, pooled.
+   */
+  function spawnLine(kind, hue, from, to, thickness, lifeS, { fade = true, emission = 1 } = {}) {
+    const m = acquire(kind);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dy, dz);
+    m.scale.set(Math.max(len, 0.2), thickness, thickness);
+    m.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+    m.quaternion.identity();
+    if (len > 1e-6) {
+      _shotDir.set(dx / len, dy / len, dz / len);
+      m.quaternion.setFromUnitVectors(_X_AXIS, _shotDir);
+    }
+    setMat(m, kind, hue, 1, emission);
+    m.visible = true;
+    scene.add(m);
+    active.push({ mesh: m, kind, life: lifeS, maxLife: lifeS, fade });
+    return m;
   }
 
   /** One event from the combat core → pooled meshes. */
@@ -162,9 +208,12 @@ export function createTowerFx({ scene, island, structures }) {
         active.push({ mesh: m, kind: 'pulse', life: vis.lifeS, maxLife: vis.lifeS, r: ev.aoeR ?? 2 });
         break;
       }
-      case 'mortar_shell': {
+      case 'mortar_shell':
+      case 'fire_shell': {
+        // D54: the Fire Cannon's burning shell rides the same arc/trail path —
+        // its shorter flight is the event's own flightS (constants.shellS).
         const m = acquire('shell');
-        m.scale.setScalar(0.3);
+        m.scale.setScalar(ev.kind === 'fire_shell' ? 0.26 : 0.3);
         // D70d (owner: "Projectiles, especially the mortar, should emit a
         // little more light"): the shell carries HDR emission — the bloom
         // pass picks it up — and drops a decay trail along its arc (sync()).
@@ -182,7 +231,8 @@ export function createTowerFx({ scene, island, structures }) {
         });
         break;
       }
-      case 'mortar_impact': {
+      case 'mortar_impact':
+      case 'fire_impact': {
         const m = acquire('blast');
         m.position.set(ev.at.x, surfY(ev.at.x, ev.at.z) + 0.3, ev.at.z);
         m.scale.setScalar(0.4);
@@ -212,6 +262,70 @@ export function createTowerFx({ scene, island, structures }) {
           m.visible = true;
           scene.add(m);
           active.push({ mesh: m, kind: 'chain', life: vis.lifeS, maxLife: vis.lifeS, fade: true });
+        }
+        break;
+      }
+      case 'rail_charge': {
+        // D54 — the VISIBLE charge tell: a bright glow that grows at the
+        // muzzle for the whole charge window before the hitscan fires.
+        const m = acquire('charge');
+        m.position.set(ev.from.x, ev.from.y, ev.from.z);
+        m.scale.setScalar(0.12);
+        setMat(m, 'charge', HUE.charge, 0.5, 1.6); // HDR: the tell blooms
+        m.visible = true;
+        scene.add(m);
+        const life = ev.chargeS ?? vis.lifeS;
+        active.push({ mesh: m, kind: 'charge', life, maxLife: life });
+        break;
+      }
+      case 'rail_shot': {
+        // D54 — the discharge: a thick beam from the muzzle to the body
+        // centre plus the muzzle flash (2 meshes, §4.9).
+        spawnLine('beam', HUE.beam, ev.from, ev.to, 0.14, ev.lifeS ?? vis.lifeS, {
+          emission: PROJECTILE_EMISSION.tracer,
+        });
+        const f = acquire('doomflash');
+        f.position.set(ev.from.x, ev.from.y, ev.from.z);
+        f.scale.setScalar(0.45);
+        setMat(f, 'doomflash', HUE.beam, 0.9, PROJECTILE_EMISSION.tracer);
+        f.visible = true;
+        scene.add(f);
+        active.push({ mesh: f, kind: 'blast', life: 0.14, maxLife: 0.14, r: 0.7 });
+        break;
+      }
+      case 'burn_flame': {
+        // BURN VISIBILITY IS AN OWNER LAW (2026-12-14): the flames render on
+        // the burning TARGET — a flame body + a hot spark, re-emitted by
+        // the combat core for as long as the status lives.
+        const at = ev.at;
+        const flame = acquire('flame');
+        flame.position.set(at.x, at.y + 0.35, at.z);
+        flame.scale.setScalar(0.45);
+        setMat(flame, 'flame', HUE.flame, 0.9, PROJECTILE_EMISSION.shell);
+        flame.visible = true;
+        scene.add(flame);
+        active.push({ mesh: flame, kind: 'blast', life: vis.lifeS, maxLife: vis.lifeS, r: 0.6 });
+        const spark = acquire('spark');
+        spark.position.set(at.x + 0.18, at.y + 0.62, at.z - 0.12);
+        spark.scale.setScalar(0.16);
+        setMat(spark, 'spark', HUE.spark, 1, PROJECTILE_EMISSION.tracer);
+        spark.visible = true;
+        scene.add(spark);
+        active.push({ mesh: spark, kind: 'blast', life: 0.4, maxLife: 0.4, r: 0.25 });
+        break;
+      }
+      case 'doom_shot': {
+        // D54 — the boss deleter's slug: one heavy red-orange round.
+        spawnLine('slug', HUE.slug, ev.from, ev.to, 0.42, vis.lifeS, {
+          emission: PROJECTILE_EMISSION.shell,
+        });
+        break;
+      }
+      case 'dart_shot': {
+        // D54 — piercing darts: one thin trail per pierced enemy, along the
+        // same line (the §4.9 "piercing dart trails" read).
+        for (const seg of ev.segs ?? []) {
+          spawnLine('dart', HUE.dart, seg.from, seg.to, 0.07, vis.lifeS);
         }
         break;
       }
@@ -254,7 +368,9 @@ export function createTowerFx({ scene, island, structures }) {
   }
 
   // ------------------------------------------------------------------
-  // Persistent fields (registry-driven): Ember cells + Beacon domes.
+  // Persistent fields (registry-driven): the Beacon dome. (D55: the removed
+  // tower's ground-fire cell is gone — the Fire Cannon's burn rides the enemy
+  // and is drawn by the burn_flame events.)
   // ------------------------------------------------------------------
 
   function syncFields() {
@@ -263,15 +379,7 @@ export function createTowerFx({ scene, island, structures }) {
       live.add(s.key);
       let f = fields.get(s.key);
       if (!f && !s.broken && s.hp > 0) {
-        if (s.towerId === 'ember_vent') {
-          const m = new THREE.Mesh(planeGeo, emissiveMat(HUE.cell, 0.85));
-          m.rotation.x = -Math.PI / 2;
-          m.userData.isTowerFx = true;
-          m.userData.fxKind = 'cell';
-          scene.add(m);
-          f = { cell: m };
-          fields.set(s.key, f);
-        } else if (s.towerId === 'amber_beacon') {
+        if (s.towerId === 'amber_beacon') {
           const m = new THREE.Mesh(domeGeo, emissiveMat(HUE.dome, 0.22));
           m.userData.isTowerFx = true;
           m.userData.fxKind = 'dome';
@@ -282,19 +390,12 @@ export function createTowerFx({ scene, island, structures }) {
       }
       if (!f) continue;
       const y = surfY(s.x, s.z);
-      if (f.cell) {
-        f.cell.position.set(s.x, y + 0.03, s.z);
-        const pulse = 0.85 + 0.15 * Math.sin(fieldTime * 4);
-        f.cell.scale.setScalar(0.95 * pulse);
-        f.cell.material.opacity = 0.7 + 0.25 * Math.sin(fieldTime * 4);
-      }
       if (f.dome) {
         f.dome.position.set(s.x, y, s.z);
         f.dome.scale.setScalar(1.15);
       }
       if (s.broken || s.hp <= 0) {
         // Destroyed: drop the field mesh (the structure world owns the rest).
-        if (f.cell) { scene.remove(f.cell); }
         if (f.dome) { scene.remove(f.dome); }
         fields.delete(s.key);
       }
@@ -302,7 +403,6 @@ export function createTowerFx({ scene, island, structures }) {
     for (const key of [...fields.keys()]) {
       if (!live.has(key)) {
         const f = fields.get(key);
-        if (f.cell) scene.remove(f.cell);
         if (f.dome) scene.remove(f.dome);
         fields.delete(key);
       }
@@ -350,6 +450,10 @@ export function createTowerFx({ scene, island, structures }) {
           a.trailT = 0;
           if (trailLive < MORTAR_TRAIL.cap) spawnTrail(x, y, z);
         }
+      } else if (a.kind === 'charge') {
+        // D54: the rail charge tell advances from a spark to a full glow.
+        a.mesh.scale.setScalar(0.12 + 0.5 * t);
+        a.mesh.material.opacity = 0.45 + 0.55 * t;
       } else if (a.kind === 'pulse' || a.kind === 'shock' || a.kind === 'blast' || a.kind === 'roots') {
         const r = (a.r ?? 2) * (0.25 + 0.75 * t);
         a.mesh.scale.setScalar(Math.max(r, 0.05));
@@ -364,7 +468,7 @@ export function createTowerFx({ scene, island, structures }) {
   /** Probe read (browser smoke): visible FX mesh count in the scene. */
   function meshCount() {
     let n = active.length;
-    for (const f of fields.values()) n += (f.cell ? 1 : 0) + (f.dome ? 1 : 0);
+    for (const f of fields.values()) n += f.dome ? 1 : 0;
     return n;
   }
 
@@ -379,7 +483,6 @@ export function createTowerFx({ scene, island, structures }) {
     active.length = 0;
     trailLive = 0; // D70d: the pooled puffs left with the run
     for (const f of fields.values()) {
-      if (f.cell) scene.remove(f.cell);
       if (f.dome) scene.remove(f.dome);
     }
     fields.clear();

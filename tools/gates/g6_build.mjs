@@ -12,9 +12,9 @@
 //       build laws (snap 1 m, hammer L1→L3, slope maxdh ≤ 1, rebuild 50 %)
 //       match §4.1/§4.3/§1.5; ghost state machine + tooltips — doc↔code
 //       drift alarm, G1/G5 style
-//   [2] the full 7×6 legality matrix (§2.3 P4: tower × path / buildable /
-//       water / prop / slope / overlap) against the committed masks — 42
-//       cells, D8: the road accepts exactly Barricade + Ember Vent
+//   [2] the full 10×6 legality matrix (§2.3 P4: tower × path / buildable /
+//       water / prop / slope / overlap) against the committed masks — 60
+//       cells, D8/D55: the road accepts the Barricade only
 //   [3] cost conservation: the coin ledger is invariant across 1 000
 //       simulated operations (place / upgrade / cancel / blocked attempts) —
 //       coins == start − Σ successful spends after EVERY op; failed ops move
@@ -28,17 +28,19 @@
 //       identically — the core takes tiles, never views; main.js feeds both
 //       through the same place()
 //   [6] no tower cap (D13): 300+ funded placements on the real island ALL
-//       succeed (incl. 150 of one family and the D8 pair on the road) — the
+//       succeed (incl. 150 of one family and the road tower, D55) — the
 //       economy is the only limit; plus the build-source cap scan
 //   [7] path-tile overlap (CR t_bac04472): the occupancy law is universal —
 //       an occupied road tile refuses ANY second placement ('occupied');
-//       the D8 pair is a type exemption, not a stacking exemption
+//       the road type is an exemption from "ground only", not a stacking
+//       exemption
 //   [8] D31 barricade orientation: on a path tile the placement snaps the
 //       barricade yaw so its blocking axis is PERPENDICULAR to the local
 //       path tangent (faces along the path); property test across ALL in-band
 //       path tiles + tangent coverage published; placement records the snap;
-//       Ember Vent + off-path unchanged; the renderer wiring (ghost preview,
-//       placed mesh, aim-sync exemption) reads the one ghost.js law
+//       off-path unchanged; the D55 road law (every other tower refused on a
+//       path tile); the renderer wiring (ghost preview, placed mesh, aim-sync
+//       exemption) reads the one ghost.js law
 //
 // Exit 0 = GREEN, 1 = RED. Same house style as G1–G5: numbered checks,
 // loud failure, no silent passes.
@@ -118,7 +120,10 @@ function makeRng(seed) {
   }
   ok('build/ghost.js + build/place.js are three-free (plain-Node importable)');
 
-  // §4.3 tower catalog — the published table, cell by cell.
+  // §4.3 tower catalog — the published table, cell by cell (D54/D55: ten
+  // towers; the removed Ember Vent row is gone and the four v2 towers sit at
+  // slots 7–10 with the table's own HP cells — 150/250/400 for Rail Gun /
+  // Fire Cannon / Doom Cannon, 110/165/240 for the Dart Thrower).
   const PUBLISHED = {
     frost_spire: { slot: 1, costs: [60, 100, 170], hp: [150, 250, 400], road: false },
     bolt_turret: { slot: 2, costs: [120, 200, 340], hp: [150, 250, 400], road: false },
@@ -126,7 +131,10 @@ function makeRng(seed) {
     arc_coil: { slot: 4, costs: [100, 170, 290], hp: [110, 165, 240], road: false },
     barricade: { slot: 5, costs: [25, 40, 65], hp: [200, 350, 550], road: true },
     amber_beacon: { slot: 6, costs: [90, 150, 250], hp: [150, 250, 400], road: false },
-    ember_vent: { slot: 7, costs: [70, 120, 200], hp: [80, 120, 180], road: true },
+    railgun: { slot: 7, costs: [220, 340, 560], hp: [150, 250, 400], road: false },
+    firecannon: { slot: 8, costs: [110, 180, 300], hp: [150, 250, 400], road: false },
+    doomcannon: { slot: 9, costs: [260, 400, 650], hp: [150, 250, 400], road: false },
+    dartthrower: { slot: 10, costs: [90, 150, 260], hp: [110, 165, 240], road: false },
   };
   let catalogBad = 0;
   for (const [id, pub] of Object.entries(PUBLISHED)) {
@@ -152,15 +160,15 @@ function makeRng(seed) {
     catalogBad++;
   }
   if (catalogBad === 0) {
-    ok('§4.3 catalog: 7 towers × (slot, costs L1–L3, HP L1–L3, road flag) match the published table');
+    ok(`§4.3 catalog: ${Object.keys(PUBLISHED).length} towers × (slot, costs L1–L3, HP L1–L3, road flag) match the published table`);
   }
 
-  // §1.6 play order = palette slots 1–7 (§1.2 keys 1–7).
+  // §1.6 play order = palette slots 1–10 (§1.2 keys 1–0, D54/D55).
   const orderOk =
-    TOWER_ORDER.length === 7 &&
+    TOWER_ORDER.length === 10 &&
     TOWER_ORDER.every((id, i) => TOWERS[id] && TOWERS[id].slot === i + 1);
   if (!orderOk) fail(`§1.6: TOWER_ORDER/slots disagree: ${JSON.stringify(TOWER_ORDER)}`);
-  else ok('§1.6: palette order = Frost Spire → Bolt Turret → Mortar → Arc Coil → Barricade → Amber Beacon → Ember Vent (slots 1–7)');
+  else ok(`§1.6: palette order = ${TOWER_ORDER.map((id) => TOWERS[id].name).join(' → ')} (slots 1–10)`);
 
   // D8: the catalog's road flags must equal the committed meta.roadPlaceable.
   const roadFlags = TOWER_ORDER.filter((id) => TOWERS[id].road).sort();
@@ -168,21 +176,24 @@ function makeRng(seed) {
   if (JSON.stringify(roadFlags) !== JSON.stringify(rp)) {
     fail(`D8: TOWERS road flags ${JSON.stringify(roadFlags)} ≠ meta.roadPlaceable ${JSON.stringify(rp)}`);
   } else {
-    ok(`D8: exactly two road-placeable towers — ${roadFlags.join(', ')} (matches committed meta.roadPlaceable)`);
+    ok(`D8/D55: exactly ${roadFlags.length} road-placeable tower — ${roadFlags.join(', ')} (matches committed meta.roadPlaceable)`);
   }
 
   // §4.3 derived upgrade ratios: ≈1.7× base (L2), ≈2.8× base (L3) — loose
-  // bands catch a catalog edit that breaks the published derivation.
+  // bands catch a catalog edit that breaks the published derivation. D54's
+  // adopted rows sit at the LOW edge (Rail Gun 1.545×, Doom Cannon 1.538×,
+  // Doom 2.50×) — the published table wins over the ≈ derivation, so the band
+  // brackets it (1.50–1.90 / 2.50–3.00) instead of re-deriving it.
   let ratioBad = 0;
   for (const id of TOWER_ORDER) {
     const [c1, c2, c3] = TOWERS[id].costs;
     const r2 = c2 / c1;
     const r3 = c3 / c1;
-    if (!(r2 >= 1.55 && r2 <= 1.9)) fail(`§4.3 ${id}: L2 ratio ${r2.toFixed(2)} outside ≈1.7× band`);
-    if (!(r3 >= 2.5 && r3 <= 3.0)) fail(`§4.3 ${id}: L3 ratio ${r3.toFixed(2)} outside ≈2.8× band`);
+    if (!(r2 >= 1.5 && r2 <= 1.9)) fail(`§4.3 ${id}: L2 ratio ${r2.toFixed(2)} outside ≈1.7× band (1.50–1.90)`);
+    if (!(r3 >= 2.5 && r3 <= 3.0)) fail(`§4.3 ${id}: L3 ratio ${r3.toFixed(2)} outside ≈2.8× band (2.50–3.00)`);
     ratioBad++;
   }
-  if (ratioBad === 0) ok('§4.3 upgrade ratios: L2 ≈1.7× base, L3 ≈2.8× base for all 7 towers');
+  if (ratioBad === 0) ok(`§4.3 upgrade ratios: L2 ≈1.7× base, L3 ≈2.8× base for all ${TOWER_ORDER.length} towers`);
 
   // Build laws: snap 1 m (§1.5), hammer L1→L3 (§1.5), slope maxdh ≤ 1
   // (island.json meta.slopeLaw), rebuild 50 % of base (D14/§4.1).
@@ -202,12 +213,15 @@ function makeRng(seed) {
     ok('build laws: snap 1 m · hammer L1→L3 · slope maxdh ≤ 1 (= 30° discretized) · rebuild 50 % — code ↔ island.json meta agree');
   }
 
-  // §1.2: keys 1–7 arm palette slots, H toggles hammer — one physical map.
-  const slots = ['arm1', 'arm2', 'arm3', 'arm4', 'arm5', 'arm6', 'arm7'];
+  // §1.2: keys 1–0 arm the ten palette slots (D54/D55), H toggles hammer —
+  // one physical map. Slot 10 rides the `0` key (Digit0 → arm10).
+  const digitFor = (slot) => (slot === 10 ? 'Digit0' : `Digit${slot}`);
+  const slots = Array.from({ length: TOWER_ORDER.length }, (_, i) => `arm${i + 1}`);
   let keysBad = 0;
-  for (let i = 0; i < 7; i++) {
-    if (KEY_BINDINGS[`Digit${i + 1}`] !== slots[i]) {
-      fail(`§1.2: Digit${i + 1} → ${KEY_BINDINGS[`Digit${i + 1}`]} ≠ '${slots[i]}'`);
+  for (let i = 0; i < slots.length; i++) {
+    const code = digitFor(i + 1);
+    if (KEY_BINDINGS[code] !== slots[i]) {
+      fail(`§1.2: ${code} → ${KEY_BINDINGS[code]} ≠ '${slots[i]}'`);
       keysBad++;
     }
   }
@@ -228,7 +242,7 @@ function makeRng(seed) {
     fail('applyKeyCode(KeyH) did not set hammer');
     keysBad++;
   }
-  if (keysBad === 0) ok('§1.2: Digit1–7 → arm1–arm7 + KeyH → hammer through the one physical-code map (D17)');
+  if (keysBad === 0) ok(`§1.2: Digit1–0 → ${slots[0]}–${slots[slots.length - 1]} + KeyH → hammer through the one physical-code map (D17)`);
 
   // Snap semantics: floor to the 1 m tile (incl. negatives), tile centre.
   {
@@ -253,12 +267,12 @@ function makeRng(seed) {
     // H from an armed ghost: hammer ON, ghost disarmed (they are exclusive).
     if (!g.toggleHammer() || g.hammer !== true || g.armed !== null) bad.push('toggleHammer from ghost');
     // Arming a ghost again cancels hammer mode.
-    if (!g.arm('ember_vent') || g.hammer !== false || g.armed !== 'ember_vent') bad.push('arm after hammer');
+    if (!g.arm('railgun') || g.hammer !== false || g.armed !== 'railgun') bad.push('arm after hammer');
     if (g.arm('no_such_tower') !== false) bad.push('arm(unknown) accepted');
     if (!g.toggleHammer() || g.armed !== null || !g.hammer) bad.push('toggleHammer from ghost (2)');
     if (!g.cancel() || g.engaged !== false) bad.push('cancel');
     if (bad.length > 0) fail(`ghost state machine: ${bad.join('; ')}`);
-    else ok('ghost state: arm 1–7 / H hammer / RMB cancel — mutually exclusive, unknown ids rejected');
+    else ok('ghost state: arm 1–10 / H hammer / RMB cancel — mutually exclusive, unknown ids rejected');
   }
 
   // Tooltips carry the §4.3 costs (§1.5: "cost shown on the ghost tooltip").
@@ -328,7 +342,7 @@ function makeRng(seed) {
       }
     }
     if (bad.length > 0) fail(`§1.5 silhouettes: ${bad.join('; ')}`);
-    else ok('§1.5 silhouettes: 7 towers × 3 distinct tags + positive dims; silhouetteFor(level) stable');
+    else ok(`§1.5 silhouettes: ${TOWER_ORDER.length} towers × 3 distinct tags + positive dims; silhouetteFor(level) stable`);
   }
 }
 
@@ -386,8 +400,8 @@ function makeRng(seed) {
   );
 
   // Expected legality (§4.3/D8):
-  //   path      → exactly the D8 pair (barricade, ember_vent)
-  //   buildable → all seven (the mask already excludes water/path/slope/landmarks)
+  //   path      → exactly the road tower (barricade — D55)
+  //   buildable → all ten (the mask already excludes water/path/slope/landmarks)
   //   water / prop / slope / overlap → none
   const expectedValid = (towerId, cls) => {
     if (cls === 'buildable') return true;
@@ -449,7 +463,7 @@ function makeRng(seed) {
     fail(`legality matrix: ${bad}/${cells} cells wrong — ${firstBad.join(' | ')}`);
   } else {
     ok(
-      `7×6 legality matrix: all ${cells} cells match §4.3/D8 (road = D8 pair only; water/prop/slope/overlap block everything; buildable ground accepts all seven)`,
+      `${TOWER_ORDER.length}×6 legality matrix: all ${cells} cells match §4.3/D8/D55 (road = Barricade only; water/prop/slope/overlap block everything; buildable ground accepts all ten)`,
     );
   }
 
@@ -535,7 +549,7 @@ function makeRng(seed) {
       const poolRoll = rng();
       let tile;
       if (poolRoll < 0.6) tile = pick(groundTiles);
-      else if (poolRoll < 0.8) tile = pick(roadTiles); // D8 pair may legally land here
+      else if (poolRoll < 0.8) tile = pick(roadTiles); // the road tower may legally land here
       else tile = pick(waterTiles); // always blocked
       const [x, z] = tile;
       const r = b.place(towerId, x, z);
@@ -758,8 +772,8 @@ function makeRng(seed) {
 
 // ---------------------------------------------------------------------------
 // [6] No tower cap (D13) — behavioural: 300+ funded placements on the real
-//     island ALL succeed, including 150 of one family and the D8 pair on the
-//     road. The economy is the only limit.
+//     island ALL succeed, including 150 of one family and the road tower
+//     (Barricade — the only road type since D55). The economy is the limit.
 // ---------------------------------------------------------------------------
 {
   const b = createBuilder({ island, coins: 1_000_000_000 });
@@ -776,14 +790,14 @@ function makeRng(seed) {
       }
     }
   }
-  let road = [];
-  for (let z = 1; z < grid - 1 && road.length < 2; z++) {
-    for (let x = 1; x < grid - 1 && road.length < 2; x++) {
+  const road = [];
+  for (let z = 1; z < grid - 1 && road.length < 1; z++) {
+    for (let x = 1; x < grid - 1 && road.length < 1; x++) {
       if (island.isPath(x, z)) road.push([x, z]);
     }
   }
-  if (ground.length < 300 || road.length < 2) {
-    fail(`D13 stress: tile supply too small (ground ${ground.length}, road ${road.length})`);
+  if (ground.length < 300 || road.length < 1) {
+    fail(`D13 stress: tile supply too small (buildable ${ground.length}, road ${road.length})`);
   } else {
     const bad = [];
     let spentExpect = 0;
@@ -803,16 +817,18 @@ function makeRng(seed) {
       spentExpect += TOWERS[id].costs[0];
       if (!r.ok) bad.push(`${id} #${i}@(${x},${z}): ${r.reason}`);
     }
-    for (const [id, [x, z]] of [['barricade', road[0]], ['ember_vent', road[1]]]) {
-      const r = b.place(id, x, z);
-      spentExpect += TOWERS[id].costs[0];
-      if (!r.ok) bad.push(`D8 pair ${id} on road: ${r.reason}`);
+    // The road accepts its one type (D55: the Barricade and nothing else).
+    {
+      const [x, z] = road[0];
+      const r = b.place('barricade', x, z);
+      spentExpect += TOWERS.barricade.costs[0];
+      if (!r.ok) bad.push(`road tower barricade on road: ${r.reason}`);
     }
-    if (b.towerCount !== 302) bad.push(`towerCount ${b.towerCount} ≠ 302`);
+    if (b.towerCount !== 301) bad.push(`towerCount ${b.towerCount} ≠ 301`);
     if (b.spent !== spentExpect) bad.push(`spent ${b.spent} ≠ Σ costs ${spentExpect}`);
     if (bad.length > 0) fail(`D13 stress: ${bad.length} failure(s) — ${bad.slice(0, 5).join(' | ')}`);
     else {
-      ok(`D13 (behavioural): 302 funded placements all succeed (150× one family, mixed 150, D8 pair on the road) — spent ${b.spent.toLocaleString()} coins, no cap anywhere; the economy is the only limit`);
+      ok(`D13 (behavioural): 301 funded placements all succeed (150× one family, mixed 150, the road tower) — spent ${b.spent.toLocaleString()} coins, no cap anywhere; the economy is the only limit`);
     }
   }
 }
@@ -820,13 +836,13 @@ function makeRng(seed) {
 // ---------------------------------------------------------------------------
 // [7] Path-tile overlap (CR t_bac04472): the occupancy law is universal —
 //     an occupied road tile refuses ANY second placement (reason 'occupied').
-//     The D8 pair is a TYPE exemption from "ground only", NOT an exemption
-//     from one-structure-per-tile. Before the fix, classifyTile classified
-//     'path' before 'overlap', so a second road tower silently overwrote the
-//     first in the placed registry (P8 repro: barricade + ember_vent on the
-//     same tile — the first structure vanished while its mesh/funds
-//     bookkeeping had already moved on). Pins: refusal, registry kept,
-//     ledger atomic, D14 rebuild on the road still legal.
+//     The road type (D8/D55: the Barricade alone) is an exemption from
+//     "ground only", NOT from one-structure-per-tile. Before the fix,
+//     classifyTile classified 'path' before 'overlap', so a second road
+//     structure silently overwrote the first in the placed registry (P8
+//     repro: two road types on the same tile — the first structure vanished
+//     while its mesh/funds bookkeeping had already moved on). Pins: refusal,
+//     registry kept, ledger atomic, D14 rebuild on the road still legal.
 // ---------------------------------------------------------------------------
 {
   let roadTile = null;
@@ -842,7 +858,7 @@ function makeRng(seed) {
     const bad = [];
     const b = createBuilder({ island, coins: 100_000 });
 
-    // First placement on the empty road tile: the D8 pair still lands
+    // First placement on the empty road tile: the road type still lands
     // (regression guard — the fix must not break legal road placement).
     const r1 = b.place('barricade', x, z);
     if (!r1.ok) bad.push(`first road placement (barricade): ${r1.reason}`);
@@ -853,16 +869,11 @@ function makeRng(seed) {
     const cls = classifyTile(island, x, z, { occupied: b.placedRegistry() });
     if (cls !== 'overlap') bad.push(`classifyTile(occupied road tile) → '${cls}', want 'overlap'`);
 
-    // Second placement, DIFFERENT D8-pair member (the P8 repro): refused.
-    const r2 = b.place('ember_vent', x, z);
-    if (r2.ok) bad.push('ember_vent on the occupied barricade road tile: ACCEPTED — silent-overwrite regression');
-    else if (r2.reason !== 'occupied') bad.push(`ember_vent on occupied road tile: reason '${r2.reason}', want 'occupied'`);
-
-    // Second placement, SAME type: also refused (no replace-in-place).
-    const r3 = b.place('barricade', x, z);
-    if (r3.ok || r3.reason !== 'occupied') {
-      bad.push(`same-type re-place on occupied road tile: ${JSON.stringify({ ok: r3.ok, reason: r3.reason })}`);
-    }
+    // Second placement, SAME type (the P8 repro shape): refused — no
+    // replace-in-place, no silent overwrite of the registry entry.
+    const r2 = b.place('barricade', x, z);
+    if (r2.ok) bad.push('barricade on the occupied road tile: ACCEPTED — silent-overwrite regression');
+    else if (r2.reason !== 'occupied') bad.push(`same-type re-place on occupied road tile: reason '${r2.reason}', want 'occupied'`);
 
     // A ground tower on the occupied road tile: refused too (occupancy
     // fires before the road-type law — the precedence the fix pins).
@@ -899,8 +910,8 @@ function makeRng(seed) {
       fail(`path-tile overlap (CR t_bac04472): ${bad.join(' | ')}`);
     } else {
       ok(
-        `path-tile overlap: occupied road tiles (${x},${z}) refuse every second placement — other D8-pair member, ` +
-          `same type, and ground towers all get 'occupied'; registry keeps the first structure, ledger atomic; ` +
+        `path-tile overlap: the occupied road tile (${x},${z}) refuses every second placement — ` +
+          `same type and ground towers both get 'occupied'; registry keeps the first structure, ledger atomic; ` +
           `first road placement + D14 rebuild (${wantCost} = 50 % of base) still legal`,
       );
     }
@@ -963,7 +974,8 @@ function makeRng(seed) {
   }
 
   // (c) Placement records the snap: one barricade per tangent octant on the
-  // real island, plus the unchanged cases (off-path barricade, Ember Vent).
+  // real island, plus the unchanged cases (off-path barricade) and the D55
+  // road law (every other tower is refused on a path tile).
   {
     const bad2 = [];
     const b = createBuilder({ island, coins: 100_000 });
@@ -1003,23 +1015,25 @@ function makeRng(seed) {
         bad2.push(`off-path barricade @( ${gx},${gz}): yaw ${b.towerAt(gx, gz).yaw} ≠ 0 — off-path behaviour changed`);
       }
     }
-    // Ember Vent on a path tile: flat, never snaps — no yaw field at all.
-    let ventTile = null;
-    for (let z = 1; z < grid - 1 && !ventTile; z++) {
-      for (let x = 1; x < grid - 1 && !ventTile; x++) {
-        if (island.isPath(x, z) && checkPlacement(island, 'ember_vent', x, z, { occupied: b.placedRegistry() }).valid) {
-          ventTile = [x, z];
-        }
+    // D55: the road is the Barricade's alone — every other tower is refused
+    // on a path tile with `road_required`-class reason 'road_restricted', and
+    // the refusal is tile-granular (the same tower is legal beside the road).
+    let freePath = null;
+    for (let z = 1; z < grid - 1 && !freePath; z++) {
+      for (let x = 1; x < grid - 1 && !freePath; x++) {
+        if (island.isPath(x, z) && b.validityAt('barricade', x, z).valid) freePath = [x, z];
       }
     }
-    if (!ventTile) {
-      bad2.push('no free path tile found for the Ember Vent case');
+    if (!freePath) {
+      bad2.push('no free path tile found for the D55 road-law case');
     } else {
-      const [vx, vz] = ventTile;
-      const r = b.place('ember_vent', vx, vz);
-      if (!r.ok) bad2.push(`ember_vent @( ${vx},${vz}): ${r.reason}`);
-      else if (b.towerAt(vx, vz).yaw !== undefined) {
-        bad2.push(`ember_vent @( ${vx},${vz}): carries yaw ${b.towerAt(vx, vz).yaw} — the vent must never snap`);
+      const [px, pz] = freePath;
+      const offenders = TOWER_ORDER.filter((id) => id !== 'barricade').filter((id) => {
+        const chk = checkPlacement(island, id, px, pz, { occupied: b.placedRegistry() });
+        return chk.valid || chk.reason !== 'road_restricted';
+      });
+      if (offenders.length > 0) {
+        bad2.push(`D55 road law: the path tile (${px},${pz}) still accepts ${offenders.join(', ')}`);
       }
     }
     if (bad2.length > 0) {
@@ -1027,7 +1041,9 @@ function makeRng(seed) {
     } else {
       ok(
         `barricade orientation (c): ${samples.size} octant-sampled path tiles record the snapped yaw (perpendicular, faces along the path); ` +
-          `off-path barricade @( ${groundTile ? groundTile.join(',') : '?' }) keeps yaw 0; Ember Vent @( ${ventTile ? ventTile.join(',') : '?' }) carries no yaw — unchanged`,
+          `off-path barricade @( ${groundTile ? groundTile.join(',') : '?' }) keeps yaw 0; ` +
+          `D55 road law: path tile (${freePath ? freePath.join(',') : '?'}) refuses the other ${TOWER_ORDER.length - 1} towers (` +
+          `road_restricted) and accepts only the Barricade`,
       );
     }
   }
@@ -1073,6 +1089,6 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  '\nG6 BUILD: GREEN — §4.3 catalog exact, 7×6 legality matrix matches §4.3/D8, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 302 placements with no cap (D13), occupied road tiles refuse a second structure (CR t_bac04472), barricades snap perpendicular to the path tangent on every in-band tile (D31).',
+  '\nG6 BUILD: GREEN — §4.3 catalog exact (ten towers), 10×6 legality matrix matches §4.3/D8/D55, coin ledger conserved across 1000 ops, placement live during time stop (D11), view-agnostic core, 301 placements with no cap (D13), occupied road tiles refuse a second structure (CR t_bac04472), barricades snap perpendicular to the path tangent on every in-band tile (D31).',
 );
 process.exit(0);

@@ -6,8 +6,8 @@
 // One registry, three views:
 //   - the enemy core (types.js) sees chew targets (barricadeAhead), dive /
 //     detonate targets (nearestTower) and the cottage;
-//   - the tower combat core (towers/combat.js) sees firing towers, Ember
-//     cells, Beacon auras/lights/dawn income and boss-smash targets;
+//   - the tower combat core (towers/combat.js) sees firing towers, Beacon
+//     auras/lights/dawn income and boss-smash targets;
 //   - the browser skin hides meshes through onStructureGone.
 //
 // P6 scope note (replaces P5's "registry stays" deferral): a structure whose
@@ -18,8 +18,8 @@
 import { TOWERS } from '../constants.js';
 import { damageEnemy } from '../enemies/types.js';
 
-// Walls = the chew-blockers (P5 skin parity: exactly the Barricade; the
-// Ember Vent is a field, not a wall — enemies walk over it and burn).
+// Walls = the chew-blockers (P5 skin parity: exactly the Barricade — the only
+// structure that stops an enemy on the road, §4.3/D55).
 const WALL_IDS = new Set(['barricade']);
 
 export function createStructureWorld({ island, corridor, builder, onStructureGone }) {

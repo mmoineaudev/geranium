@@ -67,10 +67,30 @@ export const SILHOUETTES = Object.freeze({
     Object.freeze({ tag: 'amber_beacon_l2', w: 0.6, h: 2.4, d: 0.6 }),
     Object.freeze({ tag: 'amber_beacon_l3', w: 0.7, h: 2.8, d: 0.7 }),
   ]),
-  ember_vent: Object.freeze([
-    Object.freeze({ tag: 'ember_vent_l1', w: 1.0, h: 0.25, d: 1.0 }),
-    Object.freeze({ tag: 'ember_vent_l2', w: 1.0, h: 0.35, d: 1.0 }),
-    Object.freeze({ tag: 'ember_vent_l3', w: 1.0, h: 0.5, d: 1.0 }),
+  // D54 (V2-H) — the four B4 towers. Heights follow the shipped models'
+  // bounding boxes (railgun 0.85×0.85 → 1.75 tall, fire cannon 1.35 wide with
+  // its anchor, doom cannon broadest at L3, dart thrower a low 0.3 deck);
+  // these silhouettes only ever render as the fallback box when a model is
+  // missing (the manifest templates take over otherwise).
+  railgun: Object.freeze([
+    Object.freeze({ tag: 'railgun_l1', w: 1.0, h: 1.2, d: 1.0 }),
+    Object.freeze({ tag: 'railgun_l2', w: 1.1, h: 1.55, d: 1.1 }),
+    Object.freeze({ tag: 'railgun_l3', w: 1.2, h: 1.75, d: 1.2 }),
+  ]),
+  firecannon: Object.freeze([
+    Object.freeze({ tag: 'firecannon_l1', w: 1.0, h: 1.45, d: 1.0 }),
+    Object.freeze({ tag: 'firecannon_l2', w: 1.05, h: 1.6, d: 1.05 }),
+    Object.freeze({ tag: 'firecannon_l3', w: 1.1, h: 1.75, d: 1.1 }),
+  ]),
+  doomcannon: Object.freeze([
+    Object.freeze({ tag: 'doomcannon_l1', w: 1.0, h: 1.35, d: 1.0 }),
+    Object.freeze({ tag: 'doomcannon_l2', w: 1.1, h: 1.45, d: 1.1 }),
+    Object.freeze({ tag: 'doomcannon_l3', w: 1.15, h: 1.9, d: 1.15 }),
+  ]),
+  dartthrower: Object.freeze([
+    Object.freeze({ tag: 'dartthrower_l1', w: 0.9, h: 0.3, d: 0.9 }),
+    Object.freeze({ tag: 'dartthrower_l2', w: 0.95, h: 0.32, d: 0.95 }),
+    Object.freeze({ tag: 'dartthrower_l3', w: 1.0, h: 0.34, d: 1.0 }),
   ]),
 });
 

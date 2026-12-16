@@ -211,10 +211,9 @@ export const CONVERSION_COST_FRACTION = 0.5;
 
 /**
  * The Flower Power pool (D60): the OFF-ROAD tower types, uniform. DATA-DRIVEN
- * from TOWERS — §4.12 "the nine non-road towers": the roster completes to the
- * published nine when the D54/D55 tower card lands (Ember Vent out, four in);
- * today it is the non-road subset of the committed catalog. G13 asserts the
- * pool equals the non-road set exactly and the uniform/cost laws over it.
+ * from TOWERS — §4.12 "the nine non-road towers" (D54/D55: the roster is the
+ * published ten, of which the Barricade is the only road tower). G13 asserts
+ * the pool equals the non-road set exactly and the uniform/cost laws over it.
  */
 export function offRoadTowerPool() {
   return Object.keys(TOWERS).filter((id) => !TOWERS[id].road);

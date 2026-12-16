@@ -528,11 +528,11 @@ console.log('G13 COLLECTIBLES + SPAWN-ZONE LAWS (D45/D58–D60)');
   const expectPool = Object.keys(TOWERS).filter((id) => !TOWERS[id].road);
   check(
     pool.length === expectPool.length && pool.every((id) => expectPool.includes(id)),
-    `[8] the pool == the non-road TOWERS exactly, data-driven (${pool.join(' · ')} — completes to the published nine when the D54/D55 card lands)`,
+    `[8] the pool == the nine non-road towers exactly, data-driven (${pool.join(' · ')} — D54/D55 roster)`,
   );
   check(
     TOWER_ORDER.filter((id) => TOWERS[id].road).length === Object.keys(TOWERS).length - pool.length,
-    '[8] the road towers (barricade, ember_vent — D8) are out of the pool',
+    '[8] the road tower (barricade — D8/D55) is out of the pool',
   );
 
   // Uniform + deterministic draws on the run's own stream.

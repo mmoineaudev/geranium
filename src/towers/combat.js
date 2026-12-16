@@ -2,9 +2,13 @@
 // P6). Three-free: G8 gates the exact code main.js runs.
 //
 // What lives here:
-//   - the seven tower behaviours with their §4.3 stats — targeting, firing,
+//   - the TEN tower behaviours with their §4.3 stats — targeting, firing,
 //     the Special-column mechanics (chill/freeze, traverse, splash/min-range,
-//     chain, burn/scorch, aura, spikes);
+//     chain, aura, spikes; D54's rail-gun charge-tell hitscan, fire-cannon
+//     persistent+VISIBLE burn, doom-cannon single target, dart-thrower
+//     piercing). D55: the Ember Vent and its road burn field are GONE — the
+//     Fire Cannon carries the burn role now, as a per-target status instead
+//     of a ground cell;
 //   - every shot as an EVENT carrying a §4.9 visual descriptor (D20: ≥1
 //     visible mesh per shot — the browser FX pool consumes these, G8 counts
 //     them; a tower that deals damage without emitting a visible event fails
@@ -21,9 +25,18 @@
 //
 // Interpretations (amber, G8-asserted as written):
 //   - Frost freeze: per-target hit counter, every 5th hit at L3 freezes 0.8 s.
-//   - Ember burn: refreshed to 3 s while the enemy stands in the cell and it
-//     ticks while the status lives; LEAVING the cell ends the burn at L1–L2
-//     (the fire is on the ground), L3 scorch grants a 1.5 s clinging tail.
+//   - Fire Cannon burn (§4.3, D54): a per-enemy status. It ticks after the
+//     target leaves the tower's range ("persistent"), a new hit REFRESHES the
+//     timer and REPLACES the dps ("refresh-only, no stack"), and every burning
+//     target emits burn_flame at the published cadence so fx.js can draw the
+//     flames ON the target (owner law: "the burn effect should be visible").
+//   - Rail Gun charge (§4.3, D54): the visible charge tell sits INSIDE the
+//     published 1/rate cycle (chargeS + cooldown = 1/rate), so the tell never
+//     changes the cadence; the aim locks at charge start and tracks while
+//     charging. A target that dies mid-charge fizzles the discharge.
+//   - Dart Thrower pierce (§4.3, D54): every enemy inside the dart corridor
+//     (pierceM either side of the tower→target line) takes FULL damage,
+//     nearest-first, capped at pierce[level] — no falloff.
 //   - Mortar splash ignores facing (no fromPos → Carapace arc not applied).
 //   - Warden smash / TK slam hit ALL standing structures in radius (§4.6
 //     "towers/Barricades"); Brood bombs the nearest non-wall tower.
@@ -51,16 +64,34 @@ export const SHOT_VISUALS = Object.freeze({
   mortar_shell: Object.freeze({ kind: 'shell', meshes: 2, lifeS: 1.2 }), // shell + smoke trail
   mortar_impact: Object.freeze({ kind: 'blast', meshes: 1, lifeS: 0.3 }),
   arc_chain: Object.freeze({ kind: 'chain', meshes: 1, lifeS: 0.2 }),
+  // D54 (§4.3 v2 rows) — the four new towers' §4.9 vocabulary.
+  rail_charge: Object.freeze({ kind: 'charge', meshes: 1, lifeS: 0.55 }), // the visible charge tell
+  rail_shot: Object.freeze({ kind: 'beam', meshes: 2, lifeS: 0.22 }), // hitscan beam + muzzle flash
+  fire_shell: Object.freeze({ kind: 'fireshell', meshes: 2, lifeS: 0.45 }), // burning shell
+  fire_impact: Object.freeze({ kind: 'blast', meshes: 1, lifeS: 0.3 }),
+  burn_flame: Object.freeze({ kind: 'burnflame', meshes: 2, lifeS: 0.3 }), // flame + spark ON the target
+  doom_shot: Object.freeze({ kind: 'slug', meshes: 1, lifeS: 0.3 }),
+  dart_shot: Object.freeze({ kind: 'dart', meshes: 1, lifeS: 0.18 }),
   warden_smash: Object.freeze({ kind: 'shock', meshes: 1, lifeS: 0.4 }),
   tk_slam: Object.freeze({ kind: 'shock', meshes: 1, lifeS: 0.5 }),
   brood_bomb: Object.freeze({ kind: 'blast', meshes: 1, lifeS: 0.3 }),
   geranium_grab: Object.freeze({ kind: 'roots', meshes: 1, lifeS: 0.6 }),
 });
 
-/** Shot kinds that must each carry ≥1 visible mesh (D20 / G8). */
-export const SHOT_KINDS = Object.freeze(['bolt_tracer', 'frost_pulse', 'mortar_shell', 'arc_chain']);
+/**
+ * Shot kinds that must each carry ≥1 visible mesh (D20 / G8) — the shot that
+ * DEALS the damage. Tells and status effects (rail_charge, burn_flame) carry
+ * descriptors too and are asserted separately by G8's new-tower block.
+ */
+export const SHOT_KINDS = Object.freeze([
+  'bolt_tracer', 'frost_pulse', 'mortar_shell', 'arc_chain',
+  'rail_shot', 'fire_shell', 'doom_shot', 'dart_shot',
+]);
 
-const FLYER = 'moth'; // the only flyer (§4.5) — Mortar/Ember cannot touch it
+/** Status/tell kinds: visible, but not shot-per-cadence events (D54). */
+export const TELL_KINDS = Object.freeze(['rail_charge', 'burn_flame', 'fire_impact', 'mortar_impact']);
+
+const FLYER = 'moth'; // the only flyer (§4.5) — Mortar cannot touch it
 
 /**
  * D36 (§4.9) — the bolt turret's published rig geometry. The committed models
@@ -90,6 +121,35 @@ const MORTAR_MUZZLE = Object.freeze({
  *  height, kept from the old fx estimate and now exact (tile top + this). */
 const ARC_MUZZLE_Y = 1.1;
 
+/**
+ * D54 (V2-H) — muzzle geometry for the four v2 towers, read from the
+ * owner-approved B4 GLBs (assets/models/tower_*_l{1,2,3}.glb, foot at
+ * origin, metre-scaled, barrel/gap toward +z):
+ *   railgun   bbox crown y 1.18/1.54/1.75, barrel tip z 1.70/1.85/1.85
+ *   doom      bbox crown y 1.34/1.43/1.87, muzzle z   1.64/1.80/1.91
+ *   firecannon carries a real `muzzle_anchor` NODE — its translation is used
+ *              verbatim (0,0.80,1.52) / (0,0.90,1.71) / (0,1.00,1.93)
+ *   dart      a low pad (bbox height 0.30) — darts leave just above the deck
+ * The shot events terminate on the target's rendered body centre (D36 law),
+ * so only the launch point needs a model-derived number.
+ */
+const RAIL_MUZZLE = Object.freeze({
+  1: Object.freeze({ y: 1.0, z: 1.4 }),
+  2: Object.freeze({ y: 1.3, z: 1.55 }),
+  3: Object.freeze({ y: 1.5, z: 1.55 }),
+});
+const DOOM_MUZZLE = Object.freeze({
+  1: Object.freeze({ y: 1.05, z: 1.5 }),
+  2: Object.freeze({ y: 1.15, z: 1.65 }),
+  3: Object.freeze({ y: 1.6, z: 1.75 }),
+});
+const FIRE_MUZZLE = Object.freeze({
+  1: Object.freeze({ y: 0.8, z: 1.52 }),
+  2: Object.freeze({ y: 0.9, z: 1.71 }),
+  3: Object.freeze({ y: 1.0, z: 1.93 }),
+});
+const DART_MUZZLE_Y = 0.55;
+
 function normalizeAngle(a) {
   const TAU = Math.PI * 2;
   return ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
@@ -100,6 +160,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
   const towerState = new Map(); // structure key → { cd, aim, pitch }
   const bossState = new Map(); // boss uid → timer bag
   const shells = []; // mortar shells in flight { t, flightS, ... }
+  const fireShells = []; // D54: fire-cannon shells in flight { target, burn payload }
   const pending = []; // events awaiting drainEvents()
 
   /**
@@ -137,10 +198,24 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
     return { x: s.x, y: (s.rec ? s.rec.y : 0) + m.y, z: s.z + m.z };
   }
 
-  /** D36: the arc coil's discharge point (tile top + the published height). */
+  /** D36: the arc coil's discharge point (tile top + this). */
   function arcMuzzle(s) {
     return { x: s.x, y: (s.rec ? s.rec.y : 0) + ARC_MUZZLE_Y, z: s.z };
   }
+
+  /** D54 (§4.9): the v2 towers' launch points, tile top + the B4 geometry. */
+  const towerMuzzle = (s, table, fallback) => {
+    const m = table[s.level] ?? table[1] ?? fallback;
+    return { x: s.x, y: (s.rec ? s.rec.y : 0) + m.y, z: s.z + (m.z ?? 0) };
+  };
+  const railMuzzle = (s) => towerMuzzle(s, RAIL_MUZZLE, RAIL_MUZZLE[1]);
+  const fireMuzzle = (s) => towerMuzzle(s, FIRE_MUZZLE, FIRE_MUZZLE[1]);
+  const doomMuzzle = (s) => towerMuzzle(s, DOOM_MUZZLE, DOOM_MUZZLE[1]);
+  const dartMuzzle = (s) => ({ x: s.x, y: (s.rec ? s.rec.y : 0) + DART_MUZZLE_Y, z: s.z });
+
+  /** The target's rendered body centre on its own (no structure context) —
+   *  the burn flames anchor here (D36 law, same provider the shots use). */
+  const bodyAt = (e) => ({ x: e.x, y: targetYOf ? targetYOf(e) : 0, z: e.z });
 
   /**
    * P7 external damage multiplier hook (§4.7 War Bloom: "towers within 4
@@ -224,7 +299,7 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
   }
 
   // ------------------------------------------------------------------
-  // The five firing behaviours (§4.3 Special column)
+  // The firing behaviours (§4.3 Special column)
   // ------------------------------------------------------------------
 
   /** Frost Spire: AoE pulse around the target, chill (§4.5 slow law), L3 freeze. */
@@ -367,51 +442,171 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
   }
 
   // ------------------------------------------------------------------
-  // Ember Vent — the ground-fire field (§4.3; no projectile, no target)
+  // D54 v2 towers — Rail Gun / Fire Cannon / Doom Cannon / Dart Thrower
   // ------------------------------------------------------------------
 
-  function stepEmberCells(dt, enemies) {
-    const c = TOWERS.ember_vent.combat;
-    const vents = [];
-    for (const s of structures.structures()) {
-      if (s.broken || s.hp <= 0 || s.towerId !== 'ember_vent') continue;
-      vents.push(s);
+  /**
+   * Rail Gun (D54, §4.3): single-target charge-then-hitscan. The visible
+   * charge is `chargeS` long and sits INSIDE the 1/rate cadence, so the
+   * published rate is preserved exactly (charge + remainder = 1/rate).
+   * Level-controlled by the same rate aura as every other tower.
+   */
+  function stepRail(s, st, enemies, dt, fireMul) {
+    const c = TOWERS.railgun.combat;
+    const lvl = s.level - 1;
+    if (st.charge > 0) {
+      // Charging: the aim tracks the locked target; the tell is on screen
+      // (fx draws the growing glow at the muzzle).
+      if (st.chargeTarget) st.aim = Math.atan2(st.chargeTarget.z - s.z, st.chargeTarget.x - s.x);
+      st.charge -= dt * fireMul;
+      if (st.charge > 1e-6) return;
+      st.charge = 0;
+      st.cd = Math.max(0, 1 / c.rate[lvl] - c.chargeS);
+      const t = st.chargeTarget;
+      st.chargeTarget = null;
+      if (!t || t.dead || !t.targetable) return; // fizzle: the target left the field
+      const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
+      damageEnemy(t, dmg, { x: s.x, z: s.z }, 'tower');
+      emit({
+        kind: 'rail_shot', visual: SHOT_VISUALS.rail_shot,
+        towerId: s.towerId, level: s.level, key: s.key,
+        from: railMuzzle(s), to: shotTo(s, t), lifeS: c.beamS,
+      });
+      return;
     }
+    st.cd = Math.max(0, (st.cd ?? 0) - dt * fireMul);
+    if (st.cd > 1e-6) return;
+    const t = nearestTarget(s.x, s.z, c.range[lvl], enemies);
+    if (!t) {
+      st.cd = 0; // idle-ready: no target
+      return;
+    }
+    st.chargeTarget = t;
+    st.charge = c.chargeS;
+    st.aim = Math.atan2(t.z - s.z, t.x - s.x);
+    emit({
+      kind: 'rail_charge', visual: SHOT_VISUALS.rail_charge,
+      towerId: s.towerId, level: s.level, key: s.key,
+      from: railMuzzle(s), to: shotTo(s, t), chargeS: c.chargeS,
+    });
+  }
+
+  /** Fire Cannon (D54, §4.3): lobbed burning shell. Impact damage + a burn
+   *  status that persists after the target leaves range, refreshes on the
+   *  next hit and never stacks. Flames are drawn by stepBurns(). */
+  function fireFire(s, st, enemies) {
+    const c = TOWERS.firecannon.combat;
+    const lvl = s.level - 1;
+    const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
+    if (!target) return false;
+    st.cd = 1 / c.rate[lvl];
+    const aura = 1 + auraBonus(s.x, s.z);
+    const mul = shotMul(s.x, s.z);
+    const from = fireMuzzle(s);
+    fireShells.push({
+      t: 0, flightS: c.shellS, target, from, to: shotTo(s, target),
+      dmg: c.dmg[lvl] * aura * mul,
+      burnDps: c.burnDps[lvl] * aura * mul, // refresh-REPLACES, never adds
+      burnS: c.burnS[lvl],
+      towerId: s.towerId, level: s.level, key: s.key,
+    });
+    emit({
+      kind: 'fire_shell', visual: SHOT_VISUALS.fire_shell,
+      towerId: s.towerId, level: s.level, key: s.key,
+      from, to: shotTo(s, target), flightS: c.shellS,
+    });
+    return true;
+  }
+
+  /** Doom Cannon (D54, §4.3): one target, one enormous hit, very slow. */
+  function fireDoom(s, st, enemies) {
+    const c = TOWERS.doomcannon.combat;
+    const lvl = s.level - 1;
+    const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
+    if (!target) return false;
+    st.cd = 1 / c.rate[lvl];
+    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
+    damageEnemy(target, dmg, { x: s.x, z: s.z }, 'tower');
+    emit({
+      kind: 'doom_shot', visual: SHOT_VISUALS.doom_shot,
+      towerId: s.towerId, level: s.level, key: s.key,
+      from: doomMuzzle(s), to: shotTo(s, target),
+    });
+    return true;
+  }
+
+  /** Dart Thrower (D54, §4.3): piercing darts — FULL damage to every enemy
+   *  lined up along the tower→target line, nearest-first, capped at
+   *  pierce[level] (3/4/5). No falloff. */
+  function fireDart(s, st, enemies) {
+    const c = TOWERS.dartthrower.combat;
+    const lvl = s.level - 1;
+    const target = nearestTarget(s.x, s.z, c.range[lvl], enemies);
+    if (!target) return false;
+    const len = Math.hypot(target.x - s.x, target.z - s.z) || 1e-9;
+    const ux = (target.x - s.x) / len;
+    const uz = (target.z - s.z) / len;
+    const cap = c.pierce[lvl];
+    const lined = [];
+    for (const e of enemies) {
+      if (!usable(e)) continue;
+      const dx = e.x - s.x;
+      const dz = e.z - s.z;
+      const along = dx * ux + dz * uz; // distance down the dart line
+      if (along <= 0 || along > c.range[lvl]) continue;
+      const lateral = Math.abs(dx * uz - dz * ux); // offset from the line
+      if (lateral > c.pierceM) continue;
+      lined.push({ e, along });
+    }
+    if (!lined.length) return false;
+    lined.sort((a, b) => a.along - b.along);
+    const pierced = lined.slice(0, cap);
+    st.cd = 1 / c.rate[lvl];
+    const dmg = c.dmg[lvl] * (1 + auraBonus(s.x, s.z)) * shotMul(s.x, s.z);
+    const from = dartMuzzle(s);
+    const segs = [];
+    for (const { e } of pierced) {
+      segs.push({ from, to: shotTo(s, e) });
+      damageEnemy(e, dmg, { x: s.x, z: s.z }, 'tower'); // full damage, every pierced enemy
+    }
+    emit({
+      kind: 'dart_shot', visual: SHOT_VISUALS.dart_shot,
+      towerId: s.towerId, level: s.level, key: s.key,
+      segs, hits: pierced.length, cap,
+    });
+    return true;
+  }
+
+  /** §4.3 burn law (D54/D55): persistent, refresh-only, no stack, VISIBLE.
+   *  The status is per enemy — it keeps ticking wherever the target walks,
+   *  and each burning target emits burn_flame at the published cadence so
+   *  the flames are drawn ON it (owner law 2026-12-14). */
+  function stepBurns(dt, enemies) {
+    const c = TOWERS.firecannon.combat;
     for (const e of enemies) {
       if (e.dead) continue;
-      let inCell = false;
-      let ventLvl = 0;
-      let ventRef = null;
-      if (e.type !== FLYER) {
-        // "useless vs flyers" — the fire is on the ground.
-        for (const s of vents) {
-          if (Math.hypot(e.x - s.x, e.z - s.z) <= c.range) {
-            inCell = true;
-            if (s.level >= ventLvl) {
-              ventLvl = s.level;
-              ventRef = s;
-            }
-          }
-        }
+      if (!(e.burnT > 1e-6)) {
+        if (e.burnT !== 0) { e.burnT = 0; e.burnDps = 0; }
+        continue;
       }
-      if (inCell) {
-        e.burnT = c.burnS; // "refreshes in cell"
-        e.burnDps = c.dmg[ventLvl - 1] * shotMul(ventRef.x, ventRef.z); // War Bloom hook
-        e._emberIn = true;
-        e._emberLvl = ventLvl; // remember the level: the scorch tail on exit uses it
-      } else if (e._emberIn) {
-        // Left the cell: L1–L2 the burn ends with the fire; L3 scorch clings.
-        e._emberIn = false;
-        const scorch = c.scorchS[(e._emberLvl ?? 1) - 1];
-        e.burnT = scorch ? scorch : 0;
+      e.burnT -= dt;
+      damageEnemy(e, e.burnDps * dt); // ground fire: no facing, no source pos
+      if (e.dead) {
+        e.burnT = 0;
+        e.burnDps = 0;
+        continue;
       }
-      if (e.burnT > 1e-6) { // same float-residue epsilon as the fire cooldown
-        e.burnT -= dt;
-        damageEnemy(e, e.burnDps * dt); // ground fire: no facing, no source pos
-        if (e.burnT <= 1e-6) {
-          e.burnT = 0;
-          e.burnDps = 0;
-        }
+      e.burnFlameT = (e.burnFlameT ?? 0) - dt;
+      if (e.burnFlameT <= 1e-6) {
+        e.burnFlameT = c.flameIntervalS;
+        emit({
+          kind: 'burn_flame', visual: SHOT_VISUALS.burn_flame,
+          enemy: e.uid, at: bodyAt(e), sec: Math.max(e.burnT, 0),
+        });
+      }
+      if (e.burnT <= 1e-6) {
+        e.burnT = 0;
+        e.burnDps = 0;
       }
     }
   }
@@ -601,19 +796,25 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
       liveKeys.add(s.key);
       if (s.broken || s.hp <= 0) continue;
       const c = TOWERS[s.towerId].combat;
-      if (c.rate == null) continue; // Barricade / Beacon / Ember: no shots
+      if (c.rate == null) continue; // Barricade / Beacon: no shots
       let st = towerState.get(s.key);
       if (!st) {
-        st = { cd: 0, aim: null, pitch: 0 };
+        st = { cd: 0, aim: null, pitch: 0, charge: 0, chargeTarget: null };
         towerState.set(s.key, st);
       }
       if (s.disabledT > 0) {
         s.disabledT -= dt; // root-grabbed: silent, no fire, no charge banking
         continue;
       }
+      const fireMul = rateMulAt(s.x, s.z, enemies);
+      // D54: the Rail Gun runs its own two-phase cycle (charge → discharge).
+      if (s.towerId === 'railgun') {
+        stepRail(s, st, enemies, dt, fireMul);
+        continue;
+      }
       // Bolt traverse runs every tick, even while the cooldown recovers.
       const boltAim = s.towerId === 'bolt_turret' ? trackBolt(s, st, enemies, dt) : null;
-      st.cd -= dt * rateMulAt(s.x, s.z, enemies);
+      st.cd -= dt * fireMul;
       // 1e-6 s epsilon: a fixed-step cooldown can land +5e-17 above zero
       // after n×dt ticks (float residue); without it the turret silently
       // skips a whole tick of fire (G8 D20 shot-count caught this).
@@ -623,6 +824,9 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
       else if (s.towerId === 'bolt_turret') fired = fireBolt(s, st, enemies, boltAim);
       else if (s.towerId === 'mortar') fired = fireMortar(s, st, enemies);
       else if (s.towerId === 'arc_coil') fired = fireArc(s, st, enemies);
+      else if (s.towerId === 'firecannon') fired = fireFire(s, st, enemies);
+      else if (s.towerId === 'doomcannon') fired = fireDoom(s, st, enemies);
+      else if (s.towerId === 'dartthrower') fired = fireDart(s, st, enemies);
       if (!fired) st.cd = 0; // idle-ready: no target (or still traversing)
     }
 
@@ -644,7 +848,32 @@ export function createTowerCombat({ structures, onEvent = null, onSummon = null,
       });
     }
 
-    stepEmberCells(dt, enemies);
+    stepBurns(dt, enemies); // D54/D55: the Fire Cannon's persistent burn + flames
+
+    // D54: fire-cannon shells resolve on their (short) lob — impact damage,
+    // then the burn REFRESHES on the locked target (never stacks).
+    for (let i = fireShells.length - 1; i >= 0; i--) {
+      const sh = fireShells[i];
+      sh.t += dt;
+      if (sh.t < sh.flightS) continue;
+      fireShells.splice(i, 1);
+      emit({
+        kind: 'fire_impact', visual: SHOT_VISUALS.fire_impact,
+        towerId: sh.towerId, level: sh.level, key: sh.key,
+        at: { x: sh.to.x, z: sh.to.z }, r: 1.2,
+      });
+      const t = sh.target;
+      if (!t || t.dead || !t.targetable) continue; // the target left the field mid-flight
+      damageEnemy(t, sh.dmg, { x: sh.from.x, z: sh.from.z }, 'tower');
+      if (t.dead) continue;
+      t.burnT = sh.burnS; // refresh the timer…
+      t.burnDps = sh.burnDps; // …and REPLACE the dps (no stack)
+      t.burnFlameT = 0; // flames start on the next burn tick
+      emit({
+        kind: 'burn_flame', visual: SHOT_VISUALS.burn_flame,
+        enemy: t.uid, at: bodyAt(t), sec: sh.burnS,
+      });
+    }
 
     for (const e of enemies) {
       if (!e.dead && e.boss) stepBossMechanics(e, dt, enemies);

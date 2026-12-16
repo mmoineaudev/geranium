@@ -9,7 +9,8 @@
 // Controls (§1.2): TD — WASD/drag pan, wheel zoom clamped 30–120 m;
 // FPS — pointer-lock mouse look (the lock rides the Tab keydown gesture);
 // P — time stop (§1.10): the sim clock (view/sim-clock.js) freezes while
-// camera, UI and the builder stay live; 1–7 arm tower ghosts, H toggles the
+// camera, UI and the builder stay live; 1–0 arm tower ghosts (ten slots,
+// D54/D55), H toggles the
 // hammer, LMB places/upgrades, RMB cancels (§1.5, P4); Enter rings the wave
 // (§1.2: "ring the wave from anywhere" — P5 wires it to the wave director;
 // the 60 s dusk → night flow of D12 lands with P7). G7 gates the three-free
@@ -346,7 +347,10 @@ const TOWER_COLORS = {
   arc_coil: 0x7de8d8,
   barricade: 0xb07941,
   amber_beacon: 0xffb347,
-  ember_vent: 0xff6a3d,
+  railgun: 0xbfe9ff,
+  firecannon: 0xff8a2a,
+  doomcannon: 0xd9402f,
+  dartthrower: 0xd8c8ff,
 };
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1); // shared; meshes scale it
@@ -410,7 +414,7 @@ let tipLock = false;
 let tipTimer = 0;
 
 const REASON_TEXT = {
-  road_restricted: 'road — Barricade / Ember Vent only (D8)',
+  road_restricted: 'road — the Barricade is the only road buildable (D55)',
   water: 'water',
   prop: 'prop in the way',
   slope: 'too steep (slope > 30°)',
@@ -489,10 +493,11 @@ const fmtNum = (x) => String(Math.round(x * 100) / 100);
 
 /**
  * Display stats of a tower at a level (1–3), ALL read from the §4.3 catalog:
- *   dps   — dmg × rate per level; rate-less towers (Ember Vent: its Dmg
- *           column IS the burn dps) report the dmg cell; non-attackers
- *           (Barricade, Amber Beacon) report null.
- *   range — per-level array, or the scalar cell (Ember Vent "1 cell").
+ *   dps   — dmg × rate per level, plus the Fire Cannon's burn dps (its §4.3
+ *           Dmg column is "impact + N/s burn", so the sustained figure is
+ *           impact × rate + burn); non-attackers (Barricade, Amber Beacon)
+ *           report null.
+ *   range — per-level array (every tower publishes a per-level range).
  *   hp    — per-level HP (D14).
  *   upg   — the incremental hammer cost of the NEXT level (costs[level]),
  *           null at L3.
@@ -501,7 +506,7 @@ function towerDisplayStats(towerId, level) {
   const t = TOWERS[towerId];
   const c = t.combat;
   const l = Math.max(0, Math.min(HAMMER_MAX_LEVEL - 1, level - 1));
-  const dps = c.dmg == null ? null : c.rate == null ? c.dmg[l] : c.dmg[l] * c.rate[l];
+  const dps = c.dmg == null ? null : c.rate == null ? c.dmg[l] : c.dmg[l] * c.rate[l] + (c.burnDps?.[l] ?? 0);
   const range = c.range == null ? null : Array.isArray(c.range) ? c.range[l] : c.range;
   return {
     dps,
@@ -532,14 +537,15 @@ function buildPaletteDom() {
     b.dataset.tower = id;
     const key = document.createElement('span');
     key.className = 'pslotkey';
-    key.textContent = String(i + 1);
+    // §1.2 keys 1–0: slot 10 is the `0` key (ten slots, D54/D55).
+    key.textContent = String((i + 1) % 10);
     const name = document.createElement('span');
     name.textContent = t.name;
     const cost = document.createElement('span');
     cost.className = 'pslotcost';
     cost.textContent = `${t.costs[0]}`;
     b.append(key, name, cost);
-    // Click = arm the ghost (§1.2 keys 1–7 do the same; the slot mirrors it).
+    // Click = arm the ghost (§1.2 keys 1–0 do the same; the slot mirrors it).
     b.addEventListener('click', () => {
       if (!builder) return;
       releaseTipLock();
@@ -2260,7 +2266,7 @@ function setupWave15Scene() {
   updateWaveHud();
   updateBuildHud();
   console.log(
-    `[setup] wave-15 stress scene: ${setupInfo.towersPlaced.length}/7 towers, wave running`,
+    `[setup] wave-15 stress scene: ${setupInfo.towersPlaced.length}/${TOWER_ORDER.length} towers, wave running`,
   );
 }
 
@@ -2483,7 +2489,7 @@ window.addEventListener('resize', () => {
 // steals it; pointer lock wants a user gesture, so the request rides this
 // keydown when the flight heads to FPS (mouse look live mid-flight, §1.10).
 // P: time stop (§1.10) — the sim clock freezes, camera/UI/build stay live.
-// 1–7 / H: build palette + hammer (§1.2/§1.5, P4) — the builder is live in
+// 1–0 / H: build palette + hammer (§1.2/§1.5, P4) — the builder is live in
 // both views and through time stop (D11); it never reads the sim clock.
 window.addEventListener('keydown', (e) => {
   const action = KEY_BINDINGS[e.code];
@@ -2550,7 +2556,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     simClock.cycleSpeed();
     updateSpeedHud();
-  } else if (/^arm[1-7]$/.test(action)) {
+  } else if (/^arm\d+$/.test(action)) {
     e.preventDefault();
     if (builder) {
       releaseTipLock();

@@ -48,7 +48,7 @@ export const PAD_FLAT_M = 1.6;
 export const FACTORY_LAYOUT = [
   // --- the mouth: the crest battery directly above the D45 gate cave ------
   // A tight cluster on the 17 m shelf that overhangs the cave mouth: the
-  // stack, the ember vent, the slag heap and the pipe run that feeds them.
+  // stack, the vent, the slag heap and the pipe run that feeds them.
   { id: 'factory_chimney', x: 9, z: 186, rotY: 0, role: 'smokestack on the crest directly above the mouth' },
   { id: 'factory_vent', x: 5, z: 184, rotY: 0, role: 'lava vent at the stack’s foot' },
   { id: 'factory_slagpile', x: 11, z: 184, rotY: 0.4, role: 'slag heap beside the stack' },
@@ -60,24 +60,24 @@ export const FACTORY_LAYOUT = [
   // --- the south shoulder: the smelting line above the road --------------
   { id: 'factory_vat', x: 4, z: 196, rotY: Math.PI / 2, role: 'lava smelting vat on the south rim' },
   { id: 'factory_conveyor', x: 7, z: 197, rotY: -Math.PI / 2, role: 'incline feeding the road from the vat' },
-  { id: 'factory_vent', x: 5, z: 199, rotY: 0, role: 'ember vent at the conveyor’s foot' },
+  { id: 'factory_vent', x: 5, z: 199, rotY: 0, role: 'lava vent at the conveyor’s foot' },
   { id: 'factory_slagpile', x: 2, z: 199, rotY: 0.5, role: 'slag heap at the rim’s sea end' },
   { id: 'factory_scaffold', x: 5, z: 203, rotY: 0.2, role: 'second scaffold over the south yard' },
   { id: 'factory_tank', x: 9, z: 201, rotY: Math.PI / 2, role: 'storage tank by the south ramp' },
   // --- the descent: plant stacked along the road's south bank -------------
-  { id: 'factory_vent', x: 12, z: 199, rotY: 0, role: 'ember vent on the descent’s first terrace' },
+  { id: 'factory_vent', x: 12, z: 199, rotY: 0, role: 'lava vent on the descent’s first terrace' },
   { id: 'factory_slagpile', x: 13, z: 201, rotY: 0.3, role: 'slag heap below the vent' },
   { id: 'factory_tank', x: 11, z: 202, rotY: Math.PI / 2, role: 'storage tank on the south shelf' },
   { id: 'factory_scaffold', x: 17, z: 203, rotY: 0.1, role: 'scaffold over the descent' },
   { id: 'factory_pipes', x: 18, z: 205, rotY: 0, role: 'pipe run along the lower shelf' },
   { id: 'factory_conveyor', x: 20, z: 203, rotY: Math.PI / 2, role: 'conveyor dropping toward the apron' },
-  { id: 'factory_vent', x: 23, z: 201, rotY: 0, role: 'ember vent at the apron’s foot' },
+  { id: 'factory_vent', x: 23, z: 201, rotY: 0, role: 'lava vent at the apron’s foot' },
   { id: 'factory_slagpile', x: 23, z: 203, rotY: 0.3, role: 'slag heap on the lower apron' },
   // --- the east apron: plant following the road down to the exit ---------
   { id: 'factory_conveyor', x: 24, z: 188, rotY: Math.PI / 2, role: 'apron conveyor feeding the tank' },
   { id: 'factory_tank', x: 23, z: 192, rotY: Math.PI / 2, role: 'storage tank on the east apron' },
   { id: 'factory_pipes', x: 26, z: 191, rotY: 0, role: 'pipe run along the apron' },
-  { id: 'factory_vent', x: 20, z: 200, rotY: 0, role: 'ember vent beside the descent' },
+  { id: 'factory_vent', x: 20, z: 200, rotY: 0, role: 'lava vent beside the descent' },
   { id: 'factory_slagpile', x: 30, z: 193, rotY: 0.4, role: 'slag pile at the corridor exit' },
 ];
 

@@ -857,7 +857,11 @@ function newManager(over = {}) {
         const id = TOWER_ORDER[i - 1];
         const t = TOWERS[id];
         const c = t.combat;
-        const dps = c.dmg == null ? '—' : String(c.rate == null ? c.dmg[0] : c.dmg[0] * c.rate[0]);
+        // D54: the tooltip's DPS is the SUSTAINED figure — impact × rate plus
+        // the Fire Cannon's burn dps (its §4.3 Dmg cell is "impact + N/s
+        // burn"); main.js rounds to 2 dp (fmtNum) — mirror that exactly.
+        const dpsRaw = c.dmg == null ? null : (c.rate == null ? c.dmg[0] : c.dmg[0] * c.rate[0]) + (c.burnDps?.[0] ?? 0);
+        const dps = dpsRaw == null ? '—' : String(Math.round(dpsRaw * 100) / 100);
         const range = c.range == null ? '—' : `${Array.isArray(c.range) ? c.range[0] : c.range} m`;
         const want =
           `${t.name} — cost ${t.costs[0]} coins · DPS ${dps} · range ${range} · HP ${t.hp[0]}` +
@@ -975,11 +979,19 @@ function newManager(over = {}) {
         // Barricade is catalog slot 5 (TOWER_ORDER).
         const slotNo = TOWER_ORDER.indexOf('barricade') + 1;
         await page.click(`#palette .pslot:nth-child(${slotNo})`);
-        await sleep(350); // a few frames: updatePalette's signature must turn over
-        const armedState = await page.evaluate(() => ({
-          armed: window.GERANIUM.buildArmed,
-          slotArmed: document.querySelectorAll('#palette .pslot.armed').length,
-        }));
+        // Poll (≤2 s) for the armed highlight: updatePalette runs per frame, so
+        // a software-GL frame hitch must not flake the assert — a highlight
+        // that never lands (a real zombie HUD) still fails on the timeout.
+        // Same pattern as the panel polls below.
+        let armedState = { armed: null, slotArmed: 0 };
+        for (let i = 0; i < 20; i++) {
+          armedState = await page.evaluate(() => ({
+            armed: window.GERANIUM.buildArmed,
+            slotArmed: document.querySelectorAll('#palette .pslot.armed').length,
+          }));
+          if (armedState.armed === 'barricade' && armedState.slotArmed === 1) break;
+          await sleep(100);
+        }
         if (armedState.armed !== 'barricade' || armedState.slotArmed !== 1) {
           fail(`[8e] palette click did not arm Barricade (armed=${armedState.armed}, highlighted=${armedState.slotArmed})`);
         } else {
@@ -991,8 +1003,24 @@ function newManager(over = {}) {
             valid: window.GERANIUM.aimValid,
           }));
           await page.mouse.click(screen.sx, screen.sy);
-          await sleep(200);
-          const placed = await page.evaluate(() => window.GERANIUM.buildCount);
+          // Poll (≤2 s) for the placement to land — the click handler is
+          // synchronous, but the probe read can race a frame under load.
+          let placed = 0;
+          for (let i = 0; i < 20; i++) {
+            placed = await page.evaluate(() => window.GERANIUM.buildCount);
+            if (placed >= 1) break;
+            await sleep(100);
+          }
+          if (placed < 1) {
+            const why = await page.evaluate(() => ({
+              aim: window.GERANIUM.aimTile,
+              valid: window.GERANIUM.aimValid,
+              reason: window.GERANIUM.aimReason,
+              armed: window.GERANIUM.buildArmed,
+              coins: window.GERANIUM.buildCoins,
+            }));
+            console.log(`  [8e] diagnostic — aim ${JSON.stringify(why.aim)} valid=${why.valid} reason=${why.reason} armed=${why.armed} coins=${why.coins}`);
+          }
           // V3-A: the contract here is "the aim is a LEGAL build tile and the
           // flow below runs on it", not "the pixel-exact tile under the
           // projection" — the aimed tile is adopted (and published) so the
@@ -3264,6 +3292,6 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 7 palette slots == the §4.3 catalog, all 7 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38/D52 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x3 → x4 → x5 → x1 (D52 amends D38), fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x3/x4/x5, 7 checkpoints byte-identical over 21 600 fixed steps at EVERY N — the shared probe G7 [10] runs), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), the HUD speed BUTTON cycles x1–x5 in both views on the real click path + TD → FPS resets to x1 (FPS → TD keeps it) + the D51 wave buttons answer on the real click path ([12i]), zero console errors, §1.10 constants match the doc, V2-F (D49/D50): orbit core reproduces the P3 nadir boot pose bit-exactly, elevation clamps hold exactly at 20°/85° under Node + real-drag abuse, azimuth free 360° wrapped + finite, pan screen-relative at any azimuth, drag-pan foreshortens 1/sin(el), §1.2 Mouse/Right-click + D49/D50 drift alarms clear; under chromium: RMB orbits in TD with zero scope cross-talk, D50 body at the player feet with the draw-call delta on toggle == its mesh count and hidden in FPS, the scope chain end-to-end (shop open releases the pointer lock, the real Buy click auto-equips the Longlook, RMB hold fov 60→15 + sight overlay, RMB drag in FPS never orbits, release restores), the placement range ring scales from the §4.3 catalog combat.range[0] and hides on cancel, health bars: none at full HP / bar on first damage (tower via the real damageStructure path, mob in a live wave, boss kind wide bar), zero console errors.',
+  '\nG5 VIEWS: GREEN — Tab flight 0.4 s ± 0.05 both directions (60 + 30 fps, mid-flight reversal, exact landings), zoom clamps hold exactly at 30 m and 120 m, TD rig pans/clamps per §1.2, time stop freezes the sim tick across a 5 s window while render + camera stay live, D25 help overlay: F1 → toggleHelp on the one physical-code map (H stays hammer), menu freeze holds across 300-frame windows in both views with render + camera live, F1/Esc close resumes ticks, D27 HUD under real chromium: 10 palette slots (D54/D55) == the §4.3 catalog, all 10 hover tooltips recomputed cell-by-cell (name, cost, DPS, range, HP, upgrade price), wave preview visible during DAY == waveRow(1), income/seed readout == seedsAtDawn + day.js forage, selected-tower panel on both feeds (hammer aim + TD click) == the catalog for a real placed tower, D33 viewmodel grip-axis proof: all 5 viewmodels point along the camera look under the real scene graph (dot(grip→muzzle, look) = 1.000, muzzle end deeper than grip end, real Q cycling), D35 enterable interior through the real F path (wall standoffs 3.40/2.40 m, shop reachable inside, render-target swap, emissive-only lights, loop-frame pixel law — the owner view, nothing snapped), D43 door-only entry: the measured shell blocks all four faces on the real kernel (zero overlapping frames, jump cannot clear the 6 m band), the real W walk is stopped at the facade, the door walk-up ends inside the trigger, F admits, D36 tracer linkage across an elevation delta (endpoint error ≈ 0 m on the frozen fixture, Moth instance matrix == the fly law, bolt head pitch == −pitchOf, screenshot evidence), D38/D52 sim speed: KeyV → cycleSpeed on the one physical-code map + §1.2 row drift alarm, cycle x1 → x2 → x3 → x4 → x5 → x1 (D52 amends D38), fixed-tick substep laws (tick +N·frames, simTime += N·dt exact), P-precedence at x5 (300/300 zero returns), determinism on the real wave core (x1 vs x3/x4/x5, 7 checkpoints byte-identical over 21 600 fixed steps at EVERY N — the shared probe G7 [10] runs), real V path + HUD chip in chromium, tick ratio exact in BOTH views (TD x5, FPS x2), the HUD speed BUTTON cycles x1–x5 in both views on the real click path + TD → FPS resets to x1 (FPS → TD keeps it) + the D51 wave buttons answer on the real click path ([12i]), zero console errors, §1.10 constants match the doc, V2-F (D49/D50): orbit core reproduces the P3 nadir boot pose bit-exactly, elevation clamps hold exactly at 20°/85° under Node + real-drag abuse, azimuth free 360° wrapped + finite, pan screen-relative at any azimuth, drag-pan foreshortens 1/sin(el), §1.2 Mouse/Right-click + D49/D50 drift alarms clear; under chromium: RMB orbits in TD with zero scope cross-talk, D50 body at the player feet with the draw-call delta on toggle == its mesh count and hidden in FPS, the scope chain end-to-end (shop open releases the pointer lock, the real Buy click auto-equips the Longlook, RMB hold fov 60→15 + sight overlay, RMB drag in FPS never orbits, release restores), the placement range ring scales from the §4.3 catalog combat.range[0] and hides on cancel, health bars: none at full HP / bar on first damage (tower via the real damageStructure path, mob in a live wave, boss kind wide bar), zero console errors.',
 );
 process.exit(0);

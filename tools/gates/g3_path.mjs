@@ -162,8 +162,8 @@ for (let z = 0; z < grid; z++) {
 }
 
 // ---------------------------------------------------------------------------
-// [3] Buildable mask excludes path tiles; D8 flags exactly two road-placeable
-//     structure types (Barricade, Ember Vent).
+// [3] Buildable mask excludes path tiles; D8/D55 flags exactly ONE
+//     road-placeable structure type (the Barricade).
 // ---------------------------------------------------------------------------
 {
   let onPath = 0;
@@ -174,11 +174,11 @@ for (let z = 0; z < grid; z++) {
   else ok('buildable mask excludes every path tile');
 
   const rp = [...meta.roadPlaceable].sort();
-  const want = ['barricade', 'ember_vent'];
-  if (rp.length !== 2 || rp[0] !== want[0] || rp[1] !== want[1]) {
-    fail(`roadPlaceable = ${JSON.stringify(meta.roadPlaceable)} (want exactly ${JSON.stringify(want)})`);
+  const want = ['barricade'];
+  if (rp.length !== 1 || rp[0] !== want[0]) {
+    fail(`roadPlaceable = ${JSON.stringify(meta.roadPlaceable)} (want exactly ${JSON.stringify(want)} — D55)`);
   } else {
-    ok('D8: exactly two road-placeable types — barricade, ember_vent');
+    ok('D8/D55: exactly ONE road-placeable type — the Barricade');
   }
 
   let buildable = 0;
@@ -734,5 +734,5 @@ if (failures > 0) {
   console.log(`\nG3 PATH: RED — ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8 pair exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds, D34 central mountain off-path (peak = visual max, footprint ≥ 30 m from the centreline), D67 turn law v3 (≥6 sharp + ≥8 moderate, irregular), D67 river continuity (mountain→sea, monotone, one walkable ford, water mask to the sea).');
+console.log('\nG3 PATH: GREEN — corridor one walkable component gate→cottage, all path tiles walkable, buildable excludes road (D8/D55 road law exact), collision kernel rests/blocks/never tunnels, D26 serpentine sinuosity ≥ 2.0, D29 full-penetration coverage ≥ 25 % + four quadrants used, D29 stepped band rides the authored profile, D28 flush invariant holds, D34 central mountain off-path (peak = visual max, footprint ≥ 30 m from the centreline), D67 turn law v3 (≥6 sharp + ≥8 moderate, irregular), D67 river continuity (mountain→sea, monotone, one walkable ford, water mask to the sea).');
 process.exit(0);

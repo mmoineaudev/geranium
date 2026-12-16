@@ -122,8 +122,9 @@ export function createEnemy(typeId, wave, opts = {}) {
     slowPct: 0, // applied slows (Frost chill lands with P6 combat)
     slowT: 0, // slow remaining seconds (0 = until cleared)
     freezeT: 0, // Frost L3 freeze: >0 = frozen solid, no move/chew/attack
-    burnT: 0, // Ember burn remaining seconds (towers/combat.js ticks it)
-    burnDps: 0,
+    burnT: 0, // Fire Cannon burn remaining seconds (towers/combat.js ticks it)
+    burnDps: 0, // …and the dps the burn REPLACES on each refresh (no stack)
+    burnFlameT: 0, // cadence of the burn_flame tells (BURN VISIBILITY law)
     frostHits: 0, // Frost L3 "5th hit freezes" — per-target counter
     speedMul: 1, // Mole resurface burst / Geranium bloom (§4.6)
     dist: opts.dist ?? 0, // arc length along the corridor
@@ -178,6 +179,7 @@ export function createBoss(bossId, wave, opts = {}) {
     freezeT: 0,
     burnT: 0,
     burnDps: 0,
+    burnFlameT: 0,
     frostHits: 0,
     speedMul: 1, // Geranium bloom sets 1.5 (§4.6); P5: Mole burst
     dist: opts.dist ?? 0,
