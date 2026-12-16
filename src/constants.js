@@ -31,7 +31,14 @@ export const TERRAIN_MAX_Y = 32;
 export const CHUNK_SIZE = 32; // §4.1: 32 × 32-voxel chunks → 144 chunks (G2)
 export const CHUNKS_PER_AXIS = ISLAND_GRID / CHUNK_SIZE; // 12
 export const CHUNK_COUNT = CHUNKS_PER_AXIS * CHUNKS_PER_AXIS; // 144
-export const CORRIDOR_LENGTH_M = 752; // §4.1: ≈752 m gate→cottage (D29 full-penetration topology; V2-A turny-path iteration 2026-12-14, owner verdict #2: 13 irregular turns — 4 sharp / 9 rounded — sinuosity 2.416× straight) <amber>
+// §4.1 Corridor row (D72 as built): ≈813 m gate→cottage full-penetration
+// route, sinuosity 2.612× straight — V3-A v3 rework (D67/D72): 813.1 m
+// authored / 881.1 m staircase walk, 30 waypoints, turn law v3 as built
+// 8 sharp (74–89°) + 11 moderate (32–66°) = 19 counted turns, coverage
+// 27.2 %, as-built relief bands 24/19/13/6 m + 32 m terrain ceiling.
+// Supersedes the V2-A 752.1 m geometry (D29's 1063 m before it); the D26/D29
+// floors stand. G2 pins |meta.corridorLengthM − this| ≤ 10 % (813.1 vs 813).
+export const CORRIDOR_LENGTH_M = 813;
 export const CORRIDOR_WIDTH_TILES = 3; // §4.8: corridor 3 tiles wide (D8)
 
 // --------------------------------------------------------------------------

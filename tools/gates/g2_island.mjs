@@ -8,7 +8,8 @@
 //        (sha256, three-way)
 //     2. committed data decodes through the game's own loader (island.js) and
 //        obeys the §4.8 laws (grid 384, sea y=0, terrain y∈[1,24], corridor
-//        ≈1063 m, D8 road-placeable law, D34 central mountain = visual max)
+//        ≈813 m (D67 v3 / D72 as built), D8 road-placeable law, D34 central
+//        mountain = visual max)
 //     2b. v2.0 redraft layout laws (D42–D46): the committed spawn-zone mask
 //        (D45 — gate + path origin inside, buildable-excluded, solid lava),
 //        the committed lantern anchors (D46 — legal ground, corridor 6 m min
