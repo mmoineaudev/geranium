@@ -196,7 +196,11 @@ export function rayHitTerrain(origin, dir, terrainY, maxT) {
  *                   upgrade law — G13 [13f])
  */
 export function createWeaponCore({ onEvent = null, terrainY = null, corridor = null, dmgMul = 1 } = {}) {
-  const owned = new Set(['pip']); // §1.7: "always in the pocket"
+  // D64 (V3-D): the pickaxe is the SIXTH owned slot and it is a TOOL — owned
+  // from the first frame with no purchase price and no ammo ("player should
+  // have a pickaxe as additional weapon"). Pip stays the starting weapon; Q
+  // cycles to the pickaxe like any other owned slot (G5 [9] proves all six).
+  const owned = new Set(['pip', 'pickaxe']);
   let current = 'pip';
   let dmgMulV = Number.isFinite(dmgMul) && dmgMul > 0 ? dmgMul : 1; // D58: Golden Geranium
   const loadout = new Map(); // weaponId → { level, mag, reserve }
@@ -260,6 +264,15 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
     }
     s.mag -= 1;
     cooldown = 1 / w.rate;
+    // D64 (V3-D): the pickaxe is a TOOL — one swing resolves a melee hit on
+    // an enemy inside the reach (S1 flagged default: PICKAXE_DMG damage; veto
+    // ⇒ dmg 0 and the swing still lands, so the world target law is intact).
+    // World targets (trees / ground voxels / placed cubes) are the pickaxe
+    // core's business (player/pickaxe.js) — the core only owns the enemy law.
+    if (w.tool) {
+      const event = toolSwing({ origin, dir, enemies });
+      return { ok: true, event };
+    }
 
     const dmgBase = dmgOf(current);
     const range = WEAPON_HITBOX.rangeM;
@@ -379,6 +392,59 @@ export function createWeaponCore({ onEvent = null, terrainY = null, corridor = n
     };
     if (onEvent) onEvent(event);
     return { ok: true, event };
+  }
+
+  /**
+   * D64/S1: one TOOL swing (the pickaxe). A melee hit on the nearest enemy
+   * inside the tool's reach along the aim ray — no spread, no pierce, no
+   * knockback, no splash (a tool never shoves, D10 stays a Geranium law).
+   * The event keeps the same shape as a shot so the FX layer and G8 read one
+   * contract; `kind: 'fps_swing'` tells the renderer it is a swing.
+   */
+  function toolSwing({ origin, dir }) {
+    const w = WEAPONS[current];
+    const s = loadout.get(current);
+    const d = norm3(dir);
+    const reach = w.reachM ?? WEAPON_HITBOX.rangeM;
+    const dmgBase = dmgOf(current);
+    let best = null;
+    for (const e of enemies) {
+      if (!e || e.dead) continue;
+      const h = rayHitEnemy(origin, d, e, terrainY, reach);
+      if (h && (!best || h.t < best.h.t)) best = { e, h };
+    }
+    let directDamage = 0;
+    let hitUid = null;
+    let headshot = false;
+    let end = {
+      x: origin.x + d.x * reach,
+      y: origin.y + d.y * reach,
+      z: origin.z + d.z * reach,
+    };
+    if (best) {
+      directDamage = damageEnemy(best.e, dmgBase, origin, 'fps');
+      hitUid = best.e.uid;
+      headshot = best.h.headshot;
+      end = { x: best.h.x, y: best.h.y, z: best.h.z };
+    }
+    const event = {
+      kind: 'fps_swing',
+      weapon: current,
+      level: s.level,
+      from: { x: origin.x, y: origin.y, z: origin.z },
+      aim: { origin: { ...origin }, dir: { x: d.x, y: d.y, z: d.z } },
+      reach,
+      to: end,
+      // Kept for the shared FX/event contract (one pellet = the swing).
+      pellets: [{ to: end, hitUid, headshot }],
+      knockbacks: [],
+      splash: null,
+      selfKnock: null, // D10: a swing is never a blast
+      directDamage,
+      t: clock,
+    };
+    if (onEvent) onEvent(event);
+    return event;
   }
 
   /** Begin a reload (draws from the reserve on completion). Fast Hands divides. */

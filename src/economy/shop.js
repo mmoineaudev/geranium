@@ -87,26 +87,31 @@ export function createShop({ builder, weapons }) {
 
   /** UI quote sheet — everything the shop panel renders, derived from §4.4. */
   function quotes() {
-    return Object.entries(WEAPONS).map(([id, w]) => {
-      const s = weapons.stateOf(id);
-      const owned = weapons.owned.has(id);
-      const room = w.reserveCap === Infinity ? 0 : w.reserveCap - s.reserve;
-      return {
-        id,
-        name: w.name,
-        owned,
-        level: s.level,
-        mag: s.mag,
-        reserve: s.reserve,
-        reserveCap: w.reserveCap,
-        buyCost: owned ? null : w.price,
-        upgCost: owned && w.upgCosts && s.level < 3 ? w.upgCosts[s.level - 1] : null,
-        resupplyCost: owned && room > 0 && w.ammoCPerRound != null
-          ? room * w.ammoCPerRound
-          : null,
-        resupplyRounds: room,
-      };
-    });
+    // D64 (V3-D): TOOLS are never for sale — the pickaxe is owned from the
+    // first frame with no purchase price, no ammo and no upgrades, so it has
+    // no row in the cottage shop (§4.4 stays the five firearms).
+    return Object.entries(WEAPONS)
+      .filter(([, w]) => !w.tool)
+      .map(([id, w]) => {
+        const s = weapons.stateOf(id);
+        const owned = weapons.owned.has(id);
+        const room = w.reserveCap === Infinity ? 0 : w.reserveCap - s.reserve;
+        return {
+          id,
+          name: w.name,
+          owned,
+          level: s.level,
+          mag: s.mag,
+          reserve: s.reserve,
+          reserveCap: w.reserveCap,
+          buyCost: owned ? null : w.price,
+          upgCost: owned && w.upgCosts && s.level < 3 ? w.upgCosts[s.level - 1] : null,
+          resupplyCost: owned && room > 0 && w.ammoCPerRound != null
+            ? room * w.ammoCPerRound
+            : null,
+          resupplyRounds: room,
+        };
+      });
   }
 
   return { buy, upgrade, resupply, quotes };

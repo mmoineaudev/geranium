@@ -215,6 +215,14 @@ export function createViewModelLayer({ scene, camera, modelLoader }) {
     const fwd = new THREE.Vector3();
     camera.getWorldDirection(fwd);
     muzzle.addScaledVector(fwd, 0.35);
+    // D64 (V3-D): a TOOL swing is not a shot — no tracer line, no splash.
+    // The pickaxe reads as a strike: the same short muzzle flash plus a
+    // contact spark at the aimed world point (the impact the swing resolved).
+    if (ev.kind === 'fps_swing') {
+      flash(muzzle);
+      if (ev.to) flash(ev.to); // contact spark at the struck cell
+      return;
+    }
     for (const p of ev.pellets) {
       tracer(muzzle, p.to);
     }

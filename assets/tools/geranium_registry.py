@@ -88,6 +88,10 @@ _ENTITIES = [
 ]
 _BOSSES = ["warden", "broodmother", "tunnelking", "frostrevenant", "geranium"]
 _VIEWMODELS = ["pip", "chatter", "thumper", "longlook", "geranium"]
+# B7 (SPEC D64, V3-D): the pickaxe viewmodel — the six-weapon Q cycle's sixth
+# slot. Same viewmodel class/cap as B2 (<= 1200 tris / <= 0.6 m); a TOOL, so
+# the row is needed_by V3-D and lands after the guns in the Q order.
+_TOOLS = ["pickaxe"]
 _PROPS = ["tree_pine", "tree_round", "tree_palm", "rock", "flower", "grass_tuft"]
 _PICKUPS = ["coin_stash", "buff_swift_roots", "buff_fast_hands",
             "buff_gold_tooth", "buff_extra_magazine", "buff_war_bloom"]
@@ -168,6 +172,9 @@ def all_entities():
         rows.append(_row("factory_%s" % name, "factory", "B6", "V3-C"))
     for name in _FACTORY_PROPS:
         rows.append(_row("factory_%s" % name, "factory_prop", "B6", "V3-C"))
+    # B7 (SPEC D64, V3-D): the pickaxe viewmodel — the sixth weapon slot.
+    for name in _TOOLS:
+        rows.append(_row("viewmodel_%s" % name, "viewmodel", "B7", "V3-D"))
     return rows
 
 

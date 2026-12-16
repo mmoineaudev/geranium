@@ -123,6 +123,7 @@ export function decodeIslandData(json) {
   const vIdx = (y, z, x) => (y * grid + z) * grid + x;
   const mIdx = (z, x) => z * grid + x;
   const inBounds = (x, z) => x >= 0 && x < grid && z >= 0 && z < grid;
+  let revision = 0; // D65: bumped by every runtime voxel edit (live-map version)
 
   const island = {
     schema: json.schema,
@@ -177,6 +178,31 @@ export function decodeIslandData(json) {
         : kind === 'spawn' ? spawnMask
         : buildableMask;
       return inBounds(x, z) ? m[mIdx(z, x)] : 0;
+    },
+    /**
+     * D65 (V3-D) — runtime ground edit: break ONE 1 m voxel of the decoded
+     * island in memory. The committed data/island.json is never rewritten
+     * (the file is loaded once at boot; a fresh boot is pristine by
+     * construction). The column-top cache and the surfaces mask follow the
+     * edit, so every reader (collision, aim, meshing, pathing) sees the same
+     * live map. Returns true when a solid voxel was actually removed.
+     */
+    removeVoxel(x, y, z) {
+      if (!inBounds(x, z) || y < 0 || y >= maxY) return false;
+      const idx = vIdx(y, z, x);
+      if (voxels[idx] === 0) return false;
+      voxels[idx] = 0;
+      // Column top cache: this column changed.
+      topCache.delete(z * grid + x);
+      // Walker surface follows the voxels (tunnel floors re-derive correctly:
+      // the helper is the same one the decoder uses).
+      if (surfaceMask) surfaceMask[mIdx(z, x)] = computeSurfaceY(voxels, grid, maxY, x, z);
+      revision++;
+      return true;
+    },
+    /** Live-map revision counter (bumped by every runtime voxel edit). */
+    get revision() {
+      return revision;
     },
   };
 

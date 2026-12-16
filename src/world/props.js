@@ -96,6 +96,9 @@ export function createProps({ scene, island, modelLoader, clearPads = null }) {
   const treeCells = new Set(); // "x,z" of every placed tree (spacing + propAt)
   const byKind = new Map(); // kind → placement count
   const placements = []; // { kind, x, z, y, rotY, scale }
+  // D64 (V3-D): the per-kind placement index of every tree, so a fell can
+  // zero exactly that instance across every material group of its kind.
+  const treeIndex = new Map(); // "x,z" → { kind, index }
 
   const nearLandmark = (x, z) =>
     Math.max(Math.abs(x - cot.x), Math.abs(z - cot.z)) <= COTTAGE_CLEAR_R ||
@@ -130,6 +133,8 @@ export function createProps({ scene, island, modelLoader, clearPads = null }) {
       taken.add(key);
       if (blocking) treeCells.add(key);
       const c = tileCenter(x, z);
+      const perKind = byKind.get(kind) ?? 0;
+      if (blocking) treeIndex.set(key, { kind, index: perKind });
       placements.push({
         kind,
         x: c.x,
@@ -192,8 +197,53 @@ export function createProps({ scene, island, modelLoader, clearPads = null }) {
     return treeCells.has(`${x},${z}`);
   }
 
+  // -------------------------------------------------------------------------
+  // D64 (V3-C/V3-D): TREE FELLING. The pickaxe core calls this on the fifth
+  // hit. The tree leaves the world by zeroing its instance in every material
+  // group of its kind (instanced meshes are never rebuilt per fell — one
+  // write, one draw call, G10 untouched) and clears its tile from the
+  // occupancy set, so the D8 build-block frees IMMEDIATELY (props.propAt is
+  // the builder's propAt) and the D68 reroute (V3-E) sees the tree gone.
+  // Session-scoped by construction: props are island-level and never rebuilt
+  // by a run restart, and the removed cell can never be felled again (no
+  // tree record left) — so the +50 credit also cannot repeat.
+  // -------------------------------------------------------------------------
+  const felledTiles = new Set(); // "x,z" — probe/diagnostic read
+  const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  function fellTree(x, z) {
+    const key = `${x},${z}`;
+    const rec = treeIndex.get(key);
+    if (!rec) return { ok: false, reason: 'no_tree' };
+    for (const im of meshes) {
+      if (im.userData.propKind !== rec.kind) continue;
+      im.setMatrixAt(rec.index, zeroMatrix);
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    }
+    treeIndex.delete(key);
+    treeCells.delete(key); // §1.5/D8: the tile is free for building again
+    felledTiles.add(key);
+    return { ok: true, kind: rec.kind, index: rec.index, meshes: writtenCount(meshes, rec.kind) };
+  }
+
+  /** How many instanced meshes carry this kind (diagnostic, not a law). */
+  function writtenCount(list, kind) {
+    let n = 0;
+    for (const im of list) if (im.userData.propKind === kind) n++;
+    return n;
+  }
+
   return {
     propAt,
+    fellTree,
+    /** Live tree occupancy set (D68 ground-obstacle read; do not mutate). */
+    treeTiles: () => treeCells,
+    /** Felled-tile log (D64 probes: one entry per felled tree, session-scoped). */
+    felledTiles: () => felledTiles,
+    get treesRemaining() {
+      return treeCells.size;
+    },
     get total() {
       return placements.length;
     },

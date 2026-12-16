@@ -298,7 +298,54 @@ export const BEACON_DAWN_INCOME = 10; // §1.6/§1.11: +10 coins at every dawn (
 // Pip's reserve is infinite (§1.7) — reserveCap Infinity, no resupply cost.
 // --------------------------------------------------------------------------
 
-export const WEAPON_ORDER = Object.freeze(['pip', 'chatter', 'thumper', 'longlook', 'geranium']);
+// --------------------------------------------------------------------------
+// D64/D65/D66 (V3-D) — the pickaxe cluster's laws. Every number a flagged
+// default (S1/S2/S3/S4) depends on lives here, so the owner's veto is a
+// one-line constant change and every reader (weapons core, pickaxe core,
+// gates, probes, HUD) agrees.
+// --------------------------------------------------------------------------
+
+/** S1 (flagged default): melee damage per swing on an enemy in reach.
+ *  Owner veto of S1 ⇒ 0 (a pure tool, zero enemy damage) — nothing else moves. */
+export const PICKAXE_DMG = 14;
+/** Swings per second (one swing = one hit on the aimed world target). */
+export const PICKAXE_RATE = 1.2;
+/** Swing reach: the melee/enemy hit radius AND the mining reach (m). */
+export const PICKAXE_REACH_M = 2.6;
+
+/** D64: five pickaxe hits fell a tree; the player is credited +50 coins once. */
+export const TREE_FELL_HITS = 5;
+export const TREE_FELL_COINS = 50;
+
+/** D65: three pickaxe hits break one 1 m ground cube; the cube is stored. */
+export const VOXEL_BREAK_HITS = 3;
+/** D66: mining a PLACED cube returns it to the inventory (same 3-hit law). */
+export const CUBE_MINE_HITS = 3;
+
+/** D66: placed building cubes — 1 m grid snap, purple, self-lit (S4). */
+export const CUBE_SIZE_M = 1;
+export const CUBE_HEX = 0xb026ff; // §4.9 accent family — the geranium violet
+export const CUBE_EMISSIVE_MUL = 1.55; // > 1 on the HDR target → bloom halo, still ZERO PointLights (S4)
+export const CUBE_MAX_PLACED = 512; // instanced-mesh capacity (one draw call, G10)
+/** D66: the cube's player-collision material id (never a terrain material). */
+export const CUBE_MAT_ID = 8;
+
+/** S2/S3 (flagged defaults): every land voxel above water is mineable —
+ *  path tiles INCLUDED (the OOB ruling bars BUILDING on the path, not mining);
+ *  water / riverbed voxels are unmineable. */
+export const VOXEL_MIN_MINEABLE_Y = 1; // y < 1 = sea/riverbed (below the water line)
+
+// D64 (V3-D): the pickaxe is the SIXTH owned-weapon slot — a TOOL, not a
+// purchased firearm: no purchase price, no ammo, owned from the first frame
+// ("player should have a pickaxe as additional weapon"). It keeps the sixth
+// position in the Q cycle so the D33 six-weapon grip-axis law (G5 [9]) covers
+// it with the five guns. The §4.4 catalog row and the "five weapons" count
+// references land with the S1 ruling; until then the tool's numbers live in
+// the PICKAXE_* block above (owner veto of S1 = one line: PICKAXE_DMG = 0).
+export const WEAPON_ORDER = Object.freeze(['pip', 'chatter', 'thumper', 'longlook', 'geranium', 'pickaxe']);
+
+/** Weapons the shop never quotes (D64: the pickaxe is not for sale). */
+export const TOOL_WEAPONS = Object.freeze(['pickaxe']);
 
 /** §4.1 weapon-upgrade law: +50 % damage per level, additive (L2, L3) — D57. */
 export const UPG_DMG_PER_LEVEL = 0.5;
@@ -352,6 +399,22 @@ export const WEAPONS = Object.freeze({
     splashDmg: 60, splashR: 3, // "120 direct + 60 splash r3" (§4.4)
     selfKnockR: 3, // "inside 3 m your own blast knocks you back" (§4.4 note)
     selfKnockM: 2.5, // <amber> shove distance (D10: a shove, never damage)
+  }),
+  // D64 (V3-D): the pickaxe — the sixth owned slot, a TOOL (tool: true). No
+  // price, no ammo (mag/reserve ∞: nothing to buy, nothing to reload — R is a
+  // no-op), no upgrades (§4.4 "—" columns). One swing = one melee hit on the
+  // aimed world target (tree / ground voxel / placed cube — player/pickaxe.js)
+  // and — S1 flagged default — PICKAXE_DMG melee damage on an enemy in reach.
+  // dps is the published S1 shape (dmg × rate) so the §4.4 DPS law covers the
+  // melee path exactly like the guns (G8 [10b], reach 2.6 m at point-blank).
+  pickaxe: Object.freeze({
+    name: 'Pickaxe', price: 0, // D64: no purchase price — owned from frame 1
+    dmg: PICKAXE_DMG, pellets: 1, rate: PICKAXE_RATE, dps: PICKAXE_DMG * PICKAXE_RATE, // S1 shape (dmg × rate)
+    mag: Infinity, reserveCap: Infinity, reloadS: 0,
+    ammoCPerRound: null, upgCosts: null, // §4.4 "—" both columns
+    spreadDeg: 0,
+    reachM: PICKAXE_REACH_M, // melee reach (S1): swings only land inside this
+    tool: true, // D64: not a firearm (shop skips it, no scope, no knockback)
   }),
 });
 

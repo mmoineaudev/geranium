@@ -74,6 +74,7 @@ import { createBuilder, SILHOUETTES, silhouetteFor } from '../../src/build/place
 import { createSimClock } from '../../src/view/sim-clock.js';
 import { KEY_BINDINGS, createKeyState, applyKeyCode } from '../../src/player/keys.js';
 import { decodeIslandData } from '../../src/world/island.js';
+import { createCubeStore, createPickaxe, checkCubePlacement } from '../../src/player/pickaxe.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -1078,6 +1079,104 @@ function makeRng(seed) {
     } else {
       ok(
         'barricade orientation (d): one law — ghost.js barricadeYawAt; place.js records rec.yaw; main.js ghost preview + placed mesh read it; the per-frame aim sync exempts the barricade',
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// [9] D66 (V3-D) — BUILDING CUBES extend the legality matrix. The pickaxe
+//     cluster's placement law (player/pickaxe.js — the exact core main.js
+//     runs) against the committed island: the owner's OOB ruling ("the path
+//     should be non buildable") is the first terrain law, water/spawn/prop/
+//     tower tiles refuse, a cube floats nowhere, and STACKING on a cube is
+//     accepted (stairs and shortcuts are the point).
+// ---------------------------------------------------------------------------
+{
+  const bad = [];
+
+  // Fixtures on the real island.
+  let pathTile = null;
+  let waterTile = null;
+  let spawnTile = null;
+  let groundTile = null;
+  for (let z = 1; z < grid - 1 && (!pathTile || !waterTile || !spawnTile || !groundTile); z++) {
+    for (let x = 1; x < grid - 1; x++) {
+      if (!pathTile && island.isPath(x, z) && island.heightAt(x, z) >= 1) pathTile = [x, z];
+      if (!waterTile && island.isWater(x, z)) waterTile = [x, z];
+      if (!spawnTile && island.isSpawnZone(x, z) && island.heightAt(x, z) >= 1) spawnTile = [x, z];
+      if (!groundTile && !island.isPath(x, z) && !island.isWater(x, z) && !island.isSpawnZone(x, z)
+        && island.heightAt(x, z) >= 2) groundTile = [x, z];
+    }
+  }
+  const missing = Object.entries({ pathTile, waterTile, spawnTile, groundTile })
+    .filter(([, v]) => !v)
+    .map(([k]) => k);
+  if (missing.length > 0) {
+    fail(`[9] cube matrix fixtures missing: ${missing.join(', ')}`);
+  } else {
+    const cubes = createCubeStore();
+    const pick = createPickaxe({
+      island,
+      cubes,
+      removeVoxel: (x, y, z) => island.removeVoxel(x, y, z),
+      credit: () => {},
+    });
+    const surf = island.surfaceY(groundTile[0], groundTile[1]); // the ground cell above the soil
+    const gx = groundTile[0];
+    const gz = groundTile[1];
+    const rows = [
+      ['path', pathTile[0], island.heightAt(pathTile[0], pathTile[1]), pathTile[1], {}, false, 'path_not_buildable'],
+      ['water', waterTile[0], Math.max(1, island.heightAt(waterTile[0], waterTile[1])), waterTile[1], {}, false, 'water'],
+      ['spawn', spawnTile[0], island.heightAt(spawnTile[0], spawnTile[1]), spawnTile[1], {}, false, 'spawn_zone'],
+      ['oob', -3, 4, 10, {}, false, 'oob'],
+      // A free-standing air cell with air below it — nothing to stand on.
+      ['floating', gx, surf + 6, gz, { propAt: null, towerAt: null }, false, 'floating'],
+      // The ground cell itself is placeable (no prop / tower / cube on it).
+      ['ground', gx, surf, gz, { propAt: null, towerAt: null }, true, null],
+      ['prop', gx, surf, gz, { propAt: () => true, towerAt: null }, false, 'prop'],
+      ['tower', gx, surf, gz, { propAt: null, towerAt: () => ({ towerId: 'bolt_turret' }) }, false, 'tower'],
+    ];
+    let checked = 0;
+    for (const [label, x, y, z, ctx, wantValid, wantReason] of rows) {
+      const r = checkCubePlacement(island, x, y, z, { cubes, ...ctx });
+      checked++;
+      if (r.valid !== wantValid || r.reason !== wantReason) {
+        bad.push(`${label}: got valid=${r.valid} reason=${r.reason}, want valid=${wantValid} reason=${wantReason}`);
+      }
+    }
+    // Stacking: a cube on the ground cell accepts a second cube on its top —
+    // and the SAME cell refuses a duplicate (one cube per cell).
+    pick.addInventory(2);
+    const first = pick.placeCube(gx, surf, gz);
+    if (!first.ok) bad.push(`stack: first cube refused (${first.reason})`);
+    const dup = pick.placeCube(gx, surf, gz);
+    if (dup.ok || dup.reason !== 'occupied') bad.push(`stack: duplicate cell accepted/other reason (${dup.reason})`);
+    const stacked = pick.placeCube(gx, surf + 1, gz);
+    if (!stacked.ok) bad.push(`stack: cube on a cube refused (${stacked.reason}) — stairs must be placeable`);
+    // Mining a placed cube returns it to the inventory (D66): swing straight
+    // down — the top cube of the stack is the first thing on the ray.
+    const invBefore = pick.inventory;
+    let recovered = null;
+    for (let i = 0; i < 3; i++) {
+      recovered = pick.swing({
+        origin: { x: gx + 0.5, y: surf + 4.5, z: gz + 0.5 },
+        dir: { x: 0, y: -1, z: 0 },
+      });
+    }
+    if (!(recovered && recovered.kind === 'cube' && recovered.broke)) {
+      bad.push(`mine-back: 3 swings did not break the placed cube (${recovered && recovered.kind}/${recovered && recovered.broke})`);
+    } else if (pick.inventory !== invBefore + 1) {
+      bad.push(`mine-back: inventory ${pick.inventory} ≠ ${invBefore} + 1`);
+    }
+    if (cubes.size !== 1) bad.push(`registry drift: ${cubes.size} cubes standing after the mine-back (want 1)`);
+
+    if (bad.length > 0) {
+      fail(`[9] D66 cube legality matrix: ${bad.join(' | ')}`);
+    } else {
+      ok(
+        `[9] D66 cube matrix: ${checked} cells — path (${pathTile}) REJECTED (owner OOB), water, spawn zone (D45), prop, tower, oob, ` +
+          `floating all refused; ground accepted; stacking on a cube accepted (stairs); one cube per cell; mining a placed cube returns it (3 hits)`,
       );
     }
   }

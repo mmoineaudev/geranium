@@ -995,13 +995,36 @@ function newManager(over = {}) {
         if (armedState.armed !== 'barricade' || armedState.slotArmed !== 1) {
           fail(`[8e] palette click did not arm Barricade (armed=${armedState.armed}, highlighted=${armedState.slotArmed})`);
         } else {
-          // Aim + place through the real build path.
+          // Aim + place through the real build path. V3-D hardening: poll for a
+          // STABLE aim (two consecutive reads agreeing) before clicking — a
+          // camera flight or a software-GL hitch moves the tile under a fixed
+          // cursor, and the old single read could click a tile the aim had
+          // already left. The assertion is unchanged (legal tile → placed).
           await page.mouse.move(screen.sx, screen.sy);
           await sleep(250);
-          const aim = await page.evaluate(() => ({
-            tile: window.GERANIUM.aimTile,
-            valid: window.GERANIUM.aimValid,
-          }));
+          let aim = null;
+          let prevAim = null;
+          for (let i = 0; i < 20; i++) {
+            const cur = await page.evaluate(() => ({
+              tile: window.GERANIUM.aimTile,
+              valid: window.GERANIUM.aimValid,
+              reason: window.GERANIUM.aimReason,
+            }));
+            if (
+              prevAim &&
+              cur.tile &&
+              prevAim.tile &&
+              cur.tile.x === prevAim.tile.x &&
+              cur.tile.z === prevAim.tile.z &&
+              cur.valid === prevAim.valid
+            ) {
+              aim = cur;
+              break;
+            }
+            prevAim = cur;
+            await sleep(100);
+          }
+          if (!aim) aim = prevAim ?? { tile: null, valid: null };
           await page.mouse.click(screen.sx, screen.sy);
           // Poll (≤2 s) for the placement to land — the click handler is
           // synchronous, but the probe read can race a frame under load.
@@ -1889,12 +1912,27 @@ function newManager(over = {}) {
       // F from the trigger enters — the door is the only way in (D43).
       await placePlayer(zone.cx, zone.cz);
       await sleep(250);
+      // F at the door trigger — the real key, then poll (frame-driven) for the
+      // interior render target. Note: lastRenderTarget flips on the next
+      // rendered frame, so a fixed sleep races the renderer under load (the
+      // pre-existing [10d] flake class). The D43 assertion is unchanged:
+      // inside === true AND the renderer is drawing the interior.
       await page.keyboard.press('KeyF');
-      await sleep(300);
-      const jEnt = await page.evaluate(() => ({
-        inside: window.GERANIUM.inside,
-        rt: window.GERANIUM.renderTarget,
-      }));
+      let jEnt = { inside: false, rt: null };
+      for (let i = 0; i < 40; i++) {
+        jEnt = await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() =>
+                  resolve({ inside: window.GERANIUM.inside, rt: window.GERANIUM.renderTarget }),
+                ),
+              );
+            }),
+        );
+        if (jEnt.inside && jEnt.rt === 'interior') break;
+        await sleep(50);
+      }
       if (!jEnt.inside || jEnt.rt !== 'interior') {
         fail(`[10j-door] F at the door trigger did not enter: inside=${jEnt.inside}, render=${jEnt.rt}`);
       } else {

@@ -1868,6 +1868,27 @@
       ],
       "owner_review": true,
       "night_render": "factory_tank_night.png"
+    },
+    {
+      "id": "viewmodel_pickaxe",
+      "class": "viewmodel",
+      "batch": "B7",
+      "needed_by": "V3-D",
+      "file": "assets/models/viewmodel_pickaxe.glb",
+      "palette": "geranium-viewmodels-v1",
+      "status": "ready",
+      "tris": 108,
+      "dims_m": [
+        0.192,
+        0.063,
+        0.511
+      ],
+      "sha256": "4ff4b4f793681f27c7f470060ccbc425b8c553e360aa330c29d8baf1d9d2b0f3",
+      "renders": [
+        "viewmodel_pickaxe_a.png",
+        "viewmodel_pickaxe_b.png"
+      ],
+      "owner_review": true
     }
   ]
 }

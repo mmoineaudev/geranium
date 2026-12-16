@@ -117,6 +117,7 @@ import {
 import { createCottage } from '../../src/enemies/cottage.js';
 import { phantomShimmers } from '../../src/enemies/types.js';
 import { seedsAtDawn } from '../../src/enemies/waves.js';
+import { createPickaxe, createCubeStore } from '../../src/player/pickaxe.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -1232,6 +1233,94 @@ function endDay(e, beaconIncome = BEACON_DAWN_INCOME) {
     }
   }
   check(bad === 0, bad === 0 ? 'G9 [10] economy ratio band GREEN' : `ratio band: ${bad} violation(s)`);
+}
+
+// ---------------------------------------------------------------------------
+// [11] D64/D65 (V3-D) — the pickaxe cluster's ledger law. Tree felling credits
+//      TREE_FELL_COINS exactly ONCE per tree (G9 conservation: the credit lands
+//      through builder.credit, so the replay invariant holds); mining ground
+//      and placing/recovering building cubes move NO coins at all.
+// ---------------------------------------------------------------------------
+{
+  const { TREE_FELL_HITS, TREE_FELL_COINS, VOXEL_BREAK_HITS } = await import('../../src/constants.js');
+  const bad = [];
+  const grid = island.grid;
+  // A land tile that is not path/water/spawn (a tree/surface fixture).
+  let tile = null;
+  for (let z = 30; z < grid - 1 && !tile; z++) {
+    for (let x = 1; x < grid - 1; x++) {
+      if (!island.isPath(x, z) && !island.isWater(x, z) && !island.isSpawnZone(x, z) && island.heightAt(x, z) >= 2) {
+        tile = [x, z];
+        break;
+      }
+    }
+  }
+  const start = 1000;
+  const builder = createBuilder({ island, coins: start });
+  const cubes = createCubeStore();
+  const tree = new Set([`${tile[0]},${tile[1]}`]);
+  const pick = createPickaxe({
+    island,
+    cubes,
+    propAt: (x, z) => tree.has(`${x},${z}`),
+    fellTree: (x, z) => (tree.delete(`${x},${z}`) ? { ok: true, kind: 'fixture' } : { ok: false, reason: 'no_tree' }),
+    removeVoxel: (x, y, z) => island.removeVoxel(x, y, z),
+    credit: (n, kind) => builder.credit(n, kind),
+  });
+  const surf = island.surfaceY(tile[0], tile[1]);
+  const treeRay = [
+    { x: tile[0] + 0.5 - 2.0, y: surf + 0.6, z: tile[1] + 0.5 }, // origin
+    { x: 1, y: 0, z: 0 }, // dir
+  ];
+  let felled = null;
+  let hits = 0;
+  for (let i = 0; i < TREE_FELL_HITS; i++) {
+    const r = pick.swing({ origin: treeRay[0], dir: treeRay[1] });
+    if (r.kind === 'tree') hits = r.hits;
+    if (r.fell) break;
+  }
+  felled = pick.events().filter((e) => e.kind === 'fell');
+  if (hits !== TREE_FELL_HITS) bad.push(`felling: hit count ${hits} ≠ ${TREE_FELL_HITS}`);
+  if (felled.length !== 1) bad.push(`felling: ${felled.length} fell events (want 1)`);
+  if (builder.coins !== start + TREE_FELL_COINS) bad.push(`felling: coins ${builder.coins} ≠ ${start} + ${TREE_FELL_COINS}`);
+  // Swing 10 more times on the (now empty) tile: the tree is gone, so no
+  // second credit is possible — one-time per tree.
+  for (let i = 0; i < 10; i++) pick.swing({ origin: treeRay[0], dir: treeRay[1] });
+  if (builder.coins !== start + TREE_FELL_COINS) {
+    bad.push(`felling: repeat swings credited again (coins ${builder.coins})`);
+  }
+  if (builder.ledgerLog().filter((e) => e.kind === 'credit:tree').length !== 1) {
+    bad.push('felling: ledger carries more than one credit:tree entry');
+  }
+  // D65: mining ground moves no coins; the cube lands in the inventory.
+  const coinsAfterFell = builder.coins;
+  const downOrigin = { x: tile[0] + 0.5, y: island.surfaceY(tile[0], tile[1]) + 2.0, z: tile[1] + 0.5 };
+  let broke = null;
+  for (let i = 0; i < VOXEL_BREAK_HITS; i++) {
+    broke = pick.swing({ origin: downOrigin, dir: { x: 0, y: -1, z: 0 } });
+  }
+  if (!(broke && broke.kind === 'voxel' && broke.broke)) bad.push('mining: 3 swings did not break a ground voxel');
+  if (pick.inventory !== 1) bad.push(`mining: inventory ${pick.inventory} ≠ 1`);
+  if (builder.coins !== coinsAfterFell) bad.push(`mining: coins moved (${builder.coins} ≠ ${coinsAfterFell})`);
+  // D66: placing the cube moves no coins and decrements the inventory.
+  const s2 = island.surfaceY(tile[0], tile[1]);
+  const placed = pick.placeCube(tile[0], s2, tile[1]);
+  if (!placed.ok) bad.push(`placement: cube refused (${placed.reason})`);
+  if (pick.inventory !== 0) bad.push(`placement: inventory ${pick.inventory} ≠ 0 after placing`);
+  if (builder.coins !== coinsAfterFell) bad.push(`placement: coins moved (${builder.coins} ≠ ${coinsAfterFell})`);
+  // Conservation replay across everything the cluster did.
+  const sumC = builder.ledgerLog().filter((e) => e.kind.startsWith('credit')).reduce((a, e) => a + e.amount, 0);
+  const sumD = builder.ledgerLog().filter((e) => e.kind.startsWith('debit')).reduce((a, e) => a + e.amount, 0);
+  if (start + sumC - sumD !== builder.coins) bad.push(`conservation: start+Σcredits−Σdebits ${start + sumC - sumD} ≠ coins ${builder.coins}`);
+  if (bad.length > 0) {
+    fail(`[11] pickaxe ledger: ${bad.join(' | ')}`);
+  } else {
+    ok(
+      `[11] D64/D65 ledger: 5 hits fell the tree (+${TREE_FELL_COINS} exactly once, one credit:tree entry; 10 repeat swings pay nothing), ` +
+        `3 hits break a ground voxel (inventory +1, zero coins), placement consumes the cube (zero coins) — conservation holds (${builder.coins} coins)`,
+    );
+  }
+  check(bad.length === 0, bad.length === 0 ? 'G9 [11] pickaxe cluster GREEN' : `pickaxe cluster: ${bad.length} violation(s)`);
 }
 
 // ---------------------------------------------------------------------------

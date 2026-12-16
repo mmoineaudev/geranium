@@ -207,6 +207,16 @@
   #weaponname { color: #ffd27a; }
   #weaponammo { color: #ffe08a; }
   #weaphint { color: #8fa39b; font-weight: 600; text-transform: none; letter-spacing: .02em; }
+  /* D65/D66 (V3-D): the building-cube inventory chip — directly above the
+     weapon chip ("HUD counter near the weapon HUD"), same pill language. */
+  #cubeshud {
+    position: fixed; bottom: 58px; left: 14px;
+    color: #f0b6ff; font: 700 12px/1 system-ui, sans-serif;
+    letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(14, 17, 22, .82); border: 1px solid rgba(176, 38, 255, .55);
+    border-radius: 999px; padding: 7px 14px; pointer-events: none;
+  }
+  #cubeshud[hidden] { display: none; }
   /* FPS crosshair dot — hidden in TD view and while scoped (§1.2). */
   #crosshair {
     position: fixed; top: 50%; left: 50%; width: 4px; height: 4px;
@@ -364,6 +374,7 @@
   <button id="btnspeed" type="button" title="Simulation speed — cycles ×1 → ×2 → ×3 → ×4 → ×5 → ×1 (V; switching TD → FPS resets to ×1 — D38/D52)">Speed</button>
 </div>
 <div id="weaphud" hidden><span id="weaponname"></span><span id="weaponammo"></span><span id="weaphint"></span></div>
+<div id="cubeshud" hidden></div>
 <div id="crosshair" hidden></div>
 <div id="scopeoverlay"><div class="sc-vig"></div><div class="sc-ring"></div><div class="sc-ch sc-l"></div><div class="sc-ch sc-r"></div><div class="sc-ch sc-t"></div><div class="sc-ch sc-b"></div><div class="sc-dot"></div></div>
 <div id="healthbars" hidden></div>
@@ -447,10 +458,10 @@
   <div class="helprow"><span class="helpkey">1 – 0</span><span class="helpact">arm tower ghost for palette slots 1–10 (§1.5, D54/D55)</span></div>
   <div class="helprow"><span class="helpkey">H</span><span class="helpact">hammer mode — aim at a placed tower to upgrade or repair-foundation it</span></div>
   <div class="helprow"><span class="helpkey">R</span><span class="helpact">reload</span></div>
-  <div class="helprow"><span class="helpkey">Q / wheel</span><span class="helpact">cycle owned weapons</span></div>
+  <div class="helprow"><span class="helpkey">Q / wheel</span><span class="helpact">cycle owned weapons — Pip, the four cottage guns and the PICKAXE (6th slot, owned from the start, no ammo — D64)</span></div>
   <div class="helprow"><span class="helpkey">F</span><span class="helpact">interact — cottage door: step in at the exterior door zone, step out at the interior glass-door zone (§1.15, D70a) · cottage shop, bell, mineable rock; glow-flower → tower while Flower Power is found (§4.12); pickup collect is automatic on touch</span></div>
-  <div class="helprow"><span class="helpkey">Left click</span><span class="helpact">place tower / confirm upgrade / fire weapon (FPS)</span></div>
-  <div class="helprow"><span class="helpkey">Right click</span><span class="helpact">cancel ghost / cancel hammer</span></div>
+  <div class="helprow"><span class="helpkey">Left click</span><span class="helpact">place tower / confirm upgrade / fire weapon (FPS) · with the pickaxe: SWING — 5 hits fell a tree (+50 coins), 3 hits break one 1 m ground cube into your pocket (D64/D65)</span></div>
+  <div class="helprow"><span class="helpkey">Right click</span><span class="helpact">cancel ghost / cancel hammer · with the pickaxe in FPS view: place one aimed building cube (1 m grid snap, purple — never on the path, D66) · scope (Longlook)</span></div>
   <div class="helprow"><span class="helpkey">Esc</span><span class="helpact">pause menu (resume, homestead/meta screen, quit run)</span></div>
   <div class="helprow"><span class="helpkey">F1</span><span class="helpact">help overlay — toggle; lists every control binding; simulation frozen while open, F1 or Esc closes (D25)</span></div>
 </div>

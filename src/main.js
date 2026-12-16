@@ -44,9 +44,15 @@ import {
   ENEMY_ORDER,
   BOSSES,
   waveRow,
+  // D64/D65/D66 (V3-D): the pickaxe cluster's published numbers.
+  CUBE_HEX,
+  CUBE_EMISSIVE_MUL,
+  CUBE_MAX_PLACED,
+  PICKAXE_REACH_M,
+  CHUNK_SIZE,
 } from './constants.js';
 import { decodeIslandData } from './world/island.js';
-import { meshAllChunks } from './world/chunk-mesher.js';
+import { meshAllChunks, meshChunk } from './world/chunk-mesher.js';
 import { createPlayerController } from './player/controller.js';
 import {
   createViewManager,
@@ -73,6 +79,13 @@ import { integrateRow } from './assets/loader.js';
 // P7: weapons + cottage economy + day loop (§2.3 P7, §4.4, §4.7, D10/D15).
 import { createWeaponCore } from './player/weapons.js';
 import { createViewModelLayer } from './player/viewmodel.js';
+// D64/D65/D66 (V3-D): the pickaxe cluster core — three-free (trees / ground
+// voxels / building cubes) plus the cube store + collision wrapper.
+import {
+  createCubeStore,
+  createPickaxe,
+  withBuildingCubes,
+} from './player/pickaxe.js';
 import { createShop } from './economy/shop.js';
 import { createDayCycle } from './economy/day.js';
 import { createPickupMeshes } from './view/pickups.js';
@@ -203,6 +216,16 @@ let player = null;
 let readyFlag = false;
 let meshMs = 0;
 let builder = null; // §1.5 build system — created when the island is ready
+// D64/D65/D66 (V3-D): the pickaxe cluster. The cube store is ISLAND-LEVEL
+// (created at boot, survives run restarts — "changes in the map are
+// persisting for the game session"); the pickaxe core is run-scoped (hits +
+// inventory) and rebuilt by startRun; cubeMesh is the one emissive
+// InstancedMesh every placed cube draws through (S4: zero PointLights).
+let cubes = null;
+let pickaxe = null;
+let cubeMesh = null;
+let cubeMat = null;
+let pickaxeAim = null; // { target, place, valid } — the FPS pickaxe aim
 // P5 wave sim (§2.3): the fixed corridor, the wave director, the cottage and
 // the browser skin — all created when the island is ready.
 let corridor = null;
@@ -415,6 +438,14 @@ let tipTimer = 0;
 
 const REASON_TEXT = {
   road_restricted: 'road — the Barricade is the only road buildable (D55)',
+  path: 'the path is off-limits — owner ruling (D66)',
+  path_blocked: 'the path is off-limits — owner ruling (D66)',
+  spawn_zone: 'spawn zone — the monster factory (D45)',
+  tower: 'tower on that tile',
+  floating: 'nothing to build on',
+  empty_inventory: 'no cubes — mine the ground first',
+  no_tree: 'no tree there',
+  no_sink: 'nothing to break',
   water: 'water',
   prop: 'prop in the way',
   slope: 'too steep (slope > 30°)',
@@ -913,11 +944,15 @@ function updateWeaponHud() {
   const w = WEAPONS[id];
   const s = weaponCore.stateOf(id);
   const reserve = s.reserve === Infinity ? '∞' : s.reserve;
-  const state = weaponCore.reloading
-    ? 'RELOADING…'
-    : s.mag <= 0
-      ? 'EMPTY — R'
-      : `${s.mag} / ${reserve}`;
+  // D64 (V3-D): the pickaxe is a TOOL — no magazine, no reserve, nothing to
+  // reload. The chip reads its job instead of an ammo count.
+  const state = w.tool
+    ? 'tool — 5 hits fell a tree · 3 hits break a cube'
+    : weaponCore.reloading
+      ? 'RELOADING…'
+      : s.mag <= 0
+        ? 'EMPTY — R'
+        : `${s.mag} / ${reserve}`;
   const sig = `${id}|${s.level}|${state}`;
   if (sig === lastWeaponHud) return;
   lastWeaponHud = sig;
@@ -927,8 +962,10 @@ function updateWeaponHud() {
   // V2-F: the hint only advertises the scope when the CURRENT weapon has it
   // — "RMB scope" next to a Pip read as a broken binding (the owner report).
   // Owning the Longlook but not holding it names the fix instead.
-  weaponHintEl.textContent =
-    weaponCore.owned.size > 1
+  // D66: the pickaxe's RMB is the cube placement, so its hint says so.
+  weaponHintEl.textContent = w.tool
+    ? 'LMB swing · RMB place cube · Q cycle'
+    : weaponCore.owned.size > 1
       ? id === 'longlook'
         ? 'Q cycle · R reload · RMB scope'
         : weaponCore.owned.has('longlook')
@@ -1114,6 +1151,18 @@ function tryFire() {
   }
   viewModel.shotFx(res.event);
   viewModel.kick(res.event.weapon === 'geranium' ? 1.4 : res.event.weapon === 'thumper' ? 1.1 : 0.55);
+  // D64/D65/D66 (V3-D): a pickaxe swing is one hit on the aimed WORLD target
+  // (tree / ground voxel / placed cube). The weapons core owns the enemy law
+  // (S1 melee damage); the pickaxe core owns the world — same swing, same ray.
+  if (res.event.kind === 'fps_swing' && pickaxe) {
+    afterPickaxeSwing(
+      pickaxe.swing({
+        origin: res.event.aim.origin,
+        dir: res.event.aim.dir,
+        reach: res.event.reach,
+      }),
+    );
+  }
   if (res.event.selfKnock) {
     // D10: the Geranium blast is a shove — displacement through the movement
     // sweep, zero damage (there is no player HP to damage, §1.7).
@@ -1552,6 +1601,182 @@ function updateBuildAim() {
   setTip(v.valid ? `${name} — ${TOWERS[builder.ghost.armed].costs[0]} coins` : `${name} — blocked: ${REASON_TEXT[v.reason] ?? v.reason}`);
 }
 
+// ---------------------------------------------------------------------------
+// D64/D65/D66 (V3-D) — the pickaxe cluster's browser half.
+//
+// The laws live three-free (player/pickaxe.js); this block owns only the
+// scene/game wiring: the one emissive cube mesh (S4: MeshBasicMaterial with
+// an HDR colour > 1 — bloom catches it, ZERO PointLights), the FPS pickaxe
+// aim (ghost preview reused from §1.5), the chunk remesh after a D65 voxel
+// edit, and the HUD counter.
+// ---------------------------------------------------------------------------
+
+/** One InstancedMesh for every placed cube — one draw call, no lights (S4). */
+function createCubeRenderer() {
+  // S4 (flagged default): purple, EMISSIVE — material colour + bloom only.
+  // MeshBasicMaterial renders raw hex regardless of lighting, and the ×1.55
+  // pushes it over the bloom threshold on the HDR composer target so cubes
+  // read self-lit at night; the G14 census never moves (no Light object).
+  cubeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(CUBE_HEX) });
+  cubeMat.color.multiplyScalar(CUBE_EMISSIVE_MUL);
+  cubeMesh = new THREE.InstancedMesh(unitBox, cubeMat, CUBE_MAX_PLACED);
+  cubeMesh.count = 0;
+  cubeMesh.userData.isBuildingCube = true; // probe/G10 tags
+  cubeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cubeMesh.frustumCulled = false; // 1 m cells across the island — cheap, always on
+  scene.add(cubeMesh);
+  syncCubeMeshes();
+}
+
+/** Mirror the D66 cube store into the instanced mesh (place / mine / boot). */
+function syncCubeMeshes() {
+  if (!cubeMesh || !cubes) return;
+  const list = cubes.list();
+  const m = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const one = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < list.length && i < CUBE_MAX_PLACED; i++) {
+    const c = list[i];
+    pos.set(c.x + 0.5, c.y + 0.5, c.z + 0.5); // the cell's centre (§4.1 cube law)
+    m.compose(pos, quat, one);
+    cubeMesh.setMatrixAt(i, m);
+  }
+  cubeMesh.count = Math.min(list.length, CUBE_MAX_PLACED);
+  cubeMesh.instanceMatrix.needsUpdate = true;
+}
+
+/**
+ * D65 (§4.8): remesh the ONE 32×32 chunk a voxel edit touched. The chunk
+ * geometry is rebuilt by the same world/chunk-mesher.js the boot path and the
+ * gates use — no second meshing law. Cheap (≤ 1 chunk per edit).
+ */
+function remeshChunkAt(x, z) {
+  if (!island) return;
+  const cx = Math.floor(x / CHUNK_SIZE);
+  const cz = Math.floor(z / CHUNK_SIZE);
+  // chunkMeshes holds the plain chunk DATA (world/chunk-mesher.js); the three
+  // meshes the boot loop wraps around it live in terrainMeshes (the same list
+  // the §1.5 aim raycasts) — that is where the geometry swap lands.
+  const mesh = terrainMeshes.find(
+    (m2) => m2.userData.chunk?.[0] === cx && m2.userData.chunk?.[1] === cz,
+  );
+  if (!mesh) return;
+  const chunk = meshChunk(island, cx, cz);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(chunk.positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(chunk.normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(chunk.colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(chunk.indices, 1));
+  geo.computeBoundingSphere();
+  mesh.geometry.dispose();
+  mesh.geometry = geo;
+  // collision reads the island voxels live (world/collision.js) — nothing to
+  // rebuild there; the aim raycast targets the same Mesh object (terrainMeshes
+  // holds it, the geometry swap is enough).
+}
+
+/** HUD chip: the D65/D66 building-cube inventory (near the weapon chip). */
+const cubeHudEl = document.getElementById('cubeshud');
+let lastCubeHud = '';
+function updateCubeHud() {
+  if (!cubeHudEl || !pickaxe) return;
+  const n = pickaxe.inventory;
+  const sig = `${n}|${viewManager.mode}`;
+  if (sig === lastCubeHud) return;
+  lastCubeHud = sig;
+  cubeHudEl.hidden = viewManager.mode !== 'fps';
+  cubeHudEl.textContent = `Cubes ${n}`;
+}
+
+/**
+ * D66 aim: with the pickaxe in hand (FPS view), the crosshair resolves the
+ * live map through the core's voxel DDA — the cube anchor is the empty cell
+ * the ray enters from, previewed by the SAME ghost mesh §1.5 uses (green =
+ * placeable, red = blocked). Runs only while no §1.5 ghost/hammer is engaged:
+ * build mode owns the ghost, the pickaxe owns it otherwise (one mesh, two
+ * laws, never both).
+ */
+function updatePickaxeAim() {
+  if (!pickaxe || !island || !player) return;
+  const active =
+    viewManager.mode === 'fps' &&
+    !insideCottage &&
+    weaponCore != null &&
+    weaponCore.current === 'pickaxe' &&
+    builder != null &&
+    !builder.ghost.engaged;
+  if (!active) {
+    if (pickaxeAim) {
+      pickaxeAim = null;
+      if (builder && !builder.ghost.engaged) ghostMesh.visible = false;
+      setTip(null);
+    }
+    return;
+  }
+  const eye = player.getEyePose();
+  camera.getWorldDirection(_fireDir);
+  const res = pickaxe.aim({
+    origin: { x: eye.pos.x, y: eye.pos.y, z: eye.pos.z },
+    dir: { x: _fireDir.x, y: _fireDir.y, z: _fireDir.z },
+    reach: PICKAXE_REACH_M,
+  });
+  const cell = res.place; // the cube anchor (never inside the struck cell)
+  if (!cell) {
+    pickaxeAim = res.target ? { target: res.target, place: null, valid: null } : null;
+    ghostMesh.visible = false;
+    setTip(pickaxe.inventory > 0 ? 'Pickaxe — aim at a surface to place a cube' : null);
+    return;
+  }
+  const v = pickaxe.validityAt(cell.x, cell.y, cell.z);
+  pickaxeAim = { target: res.target, place: cell, valid: v };
+  ghostMesh.visible = true;
+  ghostMesh.scale.set(1, 1, 1); // the cube is exactly one voxel (§4.8)
+  ghostMesh.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+  ghostMesh.rotation.y = 0;
+  const canPlace = v.valid && pickaxe.inventory > 0;
+  ghostMat.color.setHex(canPlace ? 0x35d46a : 0xe84a4a);
+  if (pickaxe.inventory <= 0) setTip('Pickaxe — no cubes (mine the ground: 3 hits = 1 cube)');
+  else if (!v.valid) setTip(`Cube — blocked: ${REASON_TEXT[v.reason] ?? v.reason}`);
+  else setTip(`Cube — RMB place · ${pickaxe.inventory} in the pocket`);
+}
+
+/** D66 RMB: place one aimed cube from the inventory (atomic). */
+function doPlaceCube() {
+  if (!pickaxe) return;
+  if (!pickaxeAim || !pickaxeAim.place) {
+    flashTip('Cube — aim at a surface');
+    return;
+  }
+  const c = pickaxeAim.place;
+  const r = pickaxe.placeCube(c.x, c.y, c.z);
+  if (r.ok) {
+    syncCubeMeshes();
+    updateCubeHud();
+    flashTip(`Cube placed — ${r.inventory} left`);
+  } else {
+    flashTip(REASON_TEXT[r.reason] ?? r.reason);
+  }
+}
+
+/** D64/D65 swing bookkeeping: HUD + FX + remesh, from the core's result. */
+function afterPickaxeSwing(res) {
+  if (!res) return;
+  if (res.fell) {
+    flashTip(`Tree felled — +${res.credit} coins`);
+    updateBuildHud(); // the +50 landed on the ledger
+  } else if (res.broke && res.kind === 'voxel') {
+    flashTip(`Ground broken — cube ${res.inventory}`);
+    updateCubeHud();
+  } else if (res.broke && res.kind === 'cube') {
+    flashTip(`Cube recovered — ${res.inventory} in the pocket`);
+    updateCubeHud();
+  } else if (res.reason) {
+    flashTip(REASON_TEXT[res.reason] ?? res.reason);
+  }
+  if (res.ok) updateCubeHud();
+}
+
 /**
  * D70a (§1.15/§1.2): publish the door binding where the ambiguity lives.
  * The enter/exit law was always the ONE interact key (D35, G5 [10]) — the
@@ -1712,6 +1937,11 @@ async function bootIsland() {
     if (!res.ok) throw new Error(`island.json fetch failed: HTTP ${res.status}`);
     const json = await res.json();
     island = decodeIslandData(json);
+    // D66 (V3-D): the building-cube store is ISLAND-LEVEL — created once at
+    // boot so placed cubes survive run restarts inside the session, and a
+    // fresh boot (page reload) is pristine because data/island.json is never
+    // rewritten.
+    cubes = createCubeStore();
 
     // P6 asset loading (§4.10/D16/D19): MANIFEST.json is the ONLY asset
     // contract — every model the game shows resolves through it, and the
@@ -1814,6 +2044,9 @@ async function bootIsland() {
     // the terrain — it persists across run restarts (G11 sees no growth).
     riverMesh = buildRiverMesh(island.meta.river);
     scene.add(riverMesh);
+    // D66 (V3-D): the building-cube renderer — one emissive InstancedMesh,
+    // island-level (cubes persist across run restarts inside the session).
+    createCubeRenderer();
     // D35 cottage interior (§1.15): the interior world + zero-light scene,
     // and the second player controller bound to it (door spawn, facing into
     // the room). Built BEFORE the home controller — the D43 doorstep spawn
@@ -1844,10 +2077,11 @@ async function bootIsland() {
     const spawnX = zone.cx + doorNrmX * 0.6;
     const spawnZ = zone.cz + doorNrmZ * 0.6;
     const gateMeta = island.meta.gate;
+    const playerWorld = withCottageWalls(withBuildingCubes(island, cubes));
     player = createPlayerController({
       camera,
       dom: renderer.domElement,
-      island: withCottageWalls(island),
+      island: playerWorld,
       spawn: {
         x: spawnX,
         // PLAYER_HALF.y + 0.05 — the spawn settle drops the rest.
@@ -2036,6 +2270,25 @@ function startRun() {
     terrainY: (x, z) => island.surfaceY(x, z),
     corridor,
   });
+  // D64/D65/D66 (V3-D): the pickaxe core. World edits land on the live island
+  // (runtime only — the committed data/island.json is never touched), the coin
+  // credit goes through the run's ledger (G9 conservation), and every terrain
+  // change remeshes exactly the one chunk it touched.
+  pickaxe = createPickaxe({
+    island,
+    cubes,
+    propAt: props ? props.propAt : null,
+    towerAt: (x, z) => builder.towerAt(x, z),
+    fellTree: props ? (x, z) => props.fellTree(x, z) : null,
+    removeVoxel: (x, y, z) => island.removeVoxel(x, y, z),
+    credit: (n, kind) => builder.credit(n, kind),
+    onTerrainChange: (x, z) => {
+      remeshChunkAt(x, z);
+      syncCubeMeshes();
+      updateCubeHud();
+    },
+  });
+  updateCubeHud();
   shop = createShop({ builder, weapons: weaponCore });
   dayCycle = createDayCycle({
     island,
@@ -2670,7 +2923,13 @@ renderer.domElement.addEventListener('mousedown', (e) => {
       // silently whenever the current weapon was not the Longlook (the owner
       // bought it and RMB "did nothing" — the shop never equipped it either;
       // both halves are fixed). Feedback now names the fix.
-      if (weaponCore && weaponCore.current === 'longlook') {
+      // D66 (V3-D) — RMB is CONTEXTUAL: with the pickaxe in hand it places
+      // one aimed building cube from the inventory. Every other weapon law is
+      // byte-identical (the Longlook still scopes; the pickaxe has no scope,
+      // so the two can never collide — §1.2 RMB row).
+      if (weaponCore && weaponCore.current === 'pickaxe') {
+        doPlaceCube();
+      } else if (weaponCore && weaponCore.current === 'longlook') {
         setScope(true);
       } else if (weaponCore && weaponCore.owned.has('longlook')) {
         flashTip('4× scope — equip the Longlook (Q)');
@@ -2750,6 +3009,11 @@ window.GERANIUM = {
   },
   get chunkMeshes() {
     return chunkMeshes;
+  },
+  // D65 (V3-D): the terrain MESH list (chunkMeshes holds the raw chunk data) —
+  // the voxel-mining probe asserts the chunk was really remeshed.
+  get terrainMeshes() {
+    return terrainMeshes;
   },
   // V3-A (D67 (b)): the river ribbon mesh (G2/G3 probes + the render harness).
   get riverMesh() {
@@ -2894,6 +3158,33 @@ window.GERANIUM = {
   },
   get propAt() {
     return props ? props.propAt : null; // tree occupancy (D35 probes: scatter rule)
+  },
+  // D64/D65/D66 (V3-D) probes (read-only): the pickaxe core owns the target
+  // law, the cube store the live registry; the probes drive the SAME swing /
+  // placement functions the player path runs.
+  get pickaxeCore() {
+    return pickaxe;
+  },
+  get cubeStore() {
+    return cubes;
+  },
+  get cubeMesh() {
+    return cubeMesh;
+  },
+  get cubeCount() {
+    return cubes ? cubes.size : 0;
+  },
+  get cubeInventory() {
+    return pickaxe ? pickaxe.inventory : 0;
+  },
+  get pickaxeAimCell() {
+    return pickaxeAim && pickaxeAim.place ? { ...pickaxeAim.place } : null;
+  },
+  get treesRemaining() {
+    return props ? props.treesRemaining : 0;
+  },
+  get felledTrees() {
+    return props ? [...props.felledTiles()] : [];
   },
   // D35 (§1.15) probes (read-only; G2 asserts the scatter + light census,
   // G5 [10] drives the interior through the real F path).
@@ -3301,9 +3592,11 @@ renderer.setAnimationLoop((nowMs) => {
   // green/red validity and the cost tooltip follow the active camera —
   // TD cursor or FPS crosshair — through time stop included (D11).
   updateBuildAim();
+  updatePickaxeAim(); // D66: the pickaxe's cube ghost while it is in hand
   updateDoorTip(); // D70a: the door trigger answers with F's meaning (§1.15)
   updateLegendaryTip(); // D71: the collectible tooltip under the aim ray (§1.16)
   updateBuildHud(); // coins/tower-count fresh from any source (signature-guarded)
+  updateCubeHud(); // D65/D66: the building-cube inventory chip
   updatePalette(); // §1.13 (D27): palette visibility + armed highlight
   updateTowerPanel(); // §1.13 (D27): selected-tower panel (TD click / hammer aim)
   updatePresence(); // V2-F: D50 body + range ring + damage-state HP bars
