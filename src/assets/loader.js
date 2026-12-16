@@ -31,6 +31,10 @@ export const ASSET_CAPS = Object.freeze({
   viewmodel: Object.freeze({ tris: 1200, dimM: 0.6 }),
   prop: Object.freeze({ tris: 600, dimM: 6.0 }),
   pickup: Object.freeze({ tris: 600, dimM: 6.0 }),
+  // D69 / B6 factory set (V3-H acceptance closure): the spawn-zone industrial
+  // batch. Structures are landmark-scale, the six props follow the props cap.
+  factory: Object.freeze({ tris: 2500, dimM: 8.0 }),
+  factory_prop: Object.freeze({ tris: 600, dimM: 6.0 }),
 });
 
 /** The render pair every entity ships (§4.10), derived from the id. */

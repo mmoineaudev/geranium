@@ -111,6 +111,8 @@ if (manifest) {
         towers: 'tower', enemies: 'enemy', bosses: 'boss', cottage: 'cottage',
         interior: 'interior', // D35/§4.10: the enterable cottage kit (D41 class)
         viewmodels: 'viewmodel', props: 'prop', 'landmarks (gate arch)': 'gate_arch',
+        // D69/B6: the spawn-zone factory batch (structures + props-law repeats)
+        'factory buildings': 'factory', 'factory props': 'factory_prop',
       };
       const parsed = new Map();
       for (const chunk of capsLine[1].split('·')) {
