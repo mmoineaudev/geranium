@@ -1,0 +1,13 @@
+g1_boot 0
+g2_island 0
+g3_path 0
+g4_move 0
+g5_views 0
+g6_build 0
+g7_waves 0
+g8_combat 0
+g9_econ 0
+g11_leak 0
+g12_manifest 0
+g13_collectibles 0
+g14_lighting 0
