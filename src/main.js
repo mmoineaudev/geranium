@@ -87,6 +87,8 @@ import { createInterior } from './world/interior.js';
 // the mover's island gets the walls on top (door-only entry).
 import { withCottageWalls } from './world/cottage-walls.js';
 import { createScatter } from './world/scatter.js';
+import { createFactoryDressing } from './world/factory.js';
+import { resolveFactoryPlacements } from './world/factory-layout.js';
 // D45/D58–D60 (V2-J): the legendary collectibles — the three-free core (run
 // state, placement, effect laws, conversion helpers), the run-level marker
 // view, and the spawn-zone production FX (lightning + smoke, VISUAL ONLY,
@@ -222,6 +224,11 @@ let props = null;
 // interior binds a SECOND player controller (spawn/yaw override) so the mover
 // gates the room with the exact §4.1 laws; `player` names the active one.
 let scatter = null;
+// D69 (V3-C): the spawn-zone factory dressing — island-level scenery on the
+// props.js law (built once in bootIsland, never rebuilt by restartRun). One
+// committed instance per owner-approved B6 manifest row, placed from the
+// layout table in world/factory-layout.js; zero lights (emissive accents only).
+let factory = null;
 let interior = null;
 let interiorPlayer = null;
 let homePlayer = null; // the island controller — `player` swaps to it on exit
@@ -1742,6 +1749,11 @@ async function bootIsland() {
     // (D46: lanterns replace them; the manifest row stays owner-approved but
     // unused, like any retired batch row).
     wanted.push('cottage_interior');
+    // D69 (V3-C): the spawn-zone factory dressing — every owner-approved B6
+    // row is loaded (DERIVED from the manifest batch, never a hardcoded file
+    // list). The layout table places one instance per row.
+    const b6Rows = assetManifest.entities.filter((e) => e.batch === 'B6');
+    for (const row of b6Rows) wanted.push(row.id);
     const d35FlowerKinds = assetManifest.entities
       .filter((e) => e.id.startsWith('prop_flower_glow'))
       .map((e) => e.id);
@@ -1826,7 +1838,11 @@ async function bootIsland() {
     // The prop kit (§2.3): island-level scenery, built once — deterministic
     // scatter (fixed seed), instanced per kind × material group, and the
     // real propAt occupancy for the builder (reserved since P4).
-    props = createProps({ scene, island, modelLoader });
+    // D69 (V3-C): the factory dressing pads are computed BEFORE the prop kit
+    // so trees never grow through a structure (props.js clearPads).
+    const factoryDims = Object.fromEntries(b6Rows.map((r) => [r.id, r.dims_m]));
+    const factoryPads = resolveFactoryPlacements(island, factoryDims).map((p) => p.pad);
+    props = createProps({ scene, island, modelLoader, clearPads: factoryPads });
     // v2 redraft (D44/D46, §1.15): lanterns + flower fields + glow flowers —
     // island-level scenery on the props.js pattern, EMISSIVE-ONLY: zero lights
     // added (G2 asserts the census). The lantern anchors + flower positions
@@ -1840,6 +1856,17 @@ async function bootIsland() {
       modelLoader,
       flowerKinds: d35FlowerKinds,
       propAt: props ? props.propAt : null,
+    });
+    // D69 (V3-C): the factory dressing in the D45 spawn zone. Island-level
+    // scenery (props.js law), built AFTER the props so the shadow-tagging
+    // traverse in atmosphere (below) sees it, and BEFORE the run systems: it
+    // is part of the island, never part of a run. Emissive-only — the G14
+    // light census does not move.
+    factory = createFactoryDressing({
+      scene,
+      island,
+      modelLoader,
+      dims: factoryDims,
     });
     // (the D35 interior world + its controller are built above, before the
     // home controller — the doorstep spawn derives from the door zone)
@@ -1871,7 +1898,9 @@ async function bootIsland() {
     console.log(
       `GERANIUM: island ready — ${chunkMeshes.length} chunks, ` +
         `${chunkMeshes.reduce((a, c) => a + c.triCount, 0).toLocaleString()} tris, ` +
-        `meshed in ${meshMs} ms, ${props ? props.total : 0} props placed`,
+        `meshed in ${meshMs} ms, ${props ? props.total : 0} props placed, ` +
+        `${factory ? factory.placements.length : 0} factory structures in the spawn zone ` +
+        `(${factory ? factory.drawCalls : 0} draws)`,
     );
   } catch (err) {
     readyFlag = false;

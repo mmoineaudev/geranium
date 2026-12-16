@@ -41,6 +41,29 @@ function mulberry32(seed) {
   };
 }
 
+// D69: pads owned by the spawn-zone factory dressing (see clearPads above).
+// `margin` is the PLACED FOOTPRINT radius, not a tolerance: a tree's canopy is
+// up to 1.75 m wide (B2 dims × the 1.15 scale cap), so a tuft-sized clearance
+// would still let a tree crown poke through a wall.
+const CANOPY_MARGIN = 1.8;
+const TUFT_MARGIN = 0.25;
+function insidePad(x, z, pad, margin) {
+  const cx = x + 0.5;
+  const cz = z + 0.5;
+  return (
+    cx >= pad.x0 - margin &&
+    cx <= pad.x1 + margin &&
+    cz >= pad.z0 - margin &&
+    cz <= pad.z1 + margin
+  );
+}
+function hitsAnyPad(x, z, pads, margin) {
+  for (const pad of pads) {
+    if (insidePad(x, z, pad, margin)) return true;
+  }
+  return false;
+}
+
 // Kinds that block building on their tile; grass/flowers are decoration.
 const BLOCKING_KINDS = new Set(['prop_tree_pine', 'prop_tree_round', 'prop_tree_palm']);
 
@@ -51,8 +74,12 @@ const BLOCKING_KINDS = new Set(['prop_tree_pine', 'prop_tree_round', 'prop_tree_
  * @param {THREE.Scene} o.scene
  * @param {object} o.island the decoded island (masks, height field, zones)
  * @param {{ template(id): THREE.Group|null }} o.modelLoader B2 manifest loader
+ * @param {Array<{x0,x1,z0,z1}>} [o.clearPads] ground rectangles kept prop-free
+ *   (the D69 factory dressing pads, world/factory-layout.js). A tree inside a
+ *   structure clips through it; rejecting those candidates consumes no extra
+ *   randomness, so every other prop placement stays byte-identical.
  */
-export function createProps({ scene, island, modelLoader }) {
+export function createProps({ scene, island, modelLoader, clearPads = null }) {
   const rnd = mulberry32(PROPS_SEED);
   const zones = island.propZones ?? [];
   const cot = island.meta.cottage;
@@ -91,6 +118,7 @@ export function createProps({ scene, island, modelLoader }) {
       if (island.heightAt(x, z) <= 0) continue; // sea void
       if (nearLandmark(x, z)) continue; // keep the yard + gate clear
       const blocking = BLOCKING_KINDS.has(kind);
+      if (clearPads && hitsAnyPad(x, z, clearPads, blocking ? CANOPY_MARGIN : TUFT_MARGIN)) continue; // D69 factory floor
       if (blocking && treeNear(x, z)) continue; // trees breathe
       taken.add(key);
       if (blocking) treeCells.add(key);
