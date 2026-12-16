@@ -95,6 +95,10 @@
 //      PASS only if the FINAL attempt passes. If attempt 1 fails only the
 //      floor+slack criterion and attempt 2 passes, the gate prints both lines
 //      plus a one-line FLAKE NOTE naming the deltas; a second failure is RED.
+//      The retry RE-LOADS the scene first (real ?setup=wave15 hook for the
+//      stress scene), so attempt 2 measures the same FRESH scene state as
+//      attempt 1 — sampling a scene that had drifted minutes later (wave
+//      progress, particle pools) would not be a re-measurement.
 //   d. NEVER RETRIED, NEVER WIDENED — dropped frames (> 33.4 ms) and the
 //      20.9 ms absolute ceiling are floor-independent collapse signals: a
 //      scene that trips either fails on the FIRST attempt, no second window.
@@ -297,13 +301,22 @@ const sceneRows = [];
 /**
  * D73: grade one scene with per-attempt floor + retry-once, publishing every
  * attempt. Hard signals (drops, absolute ceiling) are never retried.
+ * `reload` (optional) re-loads the scene before a retry, so attempt 2 measures
+ * the same FRESH scene state attempt 1 measured — a retry that sampled a scene
+ * that had drifted (wave progress, particle pools) minutes later would not be a
+ * re-measurement.
  */
-const runScene = async (name) => {
+const runScene = async (name, reload) => {
   const attempts = [];
   let final = null;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const tag = `${name} attempt ${attempt}/${MAX_ATTEMPTS}`;
+    if (attempt > 1 && reload) {
+      console.log(`g10: [${tag}] re-loading the scene for the retry (fresh state, same protocol as attempt 1) ${hostLine()}`);
+      await reload();
+    }
     const floor = await measureFloor(tag);
+
     const { deltas, calls } = await sampleDeltas(page, FIXTURE_LATENCY_MS);
     const s = stats(deltas, calls);
     const floorLimit = floor.p99 + FLOOR_SLACK_MS;
@@ -352,24 +365,30 @@ const runScene = async (name) => {
 
 try {
   // ---------------------------------------------------- scene 1: ambient day
-  await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
-  await waitReady();
+  const loadDay = async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
+    await waitReady();
+  };
+  await loadDay();
   const dayLights = await page.evaluate(() => window.GERANIUM.atmos.nightLights);
   if (dayLights === 0) ok('day scene: 0 night lights (one directional + hemisphere, §3.3)', '');
   else bad('day scene: 0 night lights', `got ${dayLights}`);
 
-  const day = await runScene('ambient');
+  const day = await runScene('ambient', loadDay);
   if (day.s.maxCalls <= C.DRAW_CALL_BUDGET) ok(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.s.maxCalls}`);
   else bad(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.s.maxCalls}`);
 
   // --------------------------------------------------- scene 2: wave-15 stress
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?setup=wave15`, { waitUntil: 'load' });
-  await waitReady({ setup: true });
+  const loadStress = async () => {
+    await page.goto(`http://127.0.0.1:${PORT}/index.html?setup=wave15`, { waitUntil: 'load' });
+    await waitReady({ setup: true });
+  };
+  await loadStress();
   const towers = await page.evaluate(() => window.GERANIUM.setupScene.towersPlaced.length);
   if (towers === 7) ok('stress scene: 7/7 tower kit placed (?setup=wave15, real APIs)');
   else bad('stress scene: 7/7 tower kit', `${towers}/7`);
 
-  const stress = await runScene('stress');
+  const stress = await runScene('stress', loadStress);
   if (stress.s.maxCalls <= C.DRAW_CALL_BUDGET) ok(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.s.maxCalls}`);
   else bad(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.s.maxCalls}`);
 
