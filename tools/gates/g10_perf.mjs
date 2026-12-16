@@ -52,11 +52,11 @@
 //   1. ZERO dropped frames: no delta > 2× budget (33.4 ms = a missed vsync,
 //      the real signature of GPU/CPU overload). Floor-independent, absolute.
 //   2. p99 ≤ harness floor + 1.5 ms — the whole distribution stays within
-//      the scheduling noise of the floor measured in THIS run, same browser,
-//      same viewport, same box load, plus the game's measured per-frame
-//      overhead (−0.1…+0.9 ms across runs; 1.5 ms covers it with margin).
-//      A real overload pushes frames toward the 33 ms grid and fails
-//      immediately — the slack is far too small to hide a collapse.
+//      the scheduling noise of the floor measured in THIS attempt, same
+//      browser, same viewport, same box load, plus the game's measured
+//      per-frame overhead (−0.1…+0.9 ms across runs; 1.5 ms covers it with
+//      margin). A real overload pushes frames toward the 33 ms grid and
+//      fails immediately — the slack is far too small to hide a collapse.
 //   3. Absolute ceiling: p99 ≤ 1.25 × budget (20.9 ms) — a runaway floor on
 //      a loaded box can never mask a real regression (KUBE3D's 22.7 ms
 //      straddle would fail this ceiling).
@@ -64,16 +64,73 @@
 //      run next to the floor, never hidden.
 // Thermal note (KUBE3D D16): the iGPU throttles after Chromium churn — the
 // gate rests 30 s after launch before measuring anything.
-// D17 note: the budget is valid from a QUIET dedicated run (./launch.sh
-// perf); on a loaded box re-measure quiet before reading a FAIL as a real
-// regression.
+//
+// ---------------------------------------------------------------------------
+// D73 — the floor+slack criterion straddles HOST LOAD: per-attempt floor +
+//       retry-once, every attempt published (2026-12-16, boss ruling)
+// ---------------------------------------------------------------------------
+// Measured defect this section fixes (the numbers are why the policy exists):
+// the blank-page floor ITSELF moved 16.8 → 18.0 ms inside one hour, and the
+// PRE-V3-A baseline tree (618d0ce — no V3-A map work at all) went RED twice
+// under load — stress p99 19.90 vs limit 19.30, stress 20.60 vs 18.80 — while
+// the SAME tree went GREEN (ambient 18.0 / stress 18.2) in a quiet window.
+// One floor sample per run graded two scenes minutes apart, so a scene could
+// be graded against a floor measured in a completely different load window.
+// That is a measurement defect, not game drift — so the measurement changes
+// and the BAR DOES NOT:
+//
+//   a. THRESHOLDS BYTE-IDENTICAL — FLOOR_SLACK_MS (1.5) and ABS_CEILING
+//      (1.25 → 20.9 ms) below are untouched by D73, as are the drop-frame law
+//      (2× budget = 33.4 ms), the 600-frame sample, the 120 warm-up frames and
+//      BOTH scenes. Widening the slack or shortening a scene is forbidden
+//      (the D32 / G14 [14c] precedent: fix the measurement, never the bar).
+//   b. PER-ATTEMPT FLOOR — a fresh blank-page control is sampled immediately
+//      before EVERY scene sample, so the floor and the scene it grades sit in
+//      the same load window. The control page is brought to front for its
+//      sample and the game page is brought to front for the scene sample
+//      (measured: a loaded game tab behind the control does not move the
+//      floor, 17.50 vs 17.60 quiet — the two orderings agree to noise).
+//   c. RETRY-ONCE, FULLY DISCLOSED — max 2 attempts per scene. EVERY attempt
+//      prints its own floor p99 + sample p50/p95/p99/max/drops. The verdict is
+//      PASS only if the FINAL attempt passes. If attempt 1 fails only the
+//      floor+slack criterion and attempt 2 passes, the gate prints both lines
+//      plus a one-line FLAKE NOTE naming the deltas; a second failure is RED.
+//   d. NEVER RETRIED, NEVER WIDENED — dropped frames (> 33.4 ms) and the
+//      20.9 ms absolute ceiling are floor-independent collapse signals: a
+//      scene that trips either fails on the FIRST attempt, no second window.
+//   e. HOST CONTEXT ON EVERY VERDICT — `[host] load1m=<x> lane_workers=<n>`
+//      (1-min load from /proc/loadavg; running gamedev tasks from the board
+//      DB, /proc fallback), so a RED under load is readable as load rather
+//      than as a regression.
+//
+// NEGATIVE CONTROL — `--slow-fixture` (mandatory: a gate that cannot go RED is
+// not a gate). It injects a synthetic per-frame lateness of
+// G10_FIXTURE_LATENCY_MS (default 2.5 ms) into EVERY sampled frame of the GAME
+// scenes only; the blank-page floor control stays clean, so the injected
+// lateness must show up as exactly the criterion-2 violation the gate exists
+// to catch. With retry-once active it must stay RED on attempt 2 as well.
+// The fixture ends the run RED by design; if a fixture run comes back GREEN the
+// gate exits 2 ("negative control failed") because the criterion would be dead.
+// Calibration note (measured on this box): a busy-wait INSIDE the rAF callback
+// is absorbed by the vsync grid and only moves `max` (0/1/2/3/4/6 ms of
+// busy-wait moved p99 17.5 → 18.3 at most, while 16-24 ms stalls landed as
+// ~33-41 ms frames = dropped frames, not criterion 2), and CDP CPU throttling
+// is non-deterministic (2× moved p99 19.4, 4× 21.5, 6× 26.1 with p95 23.4).
+// Injecting lateness into the recorded frame deltas is therefore the only
+// control that hits criterion 2 alone, deterministically, with 0 drops — it
+// models "this scene's frames are 2.5 ms slower than the floor", which is
+// exactly what the criterion grades.
 //
 // Budgets import from src/constants.js — the frozen numbers have one home.
 // Run: node tools/gates/g10_perf.mjs   (or ./launch.sh perf)
-// Env: GATE_PORT (default 8989), GERANIUM_SOAK_S (default 600; dev shortens)
+//           node tools/gates/g10_perf.mjs --slow-fixture   (negative control)
+// Env: GATE_PORT (default 8989), GERANIUM_SOAK_S (default 600; dev shortens),
+//      G10_FIXTURE_LATENCY_MS (default 2.5, --slow-fixture only)
 
 import { chromium } from '/home/neo/gamedev/void-cartel/node_modules/playwright/index.mjs';
 import { spawn } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import * as C from '../../src/constants.js';
 
 const PORT = Number(process.env.GATE_PORT || 8989);
@@ -83,6 +140,9 @@ const HEAP_BAND_MB = 1.0; // GC-timing noise band; monotonic growth fails well i
 const SOAK_SAMPLES = 21;  // t=0 + 20 × (soak/20)s
 const FLOOR_SLACK_MS = 1.5; // game p99 may ride the harness floor + this much (measured overhead −0.1…+0.9 ms)
 const ABS_CEILING = 1.25; // p99 ≤ 1.25 × budget — absolute sanity cap (§ header)
+const MAX_ATTEMPTS = 2;   // D73 (b)+(c): retry-once, final attempt grades
+const SLOW_FIXTURE = process.argv.includes('--slow-fixture'); // D73 negative control
+const FIXTURE_LATENCY_MS = SLOW_FIXTURE ? Number(process.env.G10_FIXTURE_LATENCY_MS || 2.5) : 0;
 
 const failures = [];
 const ok = (m, x) => console.log(`ok   ${m}${x ? `  ${x}` : ''}`);
@@ -96,7 +156,49 @@ if (!(C.P99_FRAME_BUDGET_MS > 0 && C.DRAW_CALL_BUDGET > 0 && C.NIGHT_LIGHT_BUDGE
 }
 const ceiling = C.P99_FRAME_BUDGET_MS * ABS_CEILING;
 console.log(`g10: budgets p99 ≤ ${C.P99_FRAME_BUDGET_MS} ms · draws ≤ ${C.DRAW_CALL_BUDGET} · night lights ≤ ${C.NIGHT_LIGHT_BUDGET} · heap band ±${HEAP_BAND_MB} MB over ${SOAK_S}s`);
-console.log(`g10: p99 criteria: 0 dropped frames (> ${2 * C.P99_FRAME_BUDGET_MS} ms) · p99 ≤ harness floor + ${FLOOR_SLACK_MS} ms · p99 ≤ ${ceiling.toFixed(1)} ms absolute ceiling`);
+console.log(`g10: p99 criteria: 0 dropped frames (> ${2 * C.P99_FRAME_BUDGET_MS} ms) · p99 ≤ harness floor + ${FLOOR_SLACK_MS} ms · p99 ≤ ${ceiling.toFixed(1)} ms absolute ceiling · max ${MAX_ATTEMPTS} attempts per scene (retry-once, D73)`);
+
+// ---------------------------------------------------------------- host context
+// D73 (e): every verdict names the box's load and the lanes running on it, so a
+// RED is attributable to load rather than to the game. /proc/loadavg is always
+// there; the board DB is optional (read-only, never created, never written).
+let DatabaseSync = null;
+try { ({ DatabaseSync } = await import('node:sqlite')); } catch { /* older node: /proc fallback */ }
+
+const laneWorkers = () => {
+  if (DatabaseSync) {
+    for (const p of [
+      process.env.HERMES_KANBAN_DB,
+      `${homedir()}/.hermes/kanban/boards/geranium/kanban.db`,
+      `${homedir()}/.hermes/kanban.db`,
+    ].filter(Boolean)) {
+      try {
+        const db = new DatabaseSync(p, { readOnly: true });
+        try {
+          return db.prepare("select id from tasks where status = 'running' and assignee = 'gamedev' order by id").all().map((r) => r.id);
+        } finally { db.close(); }
+      } catch { /* not this board / not readable — next candidate */ }
+    }
+  }
+  const n = (() => {
+    try {
+      let c = 0;
+      for (const pid of readdirSync('/proc')) {
+        if (!/^\d+$/.test(pid)) continue;
+        try { if (readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('agent.managed_worker')) c++; } catch {}
+      }
+      return c;
+    } catch { return 0; }
+  })();
+  return Array.from({ length: n }, (_, i) => `proc#${i + 1}`);
+};
+const load1m = () => {
+  try { return Number(readFileSync('/proc/loadavg', 'utf8').split(' ')[0]).toFixed(2); } catch { return 'n/a'; }
+};
+const hostLine = () => {
+  const lanes = laneWorkers();
+  return `[host] load1m=${load1m()} lane_workers=${lanes.length}${lanes.length ? ` lanes=${lanes.join(',')}` : ''}`;
+};
 
 const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'],
   { cwd: new URL('../..', import.meta.url).pathname, stdio: 'ignore' });
@@ -114,6 +216,10 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
 
+if (SLOW_FIXTURE) {
+  console.log(`g10: NEGATIVE CONTROL — --slow-fixture active: +${FIXTURE_LATENCY_MS.toFixed(2)} ms of synthetic per-frame lateness injected into EVERY sampled frame of the GAME scenes (the blank-page floor control stays clean). This run MUST end RED; a GREEN here means the p99 criterion is dead.`);
+}
+
 // Thermal cooldown (KUBE3D D16): cool clocks before measuring.
 await sleep(30000);
 
@@ -124,15 +230,20 @@ const gcHeap = async () => {
   return (await cdp.send('Runtime.getHeapUsage')).usedSize;
 };
 
-/** N frames after WARM discarded → sorted deltas + drop count. */
-const sampleDeltas = (target) => target.evaluate(async ({ WARM, SAMPLE, withCalls }) => {
+/**
+ * N frames after WARM discarded → sorted deltas + draw calls.
+ * `fixtureMs` (D73 negative control only) is added to every recorded delta of a
+ * GAME scene: it models "this scene's frames arrive that much later than the
+ * floor". Always 0 for the floor control and 0 in a normal run.
+ */
+const sampleDeltas = (target, fixtureMs = 0) => target.evaluate(async ({ WARM, SAMPLE, withCalls, fixtureMs }) => {
   const deltas = [], calls = [];
   let prev = performance.now(), n = 0;
   await new Promise((done) => {
     const step = () => {
       const t = performance.now();
       if (n > WARM) {
-        deltas.push(t - prev);
+        deltas.push(t - prev + fixtureMs);
         if (withCalls) calls.push(window.GERANIUM.drawCalls);
       }
       prev = t;
@@ -141,13 +252,13 @@ const sampleDeltas = (target) => target.evaluate(async ({ WARM, SAMPLE, withCall
     requestAnimationFrame(step);
   });
   return { deltas, calls };
-}, { WARM, SAMPLE, withCalls: target === page });
+}, { WARM, SAMPLE, withCalls: target === page, fixtureMs });
 
 const stats = (deltas, calls) => {
   const d = deltas.slice().sort((a, b) => a - b);
   const n = d.length;
   return {
-    p50: d[Math.floor(n * 0.5)], p90: d[Math.floor(n * 0.9)],
+    p50: d[Math.floor(n * 0.5)], p90: d[Math.floor(n * 0.9)], p95: d[Math.floor(n * 0.95)],
     p99: d[Math.floor(n * 0.99)], max: d[n - 1], frames: n,
     drops: d.filter((x) => x > 2 * C.P99_FRAME_BUDGET_MS).length,
     overBudget: d.filter((x) => x > C.P99_FRAME_BUDGET_MS).length,
@@ -164,37 +275,82 @@ const waitReady = async (extra) => {
   await sleep(2500); // let the scene settle into steady state
 };
 
-const csv = [];
-try {
-  // ------------------------------------------- harness floor control (blank)
-  // The scheduler floor of THIS run: same browser, same viewport, same box
-  // load, zero game code, zero GPU work. The p99 budget applies to hardware
-  // rendering, not to headless BeginFrame jitter — this measures the jitter.
+/** D73 (b): one blank-page floor, measured immediately before one scene sample. */
+const measureFloor = async (tag) => {
   const control = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await control.bringToFront();
   await control.setContent('<html><body>g10 floor control</body></html>');
-  const { deltas: cDeltas } = await sampleDeltas(control);
+  const { deltas } = await sampleDeltas(control, 0);
   await control.close();
-  const floor = stats(cDeltas, null);
-  const floorLimit = floor.p99 + FLOOR_SLACK_MS;
-  console.log(`g10: harness floor (blank page): p50=${floor.p50.toFixed(2)} p99=${floor.p99.toFixed(2)} max=${floor.max.toFixed(2)} drops=${floor.drops}`);
-  if (floor.drops > 0) {
-    bad('harness floor control: blank page dropped frames', `${floor.drops} > ${2 * C.P99_FRAME_BUDGET_MS} ms — the box is overloaded; re-measure quiet (D17)`);
+  await page.bringToFront();
+  const s = stats(deltas, null);
+  console.log(`g10: [${tag}] harness floor (blank page): p50=${s.p50.toFixed(2)} p99=${s.p99.toFixed(2)} max=${s.max.toFixed(2)} drops=${s.drops} ${hostLine()}`);
+  if (s.drops > 0) {
+    bad(`harness floor control (${tag}): blank page dropped frames`, `${s.drops} > ${2 * C.P99_FRAME_BUDGET_MS} ms — the box is overloaded; re-measure quiet (D17)`);
   }
-  csv.push({ scene: 'harness_floor', p99_ms: +floor.p99.toFixed(2), max_ms: +floor.max.toFixed(2), drops: floor.drops });
+  return s;
+};
 
-  /** Assert one scene's frame stats against the floor-based criteria. */
-  const assertScene = (name, s) => {
-    if (s.drops === 0) ok(`${name}: 0 dropped frames (no vsync misses > ${2 * C.P99_FRAME_BUDGET_MS} ms)`, `max=${s.max.toFixed(2)} ms`);
-    else bad(`${name}: 0 dropped frames`, `${s.drops} frames over ${2 * C.P99_FRAME_BUDGET_MS} ms — real frame-rate collapse (max=${s.max.toFixed(2)})`);
-    if (s.p99 <= floorLimit && s.p99 <= ceiling) {
-      ok(`${name}: p99 within harness floor + ${FLOOR_SLACK_MS} ms and ≤ ${ceiling.toFixed(1)} ms ceiling`, `p99=${s.p99.toFixed(2)} ≤ floor+slack=${floorLimit.toFixed(2)}`);
-    } else {
-      bad(`${name}: p99 within floor+slack and ceiling`, `p99=${s.p99.toFixed(2)} vs floorLimit=${floorLimit.toFixed(2)} ceiling=${ceiling.toFixed(1)}`);
+const csv = [];
+const sceneRows = [];
+
+/**
+ * D73: grade one scene with per-attempt floor + retry-once, publishing every
+ * attempt. Hard signals (drops, absolute ceiling) are never retried.
+ */
+const runScene = async (name) => {
+  const attempts = [];
+  let final = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const tag = `${name} attempt ${attempt}/${MAX_ATTEMPTS}`;
+    const floor = await measureFloor(tag);
+    const { deltas, calls } = await sampleDeltas(page, FIXTURE_LATENCY_MS);
+    const s = stats(deltas, calls);
+    const floorLimit = floor.p99 + FLOOR_SLACK_MS;
+    const hard = [];
+    if (s.drops > 0) hard.push(`dropped ${s.drops} frame(s) > ${2 * C.P99_FRAME_BUDGET_MS} ms`);
+    if (s.p99 > ceiling) hard.push(`p99 ${s.p99.toFixed(2)} > ceiling ${ceiling.toFixed(1)}`);
+    const soft = s.p99 > floorLimit;
+    const pass = hard.length === 0 && !soft;
+    const row = { attempt, floor, s, floorLimit, hard, soft, pass };
+    console.log(`g10: [${tag}] floor p99=${floor.p99.toFixed(2)} → floorLimit=${floorLimit.toFixed(2)} · sample p50=${s.p50.toFixed(2)} p95=${s.p95.toFixed(2)} p99=${s.p99.toFixed(2)} max=${s.max.toFixed(2)} drops=${s.drops} → ${pass ? 'PASS' : 'FAIL'}${soft && hard.length === 0 ? ` (soft: p99 ${(s.p99 - floorLimit >= 0 ? '+' : '')}${(s.p99 - floorLimit).toFixed(2)} ms vs floor+slack)` : ''} ${hostLine()}`);
+    attempts.push(row);
+    final = row;
+    csv.push({
+      scene: `${name}_attempt${attempt}`, attempt, host: hostLine(),
+      floor_p99_ms: +floor.p99.toFixed(2), floor_limit_ms: +floorLimit.toFixed(2),
+      p50_ms: +s.p50.toFixed(2), p95_ms: +s.p95.toFixed(2), p99_ms: +s.p99.toFixed(2),
+      max_ms: +s.max.toFixed(2), drops: s.drops, over_budget_ms: s.overBudget,
+      max_draw_calls: s.maxCalls, ceiling_ms: +ceiling.toFixed(1), pass,
+    });
+    if (pass) break;
+    if (hard.length > 0) {
+      console.log(`g10: [${tag}] HARD failure (${hard.join('; ')}) — floor-independent collapse signal, never retried (D73 d)`);
+      break;
     }
-    info(`${name}: spec-literal rAF-delta p99 vs ${C.P99_FRAME_BUDGET_MS} ms`, `${s.p99.toFixed(2)} ms (harness floor ${floor.p99.toFixed(2)} — ${s.p99 <= floor.p99 ? 'BELOW' : 'above'} it; p50=${s.p50.toFixed(2)} = vsync-locked)`);
-    csv.push({ scene: name, p99_ms: +s.p99.toFixed(2), p50_ms: +s.p50.toFixed(2), max_ms: +s.max.toFixed(2), drops: s.drops, over_budget_ms: s.overBudget, max_draw_calls: s.maxCalls });
-  };
+    if (attempt < MAX_ATTEMPTS) {
+      console.log(`g10: [${tag}] floor+slack miss only (0 drops, under the ${ceiling.toFixed(1)} ms ceiling) — retrying ONCE with a fresh floor in its own load window (D73 c)`);
+    }
+  }
 
+  const s = final.s, floor = final.floor, floorLimit = final.floorLimit;
+  if (attempts.length > 1 && final.pass) {
+    const a = attempts[0];
+    console.log(`g10: FLAKE NOTE ${name}: attempt 1 failed (p99 ${a.s.p99.toFixed(2)} vs floorLimit ${a.floorLimit.toFixed(2)}, +${(a.s.p99 - a.floorLimit).toFixed(2)} ms over) and attempt 2 passed (p99 ${s.p99.toFixed(2)} vs floorLimit ${floorLimit.toFixed(2)}, ${(s.p99 - floorLimit <= 0 ? '' : '+')}${(s.p99 - floorLimit).toFixed(2)} ms) — attempt-to-attempt p99 Δ ${(s.p99 - a.s.p99 >= 0 ? '+' : '')}${(s.p99 - a.s.p99).toFixed(2)} ms, floor Δ ${(floor.p99 - a.floor.p99 >= 0 ? '+' : '')}${(floor.p99 - a.floor.p99).toFixed(2)} ms; graded on attempt 2 (retry-once, D73 c) ${hostLine()}`);
+  }
+  if (s.drops === 0) ok(`${name}: 0 dropped frames (no vsync misses > ${2 * C.P99_FRAME_BUDGET_MS} ms)`, `max=${s.max.toFixed(2)} ms · attempt ${final.attempt}/${MAX_ATTEMPTS}`);
+  else bad(`${name}: 0 dropped frames`, `${s.drops} frames over ${2 * C.P99_FRAME_BUDGET_MS} ms — real frame-rate collapse (max=${s.max.toFixed(2)})`);
+  if (final.pass) {
+    ok(`${name}: p99 within harness floor + ${FLOOR_SLACK_MS} ms and ≤ ${ceiling.toFixed(1)} ms ceiling`, `p99=${s.p99.toFixed(2)} ≤ floor+slack=${floorLimit.toFixed(2)} (floor ${floor.p99.toFixed(2)}) · attempt ${final.attempt}/${MAX_ATTEMPTS}`);
+  } else {
+    bad(`${name}: p99 within floor+slack and ceiling`, `p99=${s.p99.toFixed(2)} vs floorLimit=${floorLimit.toFixed(2)} ceiling=${ceiling.toFixed(1)} — ${attempts.length}/${MAX_ATTEMPTS} attempt(s) ${hostLine()}`);
+  }
+  info(`${name}: spec-literal rAF-delta p99 vs ${C.P99_FRAME_BUDGET_MS} ms`, `${s.p99.toFixed(2)} ms (harness floor ${floor.p99.toFixed(2)} — ${s.p99 <= floor.p99 ? 'BELOW' : 'above'} it; p50=${s.p50.toFixed(2)} p95=${s.p95.toFixed(2)} = vsync-locked)`);
+  sceneRows.push({ scene: name, attempts: attempts.length, floor_p99_ms: +floor.p99.toFixed(2), p50_ms: +s.p50.toFixed(2), p95_ms: +s.p95.toFixed(2), p99_ms: +s.p99.toFixed(2), max_ms: +s.max.toFixed(2), drops: s.drops, floor_limit_ms: +floorLimit.toFixed(2), pass: final.pass });
+  return { s, floor, attempts };
+};
+
+try {
   // ---------------------------------------------------- scene 1: ambient day
   await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'load' });
   await waitReady();
@@ -202,10 +358,9 @@ try {
   if (dayLights === 0) ok('day scene: 0 night lights (one directional + hemisphere, §3.3)', '');
   else bad('day scene: 0 night lights', `got ${dayLights}`);
 
-  const day = stats(...Object.values(await sampleDeltas(page)));
-  assertScene('ambient', day);
-  if (day.maxCalls <= C.DRAW_CALL_BUDGET) ok(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.maxCalls}`);
-  else bad(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.maxCalls}`);
+  const day = await runScene('ambient');
+  if (day.s.maxCalls <= C.DRAW_CALL_BUDGET) ok(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.s.maxCalls}`);
+  else bad(`ambient draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${day.s.maxCalls}`);
 
   // --------------------------------------------------- scene 2: wave-15 stress
   await page.goto(`http://127.0.0.1:${PORT}/index.html?setup=wave15`, { waitUntil: 'load' });
@@ -214,10 +369,9 @@ try {
   if (towers === 7) ok('stress scene: 7/7 tower kit placed (?setup=wave15, real APIs)');
   else bad('stress scene: 7/7 tower kit', `${towers}/7`);
 
-  const stress = stats(...Object.values(await sampleDeltas(page)));
-  assertScene('stress', stress);
-  if (stress.maxCalls <= C.DRAW_CALL_BUDGET) ok(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.maxCalls}`);
-  else bad(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.maxCalls}`);
+  const stress = await runScene('stress');
+  if (stress.s.maxCalls <= C.DRAW_CALL_BUDGET) ok(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.s.maxCalls}`);
+  else bad(`stress draws ≤ ${C.DRAW_CALL_BUDGET}`, `max=${stress.s.maxCalls}`);
 
   // ------------------------------------------- bloom stack delta (D61)
   // The stress stats above rode the shipping bloom state. Measure the
@@ -232,21 +386,21 @@ try {
     const onState = bloomInfo.enabled;
     await page.evaluate((s) => window.GERANIUM.setBloomEnabled(!s), onState);
     await sleep(1200); // settle the render path
-    const other = stats(...Object.values(await sampleDeltas(page)));
+    const other = stats(...Object.values(await sampleDeltas(page, FIXTURE_LATENCY_MS)));
     await page.evaluate((s) => window.GERANIUM.setBloomEnabled(s), onState);
     await sleep(1200);
-    const shipped = onState ? stress : other;
-    const notShipped = onState ? other : stress;
+    const shipped = onState ? stress.s : other;
+    const notShipped = onState ? other : stress.s;
     info(
       `bloom delta (D61): p99 on−off = ${(shipped.p99 - notShipped.p99 >= 0 ? '+' : '')}${(shipped.p99 - notShipped.p99).toFixed(2)} ms · draws on−off = ${shipped.maxCalls - notShipped.maxCalls} · shipping=${onState ? 'ON' : 'OFF (auto-disable state)'}`,
-      `p99 on=${(onState ? stress : other).p99.toFixed(2)} off=${(onState ? other : stress).p99.toFixed(2)} · floor+slack=${floorLimit.toFixed(2)}`,
+      `p99 on=${(onState ? stress.s : other).p99.toFixed(2)} off=${(onState ? other : stress.s).p99.toFixed(2)} · floor+slack=${stress.attempts[stress.attempts.length - 1].floorLimit.toFixed(2)}`,
     );
     csv.push({
       scene: 'bloom_delta', shipping: onState ? 'on' : 'off',
-      p99_on_ms: +(onState ? stress.p99 : other.p99).toFixed(2),
-      p99_off_ms: +(onState ? other.p99 : stress.p99).toFixed(2),
-      draws_on: onState ? stress.maxCalls : other.maxCalls,
-      draws_off: onState ? other.maxCalls : stress.maxCalls,
+      p99_on_ms: +(onState ? stress.s.p99 : other.p99).toFixed(2),
+      p99_off_ms: +(onState ? other.p99 : stress.s.p99).toFixed(2),
+      draws_on: onState ? stress.s.maxCalls : other.maxCalls,
+      draws_off: onState ? other.maxCalls : stress.s.maxCalls,
     });
   } else {
     info('bloom: no stack built (BLOOM_ENABLED=false) — delta n/a');
@@ -273,7 +427,7 @@ try {
   const heapMB = (b) => +(b / (1024 * 1024)).toFixed(3);
   const interval = (SOAK_S * 1000) / (SOAK_SAMPLES - 1);
   const series = [];
-  console.log(`g10: heap soak ${SOAK_S}s — GC-forced sample every ${(interval / 1000).toFixed(0)}s, re-arming the wave each tick`);
+  console.log(`g10: heap soak ${SOAK_S}s — GC-forced sample every ${(interval / 1000).toFixed(0)}s, re-arming the wave each tick ${hostLine()}`);
   series.push(heapMB(await gcHeap()));
   let maxLightsDuringSoak = 0;
   for (let i = 1; i < SOAK_SAMPLES; i++) {
@@ -300,7 +454,18 @@ try {
   if (real.length === 0) ok('zero pageerrors/console-errors across both scenes + soak');
   else bad('zero errors across both scenes + soak', real.slice(0, 3).join(' | '));
 
-  console.log(`CSV: ${JSON.stringify({ gpu: 'radv-vulkan', viewport: '1920x1080', warm: WARM, sample: SAMPLE, p99_budget_ms: C.P99_FRAME_BUDGET_MS, harness_floor_p99_ms: +floor.p99.toFixed(2), floor_slack_ms: FLOOR_SLACK_MS, abs_ceiling_ms: +ceiling.toFixed(1), draw_budget: C.DRAW_CALL_BUDGET, light_budget: C.NIGHT_LIGHT_BUDGET, scenes: csv })}`);
+  const finalAttempt = (x) => x.attempts[x.attempts.length - 1];
+  console.log(`CSV: ${JSON.stringify({
+    gpu: 'radv-vulkan', viewport: '1920x1080', warm: WARM, sample: SAMPLE,
+    p99_budget_ms: C.P99_FRAME_BUDGET_MS, floor_slack_ms: FLOOR_SLACK_MS,
+    abs_ceiling_ms: +ceiling.toFixed(1), max_attempts: MAX_ATTEMPTS,
+    slow_fixture: SLOW_FIXTURE ? FIXTURE_LATENCY_MS : false,
+    harness_floor_p99_ms: +finalAttempt(day).floor.p99.toFixed(2),
+    ambient_floor_p99_ms: +finalAttempt(day).floor.p99.toFixed(2),
+    stress_floor_p99_ms: +finalAttempt(stress).floor.p99.toFixed(2),
+    ambient_attempts: day.attempts.length, stress_attempts: stress.attempts.length,
+    host: hostLine(), scenes: sceneRows, rows: csv,
+  })}`);
 } catch (e) {
   bad('gate crashed', String(e && e.message ? e.message : e));
 } finally {
@@ -310,6 +475,11 @@ try {
 
 if (failures.length > 0) {
   console.error(`g10: RED (${failures.length}): ${failures.join(' | ')}`);
+  if (SLOW_FIXTURE) console.error(`g10: negative control RED as required — the fixture's +${FIXTURE_LATENCY_MS.toFixed(2)} ms/frame exceeded the criterion on the final attempt (retry-once exhausted, D73)`);
   process.exit(1);
 }
-console.log('g10: GREEN');
+if (SLOW_FIXTURE) {
+  console.error(`g10: NEGATIVE CONTROL FAILED — --slow-fixture injected +${FIXTURE_LATENCY_MS.toFixed(2)} ms/frame and the gate still came back GREEN: the p99 criterion is dead (a gate that cannot go RED is not a gate)`);
+  process.exit(2);
+}
+console.log(`g10: GREEN ${hostLine()}`);
